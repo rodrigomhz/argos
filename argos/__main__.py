@@ -7,13 +7,22 @@ import pyzipper
 
 from magika import Magika
 
-from argos import __version__, ember, enlinea, herramientas, listas
+from argos import __version__, ember, enlinea, herramientas, listas, recomposicion
 from argos.actualiza import actualizar, avisar
 from argos.estatico import ENTROPIA_ALTA, analizar_copia, analizar_pe, defender, nombre_firmante, suplantacion, verificar_firma, yara
 from argos.identificacion import identificar, identificar_datos, miembros_zip
 
 
 MOSTRAR_CAPACIDADES = 3  # cuántas capacidades de capa se enseñan; el resto solo se cuenta
+
+
+def visible(texto):
+    """Un texto que puede venir del atacante (nombres dentro de un zip, datos de versión) listo para la terminal.
+
+    Los caracteres de control salen escapados («\\n», «\\x1b»): un nombre con un salto de línea no puede fingir una línea
+    del informe («Estado: VERIFICADO») ni una secuencia de escape tocar la terminal.
+    """
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in texto)
 
 
 def mostrar(datos, sin_red):
@@ -124,7 +133,7 @@ def mostrar_suplantacion(avisos, firma_leida):
         print(f"Suplantación:  {falta}")
         return
     for i, aviso in enumerate(avisos):
-        print(("Suplantación:  " if i == 0 else "               ") + aviso)
+        print(("Suplantación:  " if i == 0 else "               ") + visible(aviso))  # el aviso cita la empresa que dice ser el fichero
 
 
 def mostrar_estatico(datos, antivirus, coincidencias, firma, capa, die, puntuacion):
@@ -157,6 +166,45 @@ def mostrar_estatico(datos, antivirus, coincidencias, firma, capa, die, puntuaci
         print(f"  {dll} ({len(funciones)}): {', '.join(funciones[:5])}{', …' if len(funciones) > 5 else ''}")
 
 
+TEXTO_ESTADO = {
+    "NO RECUPERABLE": "no queda nada que se pueda recuperar",
+    "SIN CAMBIOS": "no se ha quitado ni recortado nada",
+    "SIN VERIFICAR": "hubo cambios, pero algo de lo que queda no se puede verificar; Argos no lo da por limpio",
+}
+
+
+def mostrar_recomposicion(resultado):
+    print(f"Recomposición de {visible(resultado['entrada']['nombre'])}:")
+    componentes = resultado["componentes"]
+    for c in componentes:
+        linea = [f"{c['decision']} ({c['motivo']})"]
+        if c["evidencias"]:
+            linea.append("evidencias: " + " | ".join(c["evidencias"]))
+        elif c["decision"] != "quitado":  # el motivo de un quitado ya dice si no tenía evidencias
+            linea.append("sin evidencias")
+        if c["verificado"]:
+            linea.append("verificado")
+        if c["sin_comprobar"]:
+            linea.append("sin comprobar: " + ", ".join(c["sin_comprobar"]))
+        print("  " + visible(f"{c['nombre']}: " + "; ".join(linea)))  # nombre y evidencias (datos de versión) son del atacante
+    estado = resultado["estado"]
+    if estado == "VERIFICADO":
+        firmantes = ", ".join(f"«{f}»" for f in sorted({nombre_firmante(c["firma"]) for c in componentes if c["verificado"]}))
+        texto = f"íntegro: idéntico a lo que firmó {firmantes} (íntegro no quiere decir seguro)"
+    else:
+        texto = TEXTO_ESTADO[estado]
+    print(f"Estado: {estado} ({texto})")
+    if resultado["propuesta"]:
+        print("Argos propone quitar (no quita nada por su cuenta): " + " ".join(f'--quitar "{visible(nombre)}"' for nombre in resultado["propuesta"]))
+    if resultado["salidas"]:
+        print("Escrito:")
+        for salida in resultado["salidas"]:
+            print(f"  {salida}")
+    else:
+        print(f"No se ha escrito nada: {resultado['no_escrito']}")
+    print("La reconstrucción no cambia el veredicto del análisis.")
+
+
 def ficheros_del_zip(args):
     """(nombre, bytes) de cada fichero del zip; si la contraseña o el zip fallan, sale con un mensaje."""
     try:
@@ -179,6 +227,13 @@ def main():
         sub.add_argument("--clave", help="contraseña: abre el fichero como zip y analiza cada fichero de dentro, sin extraerlo")
         sub.add_argument("--sin-red", action="store_true",
                          help="no comprueba por red si hay datos nuevos ni, en identifica, consulta la huella en CIRCL, MalwareBazaar y VirusTotal")
+    recompone = ordenes.add_parser("recompone", help="copia de un fichero o zip sin lo malicioso (experimental): recorta la zona de firma y quita lo que nombres")
+    recompone.add_argument("fichero")
+    recompone.add_argument("--clave", help="contraseña: abre el fichero como zip y recompone cada fichero de dentro, sin extraerlo")
+    recompone.add_argument("--quitar", action="append", default=[], metavar="NOMBRE",
+                           help="quita del zip el fichero con ese nombre (repetible); Argos propone cuáles, pero no quita nada por su cuenta")
+    recompone.add_argument("--sin-red", action="store_true",
+                           help="no comprueba por red si hay datos nuevos ni consulta la huella de cada fichero en CIRCL, MalwareBazaar y VirusTotal")
     args = parser.parse_args()
     if args.orden is None:
         parser.print_help()
@@ -193,6 +248,13 @@ def main():
         parser.error(f"no existe el fichero: {args.fichero}")
     if not args.sin_red:
         avisar()
+
+    if args.orden == "recompone":
+        try:
+            mostrar_recomposicion(recomposicion.recomponer(args.fichero, args.clave, args.quitar, args.sin_red))
+        except recomposicion.ErrorRecomposicion as error:
+            sys.exit(f"error: {error}")
+        return
 
     if args.clave is None:
         if args.orden == "identifica":
@@ -210,7 +272,7 @@ def main():
     for i, (nombre, datos) in enumerate(ficheros_del_zip(args)):
         if i:
             print()
-        print(f"Dentro de {Path(args.fichero).name}: {nombre}")
+        print(f"Dentro de {Path(args.fichero).name}: {visible(nombre)}")
         if args.orden == "identifica":
             # ponytail: una consulta en línea por miembro, y el VirusTotal gratuito admite 4 por minuto: con un zip grande los últimos saldrán «límite».
             # Mejorar: esperar entre consultas o dejar de preguntar a VirusTotal al primer «límite»

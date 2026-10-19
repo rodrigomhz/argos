@@ -264,16 +264,19 @@ class SinCopia(Exception):
         self.motivo = motivo
 
 
+def motivo_puerta(puerta):
+    """Por qué Argos no escribe una muestra en el disco, a partir de lo que devuelve _puerta()."""
+    if puerta["estado"] == "omitido":
+        return "Argos no escribe la muestra en disco con el envío automático de muestras activado"
+    return "Argos no puede comprobar el envío automático de muestras de Windows y no escribe la muestra en disco"
+
+
 @contextlib.contextmanager
 def copia_temporal(datos, nombre):
     """Da la ruta de una copia en disco de unos bytes, en una carpeta temporal que se borra siempre. SinCopia si no se debe o no se puede."""
     puerta = _puerta()  # antes de escribir: guardar el fichero en el disco es lo que haría que Windows lo enviase a Microsoft
     if puerta:
-        if puerta["estado"] == "omitido":
-            motivo = "Argos no escribe la muestra en disco con el envío automático de muestras activado"
-        else:
-            motivo = "Argos no puede comprobar el envío automático de muestras de Windows y no escribe la muestra en disco"
-        raise SinCopia(puerta, motivo)
+        raise SinCopia(puerta, motivo_puerta(puerta))
     with tempfile.TemporaryDirectory(prefix="argos-defender-") as carpeta:
         ruta = Path(carpeta) / _nombre_seguro(nombre)
         try:
