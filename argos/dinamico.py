@@ -34,6 +34,15 @@ PAUSA = 2  # s entre comprobaciones de fin.json y de si la instancia sigue viva
 MEMORIA = 4096  # MB del Espacio aislado
 TOPE_LECTURA = 64 * 1024 * 1024  # un registro de Noriben mayor que esto no se lee: el que escribe ahí puede ser la muestra
 TOPE_MOTIVO = 300  # caracteres del motivo que escribió el invitado
+TOPE_CADENA = 500  # caracteres que se conservan de cada texto del informe de Noriben (lo ha podido escribir la muestra)
+TOPE_ENTRADAS = 200  # entradas que se conservan de cada lista del informe de Noriben
+# Lo que se enseña de cada tipo de evento: (nombre en el informe de Argos, clave en el JSON de Noriben, {campo de Argos: campo de Noriben})
+SECCIONES = (
+    ("procesos", "processes", {"pid": "child_pid", "padre": "process", "orden": "cmdline"}),
+    ("ficheros", "files", {"operacion": "operation", "proceso": "process", "ruta": "path"}),
+    ("registro", "registry", {"operacion": "operation", "proceso": "process", "ruta": "path", "dato": "data"}),
+    ("red", "network", {"protocolo": "protocol", "direccion": "direction", "proceso": "process", "servidor": "server"}),
+)
 
 # Rutas DENTRO del Espacio aislado. La carpeta de trabajo (donde se descomprime) es local de la máquina y no se comparte con nadie
 INVITADO_HERRAMIENTAS = r"C:\argos\herramientas"
@@ -242,16 +251,73 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None):
     return {"resultados": resultados, "estado": estado, "motivo": motivo}
 
 
-def resumen(resultados):
-    """Lo que Noriben contó, leído como texto: {"informe": nombre del .txt o None, "procesos": n, "ficheros": n, "registro": n, "red": n}; None si no hay un JSON legible."""
-    # Los informes los ha podido escribir la muestra: se cuentan, no se interpretan ni se abren con nada
+def informe(resultados):
+    """Lo que hizo la muestra según Noriben, leído como texto: None si no hay un JSON legible; si no, un dict solo de dicts, listas, str, int y bool
+    (apto para mandarse tal cual a la ventana):
+
+    {"informe": nombre del .txt o None, "procesos": [{pid, padre, orden}], "ficheros": [{operacion, proceso, ruta}],
+     "registro": [{operacion, proceso, ruta, dato}], "red": [{protocolo, direccion, proceso, servidor}], "hosts": [str],
+     "totales": eventos de cada tipo que traía el JSON (todos), "de_la_muestra": cuántos eran del árbol de la muestra, "recortado": bool}
+
+    Las listas llevan solo lo de la muestra y como mucho TOPE_ENTRADAS entradas; "recortado" dice si se recortó algún texto o alguna lista.
+    """
+    # Los informes los ha podido escribir la muestra: una entrada que no es un dict, o con un campo que no es un str, se descarta; no se interpreta ni se abre nada
     try:
         datos = json.loads(_leer(next(iter(sorted(resultados.glob("Noriben_*.json"))))))
-        listas = {nombre: datos[clave] for nombre, clave in (("procesos", "processes"), ("ficheros", "files"), ("registro", "registry"), ("red", "network"))}
-        if not all(isinstance(lista, list) for lista in listas.values()):  # un str o un número también tienen len(): contaría lo que no es
+        eventos = {nombre: datos[clave] for nombre, clave, _ in SECCIONES}
+        if not all(isinstance(lista, list) for lista in eventos.values()):  # un str o un número también tienen len(): contaría lo que no es
             return None
-        cuentas = {nombre: len(lista) for nombre, lista in listas.items()}
-    except (StopIteration, OSError, ValueError, KeyError, TypeError):
+    except (StopIteration, OSError, ValueError, KeyError, TypeError, RecursionError):  # RecursionError: un JSON anidado a propósito
         return None
-    informe = next(iter(sorted(resultados.glob("Noriben_*.txt"))), None)
-    return {"informe": informe.name if informe else None, **cuentas}
+
+    def texto(evento, clave):  # el str de ese campo, o None si el evento no es un dict o el campo no es un str
+        valor = evento.get(clave) if isinstance(evento, dict) else None
+        return valor if isinstance(valor, str) else None
+
+    # El árbol de la muestra: sus raíces son los procesos cuya orden lleva su carpeta (la crea lanza-muestra.cmd), y de ahí todo lo que crearon
+    # ponytail: se sigue por pid. Una muestra que se inyecta en otro proceso (explorer.exe...) o un pid que Windows reutilice se escapan de este filtro;
+    # el informe completo de Noriben sigue teniéndolo todo. Mejorar: seguir también las inyecciones con los eventos de Process Monitor
+    marca = (INVITADO_TRABAJO + "\\muestra\\").lower()
+    hijos, raices = {}, set()
+    for evento in eventos["procesos"]:
+        padre, hijo, orden = texto(evento, "pid"), texto(evento, "child_pid"), texto(evento, "cmdline")
+        if None not in (padre, hijo, orden):
+            hijos.setdefault(padre, []).append(hijo)
+            if marca in orden.lower():
+                raices.add(hijo)
+    arbol, pendientes = set(raices), list(raices)
+    while pendientes:  # recorrido desde las raíces; «repetir hasta que no cambie» sería cuadrático con un informe hecho a propósito
+        for hijo in hijos.get(pendientes.pop(), ()):
+            if hijo not in arbol:
+                arbol.add(hijo)
+                pendientes.append(hijo)
+
+    salida = {"informe": None, "totales": {}, "de_la_muestra": {}, "recortado": False}
+    for nombre, _, campos in SECCIONES:
+        entradas, cuenta = [], 0
+        for evento in eventos[nombre]:
+            pid = texto(evento, "pid")  # el de quien hizo el evento; en procesos, el padre: se quedan también los que crean las raíces
+            if pid is None or not (pid in arbol or (nombre == "procesos" and texto(evento, "child_pid") in raices)):
+                continue
+            valores = {campo: evento.get(origen, "" if campo == "dato" else None) for campo, origen in campos.items()}  # data solo lo trae RegSetValue
+            if nombre == "ficheros" and "path" not in evento and texto(evento, "from") is not None and texto(evento, "to") is not None:
+                valores["ruta"] = f"{evento['from']} => {evento['to']}"  # RenameFile trae from y to, no path
+            if not all(isinstance(valor, str) for valor in valores.values()):
+                continue
+            cuenta += 1
+            if len(entradas) < TOPE_ENTRADAS:
+                entradas.append({campo: valor[:TOPE_CADENA] for campo, valor in valores.items()})
+                salida["recortado"] |= entradas[-1] != valores
+        salida[nombre] = entradas
+        salida["totales"][nombre] = len(eventos[nombre])
+        salida["de_la_muestra"][nombre] = cuenta
+        salida["recortado"] |= cuenta > len(entradas)
+
+    # unique_hosts no lleva pid: son los de todo el sistema, no solo los de la muestra
+    hosts = datos.get("unique_hosts")
+    hosts = [host for host in hosts if isinstance(host, str)] if isinstance(hosts, list) else []
+    salida["hosts"] = [host[:TOPE_CADENA] for host in hosts[:TOPE_ENTRADAS]]
+    salida["recortado"] |= len(hosts) > TOPE_ENTRADAS or salida["hosts"] != hosts[:TOPE_ENTRADAS]
+    informe_txt = next(iter(sorted(resultados.glob("Noriben_*.txt"))), None)
+    salida["informe"] = informe_txt.name if informe_txt else None
+    return salida

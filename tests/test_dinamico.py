@@ -192,7 +192,9 @@ assert wsb.llamadas[:3] == ["list", "start", "connect"] and "stop" not in wsb.ll
 assert not wsb.entrada.exists()  # la copia del zip cifrado y la clave no se quedan en el disco
 assert cerradas == [ID]  # y se cierra la ventana de ESTA instancia, que si no se queda con un cuadro de error esperando un clic
 cerradas.clear()
-assert dinamico.resumen(resultado["resultados"]) == {"informe": "Noriben_t.txt", "procesos": 2, "ficheros": 1, "registro": 0, "red": 0}
+r = dinamico.informe(resultado["resultados"])  # el JSON falso trae enteros y no eventos: ninguno es de la muestra, pero cuentan en los totales
+assert r["informe"] == "Noriben_t.txt" and r["totales"] == {"procesos": 2, "ficheros": 1, "registro": 0, "red": 0}, r
+assert r["procesos"] == r["ficheros"] == r["registro"] == r["red"] == r["hosts"] == [] and r["de_la_muestra"] == {"procesos": 0, "ficheros": 0, "registro": 0, "red": 0}
 # Si el invitado no se apaga solo, pasada la gracia lo para Argos, y no se queda ninguna instancia
 wsb = dinamico._wsb = WsbFalso(apaga_solo=False)
 assert dinamico.analizar(zip_cualquiera, "prueba", 30)["estado"] == "ok" and wsb.llamadas.count("stop") == 1 and not wsb.vivo
@@ -257,25 +259,26 @@ dinamico.TOPE_LECTURA = tope_real
 carpeta_mala = tmp / "res-mala"
 carpeta_mala.mkdir()
 (carpeta_mala / "Noriben_x.json").mkdir()  # una carpeta con nombre de informe
-assert dinamico.resumen(carpeta_mala) is None
+assert dinamico.informe(carpeta_mala) is None
 (carpeta_mala / "Noriben_x.json").rmdir()
 (carpeta_mala / "Noriben_x.json").write_text(json.dumps({"processes": "no es una lista", "files": [], "registry": [], "network": []}))
-assert dinamico.resumen(carpeta_mala) is None
+assert dinamico.informe(carpeta_mala) is None
 (carpeta_mala / "Noriben_x.json").write_text("esto no es json")
-assert dinamico.resumen(carpeta_mala) is None
+assert dinamico.informe(carpeta_mala) is None
 objetivo = tmp / "secreto-del-anfitrion.json"  # un enlace simbólico a un fichero del anfitrión: no se sigue (si Windows deja crearlo sin privilegios)
 objetivo.write_text(json.dumps({"processes": [1], "files": [1], "registry": [1], "network": [1]}))
 (carpeta_mala / "Noriben_x.json").unlink()
 try:
     os.symlink(objetivo, carpeta_mala / "Noriben_x.json")
-    assert dinamico.resumen(carpeta_mala) is None
+    assert dinamico.informe(carpeta_mala) is None
 except OSError:
     # Sin privilegio para crear un enlace simbólico de verdad: se simula con lstat, que es lo que mira _leer
     (carpeta_mala / "Noriben_x.json").write_text(objetivo.read_text())
-    assert dinamico.resumen(carpeta_mala) == {"informe": None, "procesos": 1, "ficheros": 1, "registro": 1, "red": 1}  # así, un fichero normal sí se lee
+    r = dinamico.informe(carpeta_mala)  # así, un fichero normal sí se lee
+    assert r["informe"] is None and r["totales"] == {"procesos": 1, "ficheros": 1, "registro": 1, "red": 1}, r
     lstat_real = Path.lstat
     Path.lstat = lambda self: (lambda r: os.stat_result((stat.S_IFLNK | 0o777, *tuple(r)[1:])) if self.name == "Noriben_x.json" else r)(lstat_real(self))
-    assert dinamico.resumen(carpeta_mala) is None
+    assert dinamico.informe(carpeta_mala) is None
     Path.lstat = lstat_real
 dinamico.PAUSA, dinamico.GRACIA = pausa_real, gracia_real
 
@@ -287,10 +290,153 @@ impreso = salida.getvalue()
 assert "\x1b" not in impreso and impreso.count("Estado:") == 2 and "falso\\nEstado: ok\\x1b[31m" in impreso, impreso  # 2: la línea real y el eco escapado dentro de ella
 assert "no fiables" in impreso
 
+# 5c-bis. informe(): de todo lo que vio Noriben, solo sale lo del árbol de procesos de la muestra (su raíz lleva C:\argos-trabajo\muestra\ en la orden)
+TOPE_C, TOPE_E = dinamico.TOPE_CADENA, dinamico.TOPE_ENTRADAS
+ORDEN_RAIZ = '%WinDir%\\system32\\cmd.exe  /K "C:\\argos-trabajo\\muestra\\argos-prueba.cmd"'
+
+
+def evento_proceso(padre, pid, orden, hijo):
+    return {"timestamp": "19:39:09,5", "process": padre, "pid": pid, "cmdline": orden, "child_pid": hijo}
+
+
+def evento(operacion, proceso, pid, **resto):
+    return {"timestamp": "19:39:10,1", "operation": operacion, "process": proceso, "pid": pid, **resto}
+
+
+def noriben_json(carpeta, procesos=(), ficheros=(), registro=(), red=(), hosts=()):
+    """Una carpeta de resultados con un Noriben_t.json y un Noriben_t.txt con la forma del real (todos los valores son cadenas)."""
+    carpeta.mkdir()
+    datos = {"metadata": {}, "processes": list(procesos), "modules": [], "files": list(ficheros), "registry": list(registro), "network": list(red), "unique_hosts": list(hosts)}
+    (carpeta / "Noriben_t.json").write_text(json.dumps(datos), encoding="utf-8")
+    (carpeta / "Noriben_t.txt").write_text("informe")
+    return carpeta
+
+
+def pantalla(carpeta):
+    salida = io.StringIO()
+    with contextlib.redirect_stdout(salida):
+        principal.mostrar_dinamico({"resultados": carpeta, "estado": "ok", "motivo": ""})
+    return salida.getvalue()
+
+
+procesos = [
+    evento_proceso("msedgewebview2.exe", "3720", '"msedgewebview2.exe" --type=renderer', "5700"),  # ruido de Windows
+    evento_proceso("python.exe", "4000", r"C:\argos-trabajo\lanza-muestra.cmd", "6056"),  # el lanzador de Argos: no es la muestra
+    evento_proceso("cmd.exe", "6056", ORDEN_RAIZ, "5460"),  # la raíz: el lanzador arranca la muestra
+    evento_proceso("cmd.exe", "5460", 'reg  add "HKCU\\Software\\ArgosPrueba" /v Valor /t REG_SZ /d argos /f ', "6960"),  # su hijo
+    evento_proceso("reg.exe", "6960", "conhost.exe 0xffffffff", "7000"),  # su nieto
+    evento_proceso("svchost.exe", "1152", "wmiadap.exe /R /T", "7760"),  # más ruido
+]
+ficheros = [
+    evento("CreateFile", "cmd.exe", "5460", path="%Public%\\argos-prueba.txt", hash_type="SHA256", hash="ab"),
+    evento("CreateFile", "msedgewebview2.exe", "3720", path="C:\\Windows\\ruido.tmp", hash_type="", hash=""),
+    evento("RenameFile", "conhost.exe", "7000", **{"from": "C:\\a.tmp", "to": "C:\\b.exe"}),  # un RenameFile trae from y to, no path
+    evento("DeleteFile", "svchost.exe", "1152", path="C:\\ruido2"),
+    evento("CreateFolder", "reg.exe", "6960", path="C:\\carpeta"),
+]
+registro = [
+    evento("RegCreateKey", "reg.exe", "6960", path="HKCU\\Software\\ArgosPrueba"),  # sin data
+    evento("RegSetValue", "reg.exe", "6960", path="HKCU\\Software\\ArgosPrueba\\Valor", data="argos"),
+    evento("RegSetValue", "msedgewebview2.exe", "3720", path="HKLM\\ruido", data="1"),
+    evento("RegDeleteKey", "svchost.exe", "1152", path="HKLM\\ruido2"),
+]
+red = [
+    {"timestamp": "t", "protocol": "TCP", "direction": "Send", "process": "conhost.exe", "pid": "7000", "server": "203.0.113.5:80"},
+    {"timestamp": "t", "protocol": "UDP", "direction": "Receive", "process": "svchost.exe", "pid": "1152", "server": "10.0.0.1:53"},
+]
+carpeta_ok = noriben_json(tmp / "inf-ok", procesos, ficheros, registro, red, hosts=["203.0.113.5", "10.0.0.1"])
+r = dinamico.informe(carpeta_ok)
+assert r["informe"] == "Noriben_t.txt" and r["recortado"] is False and r["hosts"] == ["203.0.113.5", "10.0.0.1"], r
+assert [(p["pid"], p["padre"]) for p in r["procesos"]] == [("5460", "cmd.exe"), ("6960", "cmd.exe"), ("7000", "reg.exe")], r["procesos"]
+assert r["procesos"][0]["orden"] == ORDEN_RAIZ and "ArgosPrueba" in r["procesos"][1]["orden"]  # la raíz (con el lanzador de padre) y sus descendientes
+assert [(f["operacion"], f["proceso"], f["ruta"]) for f in r["ficheros"]] == [
+    ("CreateFile", "cmd.exe", "%Public%\\argos-prueba.txt"), ("RenameFile", "conhost.exe", "C:\\a.tmp => C:\\b.exe"), ("CreateFolder", "reg.exe", "C:\\carpeta"),
+], r["ficheros"]
+assert r["registro"] == [
+    {"operacion": "RegCreateKey", "proceso": "reg.exe", "ruta": "HKCU\\Software\\ArgosPrueba", "dato": ""},
+    {"operacion": "RegSetValue", "proceso": "reg.exe", "ruta": "HKCU\\Software\\ArgosPrueba\\Valor", "dato": "argos"},
+], r["registro"]
+assert r["red"] == [{"protocolo": "TCP", "direccion": "Send", "proceso": "conhost.exe", "servidor": "203.0.113.5:80"}], r["red"]
+assert r["totales"] == {"procesos": 6, "ficheros": 5, "registro": 4, "red": 2}  # todos los eventos del JSON, no solo los de la muestra
+assert r["de_la_muestra"] == {"procesos": 3, "ficheros": 3, "registro": 2, "red": 1}
+assert json.loads(json.dumps(r)) == r  # solo dicts, listas, str, int y bool: se puede mandar tal cual a la ventana
+# Lo mismo en la terminal: cabeceras con «N de la muestra (de M en total)», las líneas de la muestra y nada del ruido
+impreso = pantalla(carpeta_ok)
+for cabecera in ("Procesos:    3 de la muestra (de 6 en total)", "Ficheros:    3 de la muestra (de 5 en total)", "Registro:    2 de la muestra (de 4 en total)",
+                 "Red:         1 de la muestra (de 2 en total)", "Noriben_t.txt"):
+    assert cabecera in impreso, (cabecera, impreso)
+assert f"  5460  {ORDEN_RAIZ}  (padre: cmd.exe)\n" in impreso and "  RegSetValue  reg.exe  HKCU\\Software\\ArgosPrueba\\Valor  =  argos\n" in impreso, impreso
+assert "  RegCreateKey  reg.exe  HKCU\\Software\\ArgosPrueba\n" in impreso and "  TCP Send  conhost.exe  203.0.113.5:80\n" in impreso, impreso
+assert not any(ruido in impreso for ruido in ("msedgewebview2", "svchost", "ruido", "lanza-muestra", "10.0.0.1")), impreso
+assert "no fiables" in impreso
+
+# Las mayúsculas de la ruta de la muestra no cuentan; la carpeta sí tiene que ser entera (ni «muestra» a secas, ni «muestra-otra», ni el lanzador son la muestra)
+r = dinamico.informe(noriben_json(tmp / "inf-may", [evento_proceso("cmd.exe", "1", r'"c:\ARGOS-TRABAJO\Muestra\X.EXE" /s', "2")],
+                                  [evento("CreateFile", "x.exe", "2", path="C:\\a", hash_type="", hash="")]))
+assert [p["pid"] for p in r["procesos"]] == ["2"] and [f["ruta"] for f in r["ficheros"]] == ["C:\\a"], r
+r = dinamico.informe(noriben_json(tmp / "inf-no", [evento_proceso("a", "1", r"C:\argos-trabajo\muestra", "2"), evento_proceso("a", "1", r"C:\argos-trabajo\muestra-otra\x.exe", "3"),
+                                                   evento_proceso("a", "1", r"C:\argos-trabajo\lanza-muestra.cmd", "4")], [evento("CreateFile", "x", "1", path="p")]))
+assert r["procesos"] == [] and r["ficheros"] == [] and r["totales"]["procesos"] == 3, r
+# Sin eventos de la muestra (la carpeta 192806 de la prueba real, de antes del lanzador) o sin Noriben_*.txt: listas vacías, no un error
+r = dinamico.informe(noriben_json(tmp / "inf-vacio"))
+assert r["procesos"] == r["ficheros"] == r["registro"] == r["red"] == [] and r["totales"] == {"procesos": 0, "ficheros": 0, "registro": 0, "red": 0}
+(tmp / "inf-vacio" / "Noriben_t.txt").unlink()
+assert dinamico.informe(tmp / "inf-vacio")["informe"] is None and "sin informe legible" in pantalla(tmp / "no-existe")
+
+# Dato hostil: lo que no es un dict, un pid o un campo que no es un str, listas y cadenas enormes: se descarta o se recorta, sin excepción
+enorme = "A" * 100_000
+procesos = [
+    "una cadena", None, 7, [1, 2], {}, {"pid": 6056, "child_pid": "5460", "cmdline": ORDEN_RAIZ, "process": "cmd.exe"},  # pid como número
+    {"pid": "6056", "child_pid": 5460, "cmdline": ORDEN_RAIZ, "process": "cmd.exe"}, {"pid": "6056", "child_pid": "5460", "cmdline": ["no", "str"], "process": "cmd.exe"},
+    evento_proceso("cmd.exe", "6056", "C:\\argos-trabajo\\muestra\\x.exe " + enorme, "5460"),  # la raíz de verdad, con una orden enorme
+    evento_proceso(enorme, "5460", "y", "6960"),  # y un nombre de proceso enorme
+]
+ficheros = [
+    [], "texto", evento("CreateFile", "cmd.exe", 5460, path="pid número"), evento("CreateFile", "cmd.exe", "5460", path=["no str"]), evento("CreateFile", "cmd.exe", "5460"),
+    evento("RenameFile", "cmd.exe", "5460", **{"from": 1, "to": "b"}), evento("CreateFile", "cmd.exe", "5460", path="bien"),
+] + [evento("CreateFile", "cmd.exe", "5460", path=f"C:\\f{i}") for i in range(300)]
+registro = [evento("RegSetValue", "reg.exe", "6960", path="HKCU\\x", data=5), evento("RegSetValue", "reg.exe", "6960", path="HKCU\\y", data=enorme)]
+carpeta_hostil = noriben_json(tmp / "inf-hostil", procesos, ficheros, registro, hosts=["ok", 5, None, {"a": 1}, enorme] + ["x"] * 300)
+r = dinamico.informe(carpeta_hostil)
+assert r["recortado"] is True and [p["pid"] for p in r["procesos"]] == ["5460", "6960"], r["procesos"]
+assert len(r["procesos"][0]["orden"]) == TOPE_C and r["procesos"][0]["orden"].startswith("C:\\argos-trabajo\\muestra\\x.exe AAA") and len(r["procesos"][1]["padre"]) == TOPE_C
+assert len(r["ficheros"]) == TOPE_E and r["ficheros"][0]["ruta"] == "bien" and r["de_la_muestra"]["ficheros"] == 301 and r["totales"]["ficheros"] == len(ficheros)
+assert [(e["ruta"], len(e["dato"])) for e in r["registro"]] == [("HKCU\\y", TOPE_C)] and r["totales"]["registro"] == 2 and r["totales"]["procesos"] == len(procesos)
+assert len(r["hosts"]) == TOPE_E and r["hosts"][:2] == ["ok", "A" * TOPE_C], len(r["hosts"])
+assert all(len(valor) <= TOPE_C for seccion in ("procesos", "ficheros", "registro", "red") for e in r[seccion] for valor in e.values())
+assert json.loads(json.dumps(r)) == r
+impreso = pantalla(carpeta_hostil)
+assert "Ficheros:    301 de la muestra (de 307 en total)" in impreso and "  … y 281 más (todo en Noriben_t.txt)" in impreso, impreso
+assert impreso.count("  CreateFile  cmd.exe  ") == 20  # solo 20 líneas por sección
+# Un informe que no es lo que Noriben escribe: ni una lista donde debe, ni un diccionario, ni JSON; el anidamiento extremo no tira Argos
+for contenido in ('{"processes": {}, "files": [], "registry": [], "network": []}', '[1, 2]', '"texto"', '{"processes": [], "files": [], "registry": []}', "[" * 200_000 + "]" * 200_000):
+    (tmp / "inf-vacio" / "Noriben_t.json").write_text(contenido)
+    assert dinamico.informe(tmp / "inf-vacio") is None, contenido[:40]
+(tmp / "inf-vacio" / "Noriben_t.json").write_text(json.dumps({"processes": [], "files": [], "registry": [], "network": [], "unique_hosts": "abc"}))
+assert dinamico.informe(tmp / "inf-vacio")["hosts"] == []  # unique_hosts que no es una lista; y si falta, tampoco es un error
+# Una cadena de 30.000 procesos escrita al revés (el hijo antes que el padre) se recorre en un instante y entera
+inicio = time.monotonic()
+cadena = [evento_proceso("a", str(i), "x", str(i + 1)) for i in range(1, 30_001)][::-1] + [evento_proceso("lanza", "0", "C:\\argos-trabajo\\muestra\\m.exe", "1")]
+r = dinamico.informe(noriben_json(tmp / "inf-cadena", cadena))
+assert r["de_la_muestra"]["procesos"] == 30_001 and len(r["procesos"]) == TOPE_E and time.monotonic() - inicio < 10, r["de_la_muestra"]
+
+# mostrar_dinamico escapa lo que viene del informe: una orden, un proceso, una ruta o un dato con saltos de línea y secuencias de escape no pueden fingir líneas
+orden = "C:\\argos-trabajo\\muestra\\x.exe\nFicheros:    0 de la muestra (de 0 en total)\x1b[31mROJO"
+carpeta_esc = noriben_json(
+    tmp / "inf-esc", [evento_proceso("cmd.exe", "1", orden, "2")],
+    [evento("CreateFile", "p\nroceso", "2", path="C:\\a\x1b[2J", hash_type="", hash="")],
+    [evento("RegSetValue", "reg\x07.exe", "2", path="HKCU\\x\r\nRegistro:    falso", data="d\x1b]0;titulo\x07")],
+)
+impreso = pantalla(carpeta_esc)
+assert "\x1b" not in impreso and "\x07" not in impreso and "\r" not in impreso, ascii(impreso)
+assert "x.exe\\nFicheros:    0 de la muestra (de 0 en total)\\x1b[31mROJO" in impreso and "p\\nroceso" in impreso and "C:\\a\\x1b[2J" in impreso, impreso
+assert [linea for linea in impreso.splitlines() if linea.startswith("Ficheros:")] == ["Ficheros:    1 de la muestra (de 1 en total)"]  # la cabecera falsa solo sale escapada
+assert [linea for linea in impreso.splitlines() if linea.startswith("Registro:")] == ["Registro:    1 de la muestra (de 1 en total)"]
+
 # 5d. La orden de terminal: el tiempo se valida (Noriben con 0 esperaría para siempre) y se imprime dónde quedaron los resultados y el resumen
 res_ok = tmp / "res-ok"
 res_ok.mkdir()
-(res_ok / "Noriben_t.json").write_text(json.dumps({"processes": [1, 2], "files": [1, 2, 3], "registry": [1], "network": []}))
+(res_ok / "Noriben_t.json").write_text(json.dumps({"processes": [1, 2], "files": [1, 2, 3], "registry": [1], "network": []}))  # sin eventos de verdad: solo los totales
 (res_ok / "Noriben_t.txt").write_text("informe")
 llamadas = []
 analizar_real = dinamico.analizar
@@ -300,7 +446,8 @@ salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
     principal.main()
 assert llamadas == [(str(zip_cualquiera), "prueba", 30)]
-assert str(res_ok) in salida.getvalue() and "2 procesos, 3 ficheros, 1 claves de registro" in salida.getvalue(), salida.getvalue()
+assert str(res_ok) in salida.getvalue() and "Procesos:    0 de la muestra (de 2 en total)" in salida.getvalue(), salida.getvalue()
+assert "Ficheros:    0 de la muestra (de 3 en total)" in salida.getvalue() and "Registro:    0 de la muestra (de 1 en total)" in salida.getvalue()
 for malo in ("0", "5", "-1", "99999", "mucho"):
     sys.argv = ["argos", "dinamico", str(zip_cualquiera), "--clave", "prueba", "--tiempo", malo]
     with contextlib.redirect_stderr(io.StringIO()):
@@ -453,7 +600,7 @@ assert f"cmd={trabajo / 'lanza-muestra.cmd'} existe=True timeout=30" in informe,
 # El lanzador espera a Procmon y luego lanza la muestra YA descomprimida, entrecomillada
 assert f'"{tmp / "ok" / "herramientas" / "procmon" / "Procmon.exe"}" /WaitForIdle\r\nstart "" /wait "{trabajo / "muestra" / "prueba.cmd"}"' in informe, informe
 assert (trabajo / "muestra" / "prueba.cmd").read_text() == "@echo hola" and "Noriben falso" in (resultados / "consola.txt").read_text()
-assert dinamico.resumen(resultados) == {"informe": "Noriben_t.txt", "procesos": 1, "ficheros": 2, "registro": 1, "red": 0}
+assert dinamico.informe(resultados)["totales"] == {"procesos": 1, "ficheros": 2, "registro": 1, "red": 0}
 # En una máquina desechable acepta la licencia de Procmon y se apaga, una sola vez cada cosa y al final
 fin, codigo, resultados, trabajo, llamadas = invitado("desechable", {"prueba.cmd": "@echo hola"}, desechable=True)
 assert fin["estado"] == "ok" and llamadas == ["eula", "apagar"], llamadas

@@ -9,6 +9,14 @@ from argos.estatico import ENTROPIA_ALTA, nombre_firmante
 
 
 MOSTRAR_CAPACIDADES = 3  # cuántas capacidades de capa se enseñan; el resto solo se cuenta
+MOSTRAR_LINEAS = 20  # cuántas líneas de cada sección del análisis dinámico se enseñan; el resto solo se cuenta
+# (cabecera, clave en dinamico.informe(), cómo se escribe una entrada). Todo lo que sale de aquí pasa luego por visible()
+LINEAS_DINAMICO = (
+    ("Procesos", "procesos", lambda p: f"{p['pid']}  {p['orden']}  (padre: {p['padre']})"),
+    ("Ficheros", "ficheros", lambda f: f"{f['operacion']}  {f['proceso']}  {f['ruta']}"),
+    ("Registro", "registro", lambda r: f"{r['operacion']}  {r['proceso']}  {r['ruta']}" + (f"  =  {r['dato']}" if r["dato"] else "")),
+    ("Red", "red", lambda r: f"{r['protocolo']} {r['direccion']}  {r['proceso']}  {r['servidor']}"),
+)
 
 
 def visible(texto):
@@ -167,16 +175,23 @@ def tiempo_valido(texto):
 
 
 def mostrar_dinamico(resultado):
-    """Dónde quedaron los resultados, cómo acabó y cuánto contó Noriben. Todo lo que vuelve del Espacio aislado es dato no fiable: se cuenta y se imprime escapado."""
+    """Dónde quedaron los resultados, cómo acabó y qué hizo la muestra según Noriben. Todo lo que vuelve del Espacio aislado es dato no fiable: se imprime escapado."""
     motivo = f" ({visible(resultado['motivo'])})" if resultado["motivo"] else ""
     print(f"Resultados:  {resultado['resultados']}")
     print(f"Estado:      {resultado['estado']}{motivo}")
-    resumen = dinamico.resumen(resultado["resultados"])
-    if resumen is None:
+    informe = dinamico.informe(resultado["resultados"])
+    if informe is None:
         print("Noriben:     sin informe legible")
     else:
-        print(f"Noriben:     {resumen['procesos']} procesos, {resumen['ficheros']} ficheros, {resumen['registro']} claves de registro, "
-              f"{resumen['red']} conexiones de red (informe: {visible(resumen['informe'] or 'ninguno')})")
+        nombre = visible(informe["informe"] or "ninguno")
+        print(f"Noriben:     informe completo en {nombre}; abajo, solo lo que hizo el árbol de procesos de la muestra")
+        for titulo, clave, linea in LINEAS_DINAMICO:
+            propios = informe["de_la_muestra"][clave]
+            print(f"{titulo + ':':<13}{propios} de la muestra (de {informe['totales'][clave]} en total)")
+            for entrada in informe[clave][:MOSTRAR_LINEAS]:
+                print("  " + visible(linea(entrada)))
+            if propios > MOSTRAR_LINEAS:
+                print(f"  … y {propios - MOSTRAR_LINEAS} más (todo en {nombre})")
     print("Los resultados los ha escrito el Espacio aislado, que ejecutó la muestra: son datos no fiables. Léelos como texto y no los abras con nada que los interprete.")
 
 
