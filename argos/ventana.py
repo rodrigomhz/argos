@@ -24,6 +24,7 @@ import webview.util
 from webview.dom import _dnd_state
 
 from argos import __version__, actualiza, analisis, enlinea, herramientas
+from argos import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 
 registro = logging.getLogger("argos")
 # argos-ventana.exe no tiene consola (pythonw: sys.stderr puede ser None), así que el registro va a un fichero. Solo lo configura main(): la terminal sigue como estaba
@@ -213,13 +214,21 @@ class Puente:
         if elegidos:  # None si el usuario cancela
             self._fijar(elegidos[0])
 
-    def analizar(self, clave="", sin_red=False):
-        """Analiza el fichero elegido en un hilo aparte, avisando a la página parte a parte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}."""
-        # Los dos argumentos vienen de la página
+    def analizar(self, clave="", sin_red=False, dinamico=False, tiempo=modulo_dinamico.TIEMPO):
+        """Analiza el fichero elegido en un hilo aparte, avisando a la página parte a parte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}.
+
+        Con dinamico, tras el análisis estático lo ejecuta además en un Espacio aislado de Windows, `tiempo` segundos: la página se entera por los mensajes «dinamico».
+        """
+        # Los cuatro argumentos vienen de la página
         if not isinstance(clave, str) or len(clave) > LIMITE_CLAVE:
             return rechazo(f"La contraseña tiene que ser un texto de {LIMITE_CLAVE} caracteres como máximo")
         if not isinstance(sin_red, bool):
             return rechazo("El interruptor «Sin red» no es válido")
+        if not isinstance(dinamico, bool):
+            return rechazo("La casilla «Ejecutar también en el Espacio aislado» no es válida")
+        # type(...) is int: un bool es un int (True llegaría como 1 segundo), y un float de JSON no es un número de segundos entero
+        if type(tiempo) is not int or not modulo_dinamico.TIEMPO_MINIMO <= tiempo <= modulo_dinamico.TIEMPO_MAXIMO:
+            return rechazo(f"El tiempo del análisis dinámico tiene que ser un número entero de segundos entre {modulo_dinamico.TIEMPO_MINIMO} y {modulo_dinamico.TIEMPO_MAXIMO}")
         with self._cerrojo:
             if self._ocupado:
                 return rechazo("Ya hay una tarea en marcha")
@@ -228,7 +237,8 @@ class Puente:
             self._ocupado = True
             ruta = self._elegido
         # clave vacía = el zip se analiza como un fichero más. Daemon: si se cierra la ventana a medias (capa tarda minutos), el proceso termina sin esperarlo
-        self._hilo = threading.Thread(target=self._trabajar, args=(ruta, clave or None, sin_red), daemon=True)
+        # (lo que sí hay que esperar, el Espacio aislado en marcha, lo para modulo_dinamico.cortar() al cerrarse la ventana: ver main())
+        self._hilo = threading.Thread(target=self._trabajar, args=(ruta, clave or None, sin_red, dinamico, tiempo), daemon=True)
         self._hilo.start()
         return {"ok": True}
 
@@ -288,12 +298,19 @@ class Puente:
             if not cerrada():  # con la ventana cerrándose a medias, que no pueda avisar es lo esperado
                 registro.exception("no se pudo avisar a la página")
 
-    def _trabajar(self, ruta, clave, sin_red):
-        """El hilo del análisis: avisa de cada parte según el motor la termina, y al final de 'terminado' o del error."""
+    def _trabajar(self, ruta, clave, sin_red, dinamico, tiempo):
+        """El hilo del análisis: avisa de cada parte según el motor la termina, y al final de 'terminado' o del error.
+
+        Con dinamico, el 'terminado' del estático lleva "dinamico": True y no libera nada: el puente sigue ocupado y la página, bloqueada, hasta el último mensaje
+        «dinamico» (fase fin o error), que se manda ya con el puente libre.
+        """
         try:
             self._enviar({"tipo": "inicio", "partes": list(PARTES)})
             ficheros = sum(1 for _ in analisis.informes(ruta, clave, sin_red, avisar=self._avisar))
             final = {"tipo": "terminado", "ficheros": ficheros}
+            if dinamico:
+                self._enviar({**final, "dinamico": True})  # el informe estático ya se puede ver mientras el Espacio aislado trabaja
+                final = self._dinamico(ruta, clave, tiempo, ficheros)
         except analisis.ErrorAnalisis as error:  # contraseña mala o zip roto: su texto es para el usuario
             final = {"tipo": "error", "texto": str(error)}
         except Exception:  # la traza al registro; a la página, un error genérico
@@ -306,6 +323,28 @@ class Puente:
 
     def _avisar(self, indice, parte, valor):
         self._enviar({"tipo": "parte", "indice": indice, "parte": parte, "valor": valor})
+
+    def _dinamico(self, ruta, clave, tiempo, ficheros):
+        """La parte dinámica del hilo, tras el estático: ejecuta la muestra en el Espacio aislado y devuelve el último mensaje para la página (fase «fin» o «error»).
+
+        No lanza: lo que salga mal (sin Espacio aislado, faltan herramientas, ya hay otro en marcha...) es una fase «error» y el informe estático ya pintado se queda.
+        """
+        try:
+            if clave is not None and ficheros != 1:  # analiza.py (el del invitado) ejecuta UN fichero: con varios no sabría cuál
+                return {"tipo": "dinamico", "fase": "error", "texto": f"No se lanzó el análisis dinámico: el zip trae {ficheros} ficheros y solo se admite uno"}
+            resultado = modulo_dinamico.analizar(ruta, clave, tiempo, aviso=self._avisar_dinamico)
+            carpeta = resultado["resultados"]
+            # estado es nuestro; motivo, carpeta e informe vienen de la carpeta de resultados, que la ha podido escribir la muestra: la página los trata como texto no fiable
+            return {"tipo": "dinamico", "fase": "fin", "estado": resultado["estado"], "motivo": resultado["motivo"], "carpeta": str(carpeta),
+                    "informe": modulo_dinamico.informe(carpeta)}
+        except modulo_dinamico.ErrorDinamico as error:  # su texto es para el usuario
+            return {"tipo": "dinamico", "fase": "error", "texto": str(error)}
+        except Exception:  # la traza al registro; a la página, un error genérico
+            registro.exception("falló el análisis dinámico de %s", ruta)
+            return {"tipo": "dinamico", "fase": "error", "texto": f"Error inesperado durante el análisis dinámico ({donde_esta_la_traza()})"}
+
+    def _avisar_dinamico(self, fase):
+        self._enviar({"tipo": "dinamico", "fase": fase})
 
     def _actualizar(self, sin_circl):
         """El hilo de la actualización: las fases de actualiza.actualizar se reenvían tal cual a la página."""
@@ -346,8 +385,14 @@ def main(func=None, **opciones):
     puente = Puente(ventana)
     vigilar_soltados()
     ventana.events.loaded += puente._registrar_soltar
-    # Cerrar la ventana corta lo que el análisis tenga en marcha (capa tarda minutos): el hilo del análisis es daemon, pero sus procesos no morirían con él
+    # Cerrar la ventana corta lo que el análisis tenga en marcha (capa tarda minutos): el hilo del análisis es daemon, pero sus procesos no morirían con él.
+    # Y el Espacio aislado del análisis dinámico, que seguiría encendido con la muestra dentro: modulo_dinamico.cortar() lo para (wsb stop) y tarda lo que tarde.
+    # Espera de verdad (medido con el Event de pywebview y un manejador que dormía 3 s: el proceso vivió 3,7 s y el manejador acabó): Event.set() (webview/event.py)
+    # ejecuta todos los manejadores, uno tras otro, en un threading.Thread que NO es daemon, así que el intérprete no sale hasta que acaba el último. Dejaría de
+    # esperar si main() terminara con os._exit (no lo hace; pywebview 6.2.1 tampoco lo usa) o si ese hilo se volviera daemon. Los fallos de un manejador (p. ej.
+    # no poder parar el Espacio aislado) los captura Event.set y los escribe en el registro de pywebview, que va al fichero REGISTRO
     ventana.events.closed += herramientas.cortar
+    ventana.events.closed += modulo_dinamico.cortar
     # Solo EdgeChromium (WebView2). pywebview en Windows (6.2.1) decide el motor al importar webview/platforms/winforms.py, y si falta WebView2 o .NET 4.6.2
     # (_is_chromium, winforms.py:68-127) CAE EN SILENCIO a MSHTML, el motor de Internet Explorer, que no entiende la CSP (winforms.py:130-155: solo un aviso «MSHTML is
     # deprecated» al logger de pywebview, sin excepción). Medido en el código instalado:

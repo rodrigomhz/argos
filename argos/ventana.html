@@ -84,10 +84,11 @@
   button:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
   button:disabled { color: #acaa9f; border-color: #c9c7ba; background: #f4f4ee; box-shadow: none; }
   .botones { display: flex; flex-wrap: wrap; gap: 6px; }
-  input[type="password"] { font: inherit; width: 16em; max-width: 100%; padding: 3px 5px; border: 1px solid var(--campo); border-radius: 0; color: #000; background: #fff; }
-  input[type="password"]:focus-visible { outline: 1px solid var(--seleccion); outline-offset: -2px; }
+  input[type="password"], input[type="number"] { font: inherit; width: 16em; max-width: 100%; padding: 3px 5px; border: 1px solid var(--campo); border-radius: 0; color: #000; background: #fff; }
+  input[type="number"] { width: 6em; }
+  input[type="password"]:focus-visible, input[type="number"]:focus-visible { outline: 1px solid var(--seleccion); outline-offset: -2px; }
   input:disabled { color: #acaa9f; background: #f4f4ee; border-color: #c9c7ba; }
-  .ayuda { color: #555; }
+  .ayuda, .nota-din { color: #555; }
 
   /* La casilla se dibuja a mano: la marca es un par de bordes girados (sin imágenes) */
   .casilla { display: flex; align-items: center; gap: 6px; }
@@ -107,7 +108,7 @@
   #nombre { overflow-wrap: anywhere; }
   #tamano { color: var(--apagado); }
   .acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-  #campo-clave { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  #campo-clave, #campo-segundos { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
   .acciones .botones { margin-left: auto; }
   #elegido:has(#campo-clave[hidden]) .ayuda { display: none; }
 
@@ -147,6 +148,7 @@
   button.pestana:focus-visible { outline-offset: -4px; }
   #paneles { flex: 1; min-height: 0; overflow: auto; padding: 10px; border: 1px solid var(--borde-pestana); border-radius: 0 3px 3px 3px; background: linear-gradient(#fcfcfe, #f4f3ee); }
   .vacio { padding: 4px; }
+  #paneles > .dinamico { margin-top: 10px; } /* la sección del análisis dinámico va tras los paneles de los ficheros, sea cual sea la pestaña abierta */
   .informe-fichero { display: flex; flex-direction: column; gap: 10px; }
   .nombre-fichero { margin: 0; color: var(--titulo-grupo); font: 700 13px var(--fuente-titulo); overflow-wrap: anywhere; }
   .bloque { display: contents; }
@@ -299,9 +301,15 @@
               <input id="clave" type="password" maxlength="256" autocomplete="off" spellcheck="false">
             </div>
             <label class="casilla"><input id="sinred" type="checkbox" role="switch"><span>Sin red (no consultar la huella en línea)</span></label>
+            <label class="casilla"><input id="dinamico" type="checkbox"><span>Ejecutar también en el Espacio aislado (análisis dinámico, sin red)</span></label>
+            <div id="campo-segundos">
+              <label for="segundos">Segundos:</label>
+              <input id="segundos" type="number" min="10" max="900" step="1" value="60" disabled>
+            </div>
             <div class="botones"><button id="analizar" class="principal" type="button">Analizar</button></div>
           </div>
           <p class="ayuda">Los zips de MalwareBazaar usan «infected». Vacía, se analiza el zip como un fichero más.</p>
+          <p id="nota-dinamico" class="nota-din" hidden></p>
         </fieldset>
       </div>
       <fieldset id="actualizacion" hidden>
@@ -313,6 +321,7 @@
         <legend>Análisis en curso</legend>
         <p id="actividad"></p>
         <div class="barra" role="progressbar" aria-label="Progreso del análisis"><div class="relleno" id="relleno"></div></div>
+        <p id="aviso-dinamico" class="apagado" hidden></p>
       </fieldset>
       <section id="informe" aria-label="Informe">
         <div id="pestanas" role="tablist" hidden></div>
@@ -342,8 +351,9 @@
   const zona = $("zona"), pie = $("pie"), estadoBarra = $("resumen"), actividad = $("actividad"), relleno = $("relleno");
   const botonElegir = $("elegir"), botonAnalizar = $("analizar"), clave = $("clave"), sinRed = $("sinred");
   const botonActualizar = $("actualizar"), sinCircl = $("sincircl");
+  const ejecutarDin = $("dinamico"), segundos = $("segundos"), notaDin = $("nota-dinamico"), avisoDin = $("aviso-dinamico");
   const actualizacion = $("actualizacion"), rellenoActualiza = $("relleno-actualiza"), actividadActualiza = $("actividad-actualiza");
-  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl];
+  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
   const ENTROPIA_ALTA = 7;
@@ -363,6 +373,10 @@
   let partes = [];       // las partes de cada fichero, en el orden en que llegan (las manda Python al empezar)
   let ficheros = [];     // por índice (un fichero suelto o cada miembro de un zip): { nombre, datos: {parte: valor}, llegadas: Set, panel, pestana, bloques: [...] }
   let enCurso = null;    // { fichero, parte, desde }: la parte que se está calculando (siempre la primera que falta, porque llegan en orden)
+  let enDinamico = null; // { fase, desde, nodo }: el análisis dinámico en curso, con el nodo del valor de la fila «Fase» de su sección; null si no hay
+  let seccionDin = null; // el <fieldset> «Análisis dinámico» del informe
+  let resumenEstatico = "";                          // lo que dijo la barra de estado al acabar el estático: el dinámico le añade lo suyo
+  let pedido = { dinamico: false, conClave: false }; // lo que estaba marcado al pulsar «Analizar»
   let temporizador = null;
 
   // Los caracteres bidi de control (U+202A-202E, U+2066-2069) reordenan lo que se ve de un nombre («factura‮gpj.exe» se vería «facturaexe.jpg»): salen escritos, como hace la terminal
@@ -669,6 +683,8 @@
   function vaciarInforme(texto) {
     ficheros = [];
     enCurso = null;
+    enDinamico = null;
+    seccionDin = null;
     pestanas.replaceChildren();
     pestanas.hidden = true;
     paneles.replaceChildren(el("p", "vacio apagado", texto));
@@ -685,6 +701,11 @@
     pestanas.hidden = todos.length < 2;
     seleccionar(todos[0]);
     if (partes.length) enCurso = { fichero: f, parte: partes[0], desde: Date.now() };
+    // El segundo fichero de un zip con contraseña ya delata que el dinámico no se lanzará (Python lo confirma al terminar el estático): se avisa sin esperar
+    if (pedido.dinamico && pedido.conClave && todos.length > 1) {
+      avisoDin.textContent = "Este zip trae varios ficheros: el análisis dinámico solo admite uno y no se lanzará.";
+      avisoDin.hidden = false;
+    }
     avance();
   }
 
@@ -706,15 +727,33 @@
     reloj();
   }
 
+  const cronometro = (desde) => {
+    const s = Math.floor((Date.now() - desde) / 1000);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
+
   function reloj() {
     if (!temporizador) return;
+    if (enDinamico) {  // el dinámico: la fase que manda Python y el tiempo desde que empezó (arrancar el Espacio aislado y grabar tarda minutos); lo mismo arriba y en su sección
+      const fase = Object.hasOwn(FASES_DINAMICO, enDinamico.fase) ? FASES_DINAMICO[enDinamico.fase] : enDinamico.fase;
+      enDinamico.nodo.textContent = limpiar(`${fase} — ${cronometro(enDinamico.desde)}`);
+      actividad.textContent = limpiar(`Análisis dinámico: ${enDinamico.nodo.textContent}`);
+      return;
+    }
     if (!enCurso) { actividad.textContent = ficheros.some(Boolean) ? "Un momento…" : "Preparando el análisis…"; return; }
-    const s = Math.floor((Date.now() - enCurso.desde) / 1000);
-    actividad.textContent = limpiar(`Analizando ${enCurso.fichero.nombre}: ${ETIQUETAS[enCurso.parte] || enCurso.parte} — ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+    actividad.textContent = limpiar(`Analizando ${enCurso.fichero.nombre}: ${ETIQUETAS[enCurso.parte] || enCurso.parte} — ${cronometro(enCurso.desde)}`);
+  }
+
+  // Los controles se bloquean durante una tarea; el campo de segundos, además, solo se puede tocar con la casilla del dinámico marcada
+  function bloquear(si) {
+    for (const control of CONTROLES) control.disabled = si;
+    segundos.disabled = si || !ejecutarDin.checked;
   }
 
   function ocupado(si) {
-    for (const control of CONTROLES) control.disabled = si;
+    bloquear(si);
+    avisoDin.hidden = true;
+    relleno.parentElement.hidden = false;  // la barra de las partes del estático (el dinámico la oculta: no tiene partes, solo el cronómetro)
     $("avance").hidden = !si;
     document.body.classList.toggle("ocupado", si);
     if (si) {
@@ -726,11 +765,108 @@
     }
   }
 
+  // --- Análisis dinámico: la muestra se ejecuta en un Espacio aislado de Windows (Python manda las fases y, al final, lo que hizo según Noriben).
+  // Todo lo que trae el «fin» sale de la carpeta de resultados, que la ha podido escribir la propia muestra: se pinta como el resto, solo con createElement, textContent y append de cadenas.
+  // La carpeta de resultados es un TEXTO que se puede seleccionar: ni un enlace ni un botón que la abra (lo que hay dentro lo escribió la muestra) ---
+  const FASES_DINAMICO = {
+    preparando: "comprobando que hay Espacio aislado y herramientas",
+    arrancando: "arrancando el Espacio aislado (sin red)",
+    ejecutando: "ejecutando la muestra y grabando lo que hace con Process Monitor (tarda el tiempo pedido y un margen)",
+    apagando: "apagando el Espacio aislado",
+  };
+  // Como en la terminal (argos/__main__.py, LINEAS_DINAMICO): título, clave en el informe y cómo se escribe cada entrada
+  const SECCIONES_DINAMICO = [
+    ["Procesos", "procesos", (p) => [el("strong", null, p.pid), " ", p.orden, el("span", "tecnica", ` (padre: ${p.padre})`)]],
+    ["Ficheros", "ficheros", (f) => [el("strong", null, f.operacion), " ", f.proceso, " ", f.ruta]],
+    ["Registro", "registro", (r) => [el("strong", null, r.operacion), " ", r.proceso, " ", r.ruta, r.dato ? el("span", "tecnica", ` = ${r.dato}`) : null]],
+    ["Red", "red", (r) => [el("strong", null, `${r.protocolo} ${r.direccion}`), " ", r.proceso, " ", r.servidor]],
+  ];
+
+  // La sección vive en #paneles tras los paneles de los ficheros (el dinámico solo se lanza con un fichero), y se rehace entera con cada mensaje
+  function seccionDinamica(filas, pie = null) {
+    if (!seccionDin || !seccionDin.isConnected) {
+      seccionDin = el("fieldset", "dinamico");
+      paneles.append(seccionDin);
+    }
+    seccionDin.replaceChildren(...[el("legend", null, "Análisis dinámico (Espacio aislado de Windows, sin red)"), el("div", "filas", ...filas), pie].filter(Boolean));
+  }
+
+  function iniciarDinamico() {
+    enCurso = null;  // el estático ya acabó
+    relleno.parentElement.hidden = true;
+    const nodo = el("span", "val");
+    enDinamico = { fase: "preparando", desde: Date.now(), nodo };
+    seccionDinamica([el("div", "fila", el("span", "etq", "Fase"), nodo)]);
+    reloj();
+  }
+
+  // Una lista larga ocuparía el informe entero: con más de 5 entradas va plegada, y con el número a la vista en el resumen
+  const plegable = (resumen, entradas) => {
+    const d = el("details", null, el("summary", null, resumen), el("ul", "lista hundido", ...entradas));
+    d.open = entradas.length <= 5;
+    return d;
+  };
+
+  function eventos([titulo, llave, linea], informe) {
+    const entradas = informe[llave], propios = informe.de_la_muestra[llave];
+    const resumen = `${propios} de la muestra (de ${informe.totales[llave]} en total)`;
+    if (!entradas.length) return fila(titulo, resumen);
+    const filasLista = entradas.map((e) => el("li", null, ...linea(e)));
+    if (propios > entradas.length) filasLista.push(el("li", "apagado", `… y ${propios - entradas.length} más (todo en el informe completo)`));
+    return fila(titulo, plegable(resumen, filasLista));
+  }
+
+  function filasDinamico(m) {
+    const filas = [fila("Estado", m.estado + (m.motivo ? ` (${m.motivo})` : "")), fila("Carpeta de resultados", el("span", "huella", m.carpeta))];
+    const informe = m.informe;
+    if (informe === null) {
+      filas.push(fila("Noriben", apagado("sin informe legible")));
+    } else {
+      filas.push(fila("Informe completo", informe.informe === null ? apagado("ninguno") : informe.informe));
+      for (const seccion of SECCIONES_DINAMICO) filas.push(eventos(seccion, informe));
+      // unique_hosts no lleva proceso: son los de todo el sistema, no solo los de la muestra
+      filas.push(fila("Hosts (todo el sistema)", informe.hosts.length ? plegable(plural(informe.hosts.length, "host", "hosts"), informe.hosts.map((h) => el("li", null, h))) : "ninguno"));
+      if (informe.recortado === true) filas.push(fila("Recortado", apagado("alguna lista o algún texto se ha recortado: el informe completo sigue en la carpeta de resultados")));
+    }
+    return filas;
+  }
+
+  function dinamicoRecibido(m) {
+    if (m.fase === "fin") {
+      enDinamico = null;
+      ocupado(false);
+      seccionDinamica(seguro(() => filasDinamico(m)), el("p", "nota", "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables"));
+      estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: ${m.estado}`);
+    } else if (m.fase === "error") {
+      enDinamico = null;
+      ocupado(false);
+      seccionDinamica([fila("No se hizo", m.texto)]);  // el informe estático ya pintado se queda
+      estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: no realizado`);
+      mostrarAviso("error", m.texto);
+    } else if (enDinamico) {  // arrancando, ejecutando, apagando
+      enDinamico.fase = m.fase;
+      reloj();
+    }
+  }
+
+  // La casilla del dinámico: activa los segundos y explica qué va a pasar con ESTE fichero (un zip sin contraseña entra tal cual, como un fichero suelto)
+  function actualizarNotaDin() {
+    segundos.disabled = ejecutarDin.disabled || !ejecutarDin.checked;  // la casilla bloqueada = hay una tarea en marcha: los segundos siguen bloqueados
+    notaDin.hidden = !ejecutarDin.checked;
+    if (!ejecutarDin.checked) return;
+    const esZip = !$("campo-clave").hidden;
+    notaDin.textContent = "La muestra se EJECUTA dentro de un Espacio aislado de Windows, sin red: tarda al menos un minuto y se abre su ventana." +
+      (!esZip ? "" : clave.value === "" ? " Sin contraseña, el zip entra tal cual, como un fichero suelto: lo que se ejecuta es el propio .zip, no lo de dentro."
+                                        : " Con contraseña el zip se abre dentro y solo se admite un fichero.");
+  }
+  ejecutarDin.addEventListener("change", actualizarNotaDin);
+  clave.addEventListener("input", actualizarNotaDin);
+
   // --- Actualización de datos (reglas, listas, herramientas y modelo): barra propia, sin ventanas modales ---
   let descargandoAlgo = false;
 
   function ocupadoActualiza(si) {
-    for (const control of CONTROLES) control.disabled = si;
+    bloquear(si);
     actualizacion.hidden = !si;
     document.body.classList.toggle("ocupado", si);
   }
@@ -787,6 +923,7 @@
         $("campo-clave").hidden = !m.es_zip;
         if (!m.es_zip) clave.value = "";
         $("elegido").hidden = false;
+        actualizarNotaDin();  // lo que se explica del dinámico depende de si es un zip
         vaciarInforme("Pulsa «Analizar» para ver el informe de este fichero.");
         estadoBarra.textContent = "Listo";
         ocultarAviso();
@@ -810,16 +947,27 @@
       case "actualiza":
         return avanceActualiza(m);
       case "terminado": {
-        ocupado(false);
         if (!ficheros.some(Boolean)) paneles.replaceChildren(el("p", "vacio apagado", "No había ningún fichero que analizar."));
         const cuentas = ficheros.filter(Boolean).map(contarSenales);
         const total = cuentas.reduce((n, c) => n + (c || 0), 0);
-        estadoBarra.textContent = `Terminado: ${plural(m.ficheros, "fichero analizado", "ficheros analizados")}; ` +
+        resumenEstatico = `Terminado: ${plural(m.ficheros, "fichero analizado", "ficheros analizados")}; ` +
           (cuentas.includes(null) ? "no se pudieron contar las señales de alarma" : total ? plural(total, "señal de alarma", "señales de alarma") : "ninguna señal de alarma");
+        // Con "dinamico": true Python sigue con el Espacio aislado: todo queda bloqueado hasta el último mensaje «dinamico» (fase fin o error)
+        if (m.dinamico === true) {
+          iniciarDinamico();
+          estadoBarra.textContent = `${resumenEstatico}; análisis dinámico en curso…`;
+        } else {
+          ocupado(false);
+          estadoBarra.textContent = resumenEstatico;
+        }
         break;
       }
+      case "dinamico":
+        dinamicoRecibido(m);
+        break;
       case "error":
         enCurso = null;
+        enDinamico = null;
         ocupado(false);
         // Un error antes del primer fichero (contraseña mala, zip roto) dejaba el informe en «Preparando el análisis…»; si ya había algo, se conserva
         if (!ficheros.some(Boolean)) vaciarInforme("No se pudo hacer el análisis: revisa el aviso y vuelve a pulsar «Analizar».");
@@ -863,7 +1011,10 @@
     }
   });
   botonAnalizar.addEventListener("click", async () => {
-    const r = await llamar("analizar", clave.value, sinRed.checked);
+    // Los segundos solo cuentan con la casilla marcada; sin marcar viaja el valor por defecto, que Python valida igual. Un campo vacío o inválido viaja como null y Python lo rechaza
+    const dinamico = ejecutarDin.checked;
+    pedido = { dinamico, conClave: !$("campo-clave").hidden && clave.value !== "" };
+    const r = await llamar("analizar", clave.value, sinRed.checked, dinamico, dinamico ? Number.parseInt(segundos.value, 10) : Number(segundos.defaultValue));
     if (!r || !r.ok) mostrarAviso("rechazado", (r && r.motivo) || "No se pudo analizar");
   });
 

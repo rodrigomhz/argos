@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 from datetime import datetime
@@ -121,9 +122,10 @@ dinamico.CARPETA = tmp / "dinamico2"
 class WsbFalso:
     """Hace de wsb.exe y del invitado: start/connect/list/stop; al conectar, escribe en resultados lo que escribiría el script de dentro."""
 
-    def __init__(self, fin="ok", apaga_solo=True, vivo_antes=False, fallo_start=False, escribir=None, apaga_tras=None):
+    def __init__(self, fin="ok", apaga_solo=True, vivo_antes=False, fallo_start=False, escribir=None, apaga_tras=None, suelto=None):
         self.llamadas, self.vivo, self.apaga_solo, self.fin = [], vivo_antes, apaga_solo, fin
         self.fallo_start, self.escribir, self.apaga_tras = fallo_start, escribir, apaga_tras  # apaga_tras: se apaga solo tras tantos «list» (tarda en cerrarse)
+        self.suelto = suelto  # (nombre, contenido) de un fichero suelto que debe llegar tal cual, sin clave; si no, el zip cifrado de siempre
         self.entrada = self.resultados = None
 
     def __call__(self, *args, espera=60):
@@ -141,6 +143,8 @@ class WsbFalso:
             self.entrada, self.resultados = carpetas[r"C:\argos\entrada"], carpetas[r"C:\argos\resultados"]
             return 0, json.dumps({"Id": ID}), ""
         if args[0] == "connect":
+            if not self.vivo:  # la instancia ya no existe (la pararon antes)
+                return 1, "", "no existe esa instancia"
             self.invitado()
             return 0, "", ""
         if args[0] == "stop":
@@ -149,12 +153,13 @@ class WsbFalso:
         raise AssertionError(args)
 
     def invitado(self):
-        # Lo que ve el invitado en su carpeta de entrada: el zip cifrado SIN abrir, el script y la configuración
-        assert (self.entrada / "muestra.zip").read_bytes() == zip_cifrado_original
+        # Lo que ve el invitado en su carpeta de entrada: la muestra SIN abrir (el zip cifrado, o el fichero suelto con su nombre), el script y la configuración
+        nombre, contenido, clave = ("muestra.zip", zip_cifrado_original, "prueba") if self.suelto is None else (*self.suelto, None)
+        assert (self.entrada / nombre).read_bytes() == contenido
         assert (self.entrada / "analiza.py").read_bytes() == dinamico.SCRIPT_INVITADO.read_bytes()
         config = json.loads((self.entrada / "config.json").read_text(encoding="utf-8"))
-        assert config["clave"] == "prueba" and config["tiempo"] == 30 and config["desechable"] is True and config["muestra"] == "muestra.zip"
-        assert sorted(f.name for f in self.entrada.iterdir()) == ["analiza.py", "config.json", "muestra.zip"]  # la muestra no se ha descomprimido en el anfitrión
+        assert config["clave"] == clave and config["tiempo"] == 30 and config["desechable"] is True and config["muestra"] == nombre
+        assert sorted(f.name for f in self.entrada.iterdir()) == sorted(["analiza.py", "config.json", nombre])  # la muestra no se ha descomprimido en el anfitrión
         assert not list(self.resultados.iterdir())  # resultados llega vacía
         if self.escribir:
             self.escribir(self.resultados)
@@ -234,6 +239,157 @@ try:
 except dinamico.ErrorDinamico as error:
     assert "no se pudo arrancar el Espacio aislado" in str(error) and "no está activada" in str(error)
     assert "stop" not in wsb.llamadas and not wsb.vivo
+
+# 5a. Un fichero suelto (un .exe: lo normal en la ventana) entra tal cual, con su nombre y con clave None en config.json; el zip cifrado, como siempre
+contenido_exe = b"MZ esto hace de ejecutable, y el anfitrion no lo toca"
+exe_suelto = tmp / "mi muestra 'rara' \u00f1.exe"
+exe_suelto.write_bytes(contenido_exe)
+wsb = dinamico._wsb = WsbFalso(suelto=(exe_suelto.name, contenido_exe))  # las aserciones de «invitado» comprueban la entrada, el nombre y "clave": None
+resultado = dinamico.analizar(exe_suelto, None, 30)
+assert resultado["estado"] == "ok" and not wsb.entrada.exists() and wsb.llamadas[:3] == ["list", "start", "connect"], wsb.llamadas
+# Con el nombre de uno de los ficheros de Argos no se prepara nada (la muestra pisaría el script o la configuración, o ellos a ella): error claro, sin carpeta ni wsb
+carpetas_antes = sorted(dinamico.CARPETA.iterdir())
+for nombre_reservado in ("analiza.py", "Config.JSON"):
+    reservado = tmp / nombre_reservado
+    reservado.write_bytes(b"x")
+    wsb = dinamico._wsb = WsbFalso()
+    try:
+        dinamico.analizar(reservado, None, 30)
+        raise AssertionError(f"{nombre_reservado} debía rechazarse")
+    except dinamico.ErrorDinamico as error:
+        assert nombre_reservado in str(error) and "cámbiale el nombre" in str(error), error
+    assert wsb.llamadas == [] and sorted(dinamico.CARPETA.iterdir()) == carpetas_antes
+    reservado.unlink()
+# aviso(fase): «arrancando» antes de «wsb start», «ejecutando» tras «wsb connect» y «apagando» antes de esperar el apagado, en ese orden
+wsb = dinamico._wsb = WsbFalso(apaga_solo=False)
+dinamico.analizar(zip_cualquiera, "prueba", 30, aviso=lambda fase: wsb.llamadas.append("aviso:" + fase))
+assert [x for x in wsb.llamadas if x != "list"] == ["aviso:arrancando", "start", "connect", "aviso:ejecutando", "aviso:apagando", "stop"], wsb.llamadas
+
+
+# Si el aviso falla, la instancia se para igualmente (nunca queda abandonada)
+def aviso_roto(fase):
+    if fase == "apagando":
+        raise RuntimeError("aviso roto")
+
+
+wsb = dinamico._wsb = WsbFalso(apaga_solo=False)
+try:
+    dinamico.analizar(zip_cualquiera, "prueba", 30, aviso=aviso_roto)
+    raise AssertionError("la excepción del aviso debía propagarse")
+except RuntimeError:
+    assert wsb.llamadas.count("stop") == 1 and not wsb.vivo and dinamico._instancia is None
+# Con wsb start fallando solo hay «arrancando» (no hay máquina que ejecutar ni apagar), y no queda Id apuntado
+fases = []
+wsb = dinamico._wsb = WsbFalso(fallo_start=True)
+try:
+    dinamico.analizar(zip_cualquiera, "prueba", 30, aviso=fases.append)
+    raise AssertionError("debía fallar")
+except dinamico.ErrorDinamico:
+    assert fases == ["arrancando"] and dinamico._instancia is None
+
+
+def en_hilo(*args):
+    """analizar en otro hilo: (hilo, lista donde queda el resultado o la excepción)."""
+    salida = []
+
+    def correr():
+        try:
+            salida.append(dinamico.analizar(*args))
+        except BaseException as error:
+            salida.append(error)
+
+    hilo = threading.Thread(target=correr)
+    hilo.start()
+    return hilo, salida
+
+
+# 5a-bis. cortar() (se llama al cerrar la ventana a mitad de un análisis): sin nada en marcha solo cierra la puerta, y no se toca wsb
+wsb = dinamico._wsb = WsbFalso()
+dinamico.cortar()
+assert wsb.llamadas == [] and dinamico._cortado is True
+carpetas_antes = sorted(dinamico.CARPETA.iterdir())
+try:
+    dinamico.analizar(zip_cualquiera, "prueba", 30)
+    raise AssertionError("tras cortar() no debía arrancar nada")
+except dinamico.ErrorDinamico as error:
+    assert "cerrando" in str(error)
+assert wsb.llamadas == [] and sorted(dinamico.CARPETA.iterdir()) == carpetas_antes  # ni wsb ni una carpeta de resultados
+dinamico._cortado = False  # solo para que el resto de las pruebas puedan arrancar
+
+# ...con un Espacio aislado en marcha (el invitado sigue ejecutando la muestra): cortar() lo para con «wsb stop», cierra su ventana y vuelve cuando ya no existe
+dentro, seguir = threading.Event(), threading.Event()
+
+
+def quedarse(resultados):
+    dentro.set()
+    assert seguir.wait(10), "el test no soltó al invitado"
+
+
+wsb = dinamico._wsb = WsbFalso(apaga_solo=False, escribir=quedarse)
+cerradas.clear()
+hilo, salida_hilo = en_hilo(zip_cualquiera, "prueba", 30)
+assert dentro.wait(10) and dinamico._instancia == ID
+dinamico.cortar()
+assert wsb.llamadas.count("stop") == 1 and not wsb.vivo and cerradas == [ID], (wsb.llamadas, cerradas)  # cuando cortar() vuelve, la máquina ya no existe
+seguir.set()
+hilo.join(10)
+assert not hilo.is_alive() and salida_hilo[0]["estado"] == "sin respuesta" and dinamico._instancia is None, salida_hilo  # el análisis acaba solo, sin esperar al tiempo máximo
+assert wsb.llamadas.count("stop") == 1 and wsb.llamadas.count("start") == 1  # ni una segunda parada ni otra instancia
+try:
+    dinamico.analizar(zip_cualquiera, "prueba", 30)
+    raise AssertionError("tras cortar() no debía arrancar nada")
+except dinamico.ErrorDinamico as error:
+    assert "cerrando" in str(error) and wsb.llamadas.count("start") == 1
+dinamico._cortado = False
+
+# ...y si no hay manera de pararlo, ErrorDinamico con cómo hacerlo a mano (en la ventana, pywebview lo escribe en el registro): nunca en silencio
+
+
+class WsbQueNoPara(WsbFalso):
+    def __call__(self, *args, espera=60):
+        return (0, "", "") if args[0] == "stop" else super().__call__(*args, espera=espera)
+
+
+wsb = dinamico._wsb = WsbQueNoPara(vivo_antes=True)
+dinamico._instancia = ID  # como si analizar() la hubiera arrancado
+try:
+    dinamico.cortar()
+    raise AssertionError("una instancia que no se para debía dar error")
+except dinamico.ErrorDinamico as error:
+    assert f"wsb stop --id {ID}" in str(error) and "páralo a mano" in str(error), error
+dinamico._instancia, dinamico._cortado = None, False
+
+# ...y si cortar() llega a mitad de «wsb start» espera a que termine (el cerrojo) y para la instancia que acaba de nacer, que no se queda sin dueño
+en_start, soltar_start, conectar = threading.Event(), threading.Event(), threading.Event()
+
+
+class WsbLento(WsbFalso):
+    def __call__(self, *args, espera=60):
+        if args[0] == "start":
+            en_start.set()
+            assert soltar_start.wait(10), "el test no soltó wsb start"
+        if args[0] == "connect":
+            assert conectar.wait(10), "el test no soltó wsb connect"  # que cortar() pare la instancia ANTES de conectar: así el resultado no depende de quién llega primero
+        return super().__call__(*args, espera=espera)
+
+
+wsb = dinamico._wsb = WsbLento(apaga_solo=False)
+cerradas.clear()
+hilo, salida_hilo = en_hilo(zip_cualquiera, "prueba", 30)
+assert en_start.wait(10)
+cortador = threading.Thread(target=dinamico.cortar)
+cortador.start()
+cortador.join(0.5)
+assert cortador.is_alive() and "stop" not in wsb.llamadas  # esperando al cerrojo: aún no hay Id que parar
+soltar_start.set()
+cortador.join(10)
+assert not cortador.is_alive() and not wsb.vivo and wsb.llamadas.count("stop") == 1 and cerradas == [ID], (wsb.llamadas, cerradas)
+conectar.set()
+hilo.join(10)
+assert not hilo.is_alive() and isinstance(salida_hilo[0], dinamico.ErrorDinamico) and "no se pudo conectar" in str(salida_hilo[0]), salida_hilo
+assert dinamico._instancia is None and wsb.llamadas.count("stop") == 1
+dinamico._cortado = False
+cerradas.clear()
 
 # 5b. Lo que llega de resultados es dato no fiable. fin.json con estado inventado, con un motivo enorme y con basura; un informe que es una carpeta
 dinamico.PAUSA = 0.01
@@ -456,13 +612,11 @@ for malo in ("0", "5", "-1", "99999", "mucho"):
             raise AssertionError(f"--tiempo {malo} debía rechazarse")
         except SystemExit as salida_error:
             assert salida_error.code == 2
-sys.argv = ["argos", "dinamico", str(zip_cualquiera)]  # sin --clave
-with contextlib.redirect_stderr(io.StringIO()):
-    try:
-        principal.main()
-        raise AssertionError("sin --clave debía rechazarse")
-    except SystemExit as salida_error:
-        assert salida_error.code == 2
+llamadas.clear()
+sys.argv = ["argos", "dinamico", str(zip_cualquiera)]  # sin --clave: el fichero entra suelto (clave None) y con el tiempo por defecto
+with contextlib.redirect_stdout(io.StringIO()):
+    principal.main()
+assert llamadas == [(str(zip_cualquiera), None, dinamico.TIEMPO)], llamadas
 dinamico.analizar = lambda *a, **k: {"resultados": res_ok, "estado": "tiempo agotado", "motivo": "x"}  # un fallo del análisis sale con código 1
 sys.argv = ["argos", "dinamico", str(zip_cualquiera), "--clave", "prueba"]
 with contextlib.redirect_stdout(io.StringIO()):
@@ -572,15 +726,19 @@ def zip_aes(ruta, miembros, clave="prueba"):
             z.writestr(nombre, contenido)
 
 
-def invitado(nombre, miembros, clave="prueba", desechable=False, trabajo_nombre="trabajo", **kw):
-    """Prepara una entrada con su zip y config y corre analiza.main; devuelve (fin.json, resultados, trabajo, llamadas a apagar/eula)."""
+def invitado(nombre, miembros, clave="prueba", desechable=False, trabajo_nombre="trabajo", suelto=None, **kw):
+    """Prepara una entrada con su zip y config y corre analiza.main; devuelve (fin.json, resultados, trabajo, llamadas a apagar/eula).
+    suelto=(nombre, bytes): en vez del zip, ese fichero suelto (con clave None)."""
     base = tmp / nombre
     entrada, resultados, trabajo = base / "entrada", base / "resultados", base / trabajo_nombre
     entrada.mkdir(parents=True)
     resultados.mkdir()
     herr_falsas = herramientas_falsas(base / "herramientas", **kw)
-    zip_aes(entrada / "muestra.zip", miembros)
-    config = {"muestra": "muestra.zip", "clave": clave, "tiempo": 10, "herramientas": str(herr_falsas), "trabajo": str(trabajo), "desechable": desechable}
+    if suelto:
+        (entrada / suelto[0]).write_bytes(suelto[1])
+    else:
+        zip_aes(entrada / "muestra.zip", miembros)
+    config = {"muestra": suelto[0] if suelto else "muestra.zip", "clave": clave, "tiempo": 10, "herramientas": str(herr_falsas), "trabajo": str(trabajo), "desechable": desechable}
     (entrada / "config.json").write_text(json.dumps(config))
     llamadas = []
     analiza.apagar, analiza.aceptar_eula = lambda: llamadas.append("apagar"), lambda: llamadas.append("eula")  # JAMÁS el de verdad: apagaría ESTE equipo
@@ -629,6 +787,20 @@ assert fin["estado"] == "error" and "carpeta de trabajo lleva espacios" in fin["
 fin, codigo, resultados, trabajo, llamadas = invitado("zipslip", {"../../escapa.cmd": "x"})
 assert fin["estado"] == "ok" and not (tmp / "zipslip" / "escapa.cmd").exists() and not (tmp / "escapa.cmd").exists()
 assert [f.name for f in (trabajo / "muestra").iterdir()] == ["escapa.cmd"]
+# Sin contraseña (clave None) la muestra es un fichero suelto: se copia tal cual a trabajo\muestra\ con su nombre, sin descomprimir nada, y Noriben la lanza igual
+fin, codigo, resultados, trabajo, llamadas = invitado("suelto", None, clave=None, suelto=("mi muestra \u00f1 100%.exe", b"MZ no es un zip"))
+assert fin == {"estado": "ok", "motivo": ""} and codigo == 0 and llamadas == [], fin
+assert [f.name for f in (trabajo / "muestra").iterdir()] == ["mi muestra \u00f1 100%.exe"] and (trabajo / "muestra" / "mi muestra \u00f1 100%.exe").read_bytes() == b"MZ no es un zip"
+assert f'start "" /wait "{trabajo / "muestra" / "mi muestra \u00f1 100%%.exe"}"' in (resultados / "Noriben_t.txt").read_bytes().decode("utf-8")
+# Un zip suelto (sin contraseña, la ventana lo manda así) se copia entero y NO se abre: se ejecutaría el .zip, no lo de dentro
+zip_suelto = tmp / "zip-suelto.zip"
+zip_aes(zip_suelto, {"dentro.exe": "MZ"})
+fin, codigo, resultados, trabajo, llamadas = invitado("zip-suelto", None, clave=None, suelto=("tal-cual.zip", zip_suelto.read_bytes()))
+assert fin["estado"] == "ok" and [f.name for f in (trabajo / "muestra").iterdir()] == ["tal-cual.zip"], fin
+assert (trabajo / "muestra" / "tal-cual.zip").read_bytes() == zip_suelto.read_bytes()
+# clave tiene que ser un texto o null: un número o que falte es una configuración rota, con su motivo
+fin = invitado("clave-numero", {"a.exe": "x"}, clave=5)[0]
+assert fin["estado"] == "error" and "falta «clave» o no es de tipo str o NoneType" in fin["motivo"], fin
 # Configuración rota o incompleta: fin.json con el motivo y SIN apagar (aún no se sabe si la máquina es desechable)
 base = tmp / "config-rota"
 (base / "entrada").mkdir(parents=True)
@@ -651,6 +823,16 @@ assert r.returncode == 0, r.stderr
 assert json.loads((base / "resultados" / "fin.json").read_text())["estado"] == "ok"
 r = subprocess.run([sys.executable, "-I", str(dinamico.SCRIPT_INVITADO)], capture_output=True, text=True)
 assert r.returncode != 0 and "uso:" in r.stderr
+base = tmp / "cli-suelto"  # y con un fichero suelto: "clave": null en el JSON
+(base / "entrada").mkdir(parents=True)
+(base / "resultados").mkdir()
+herr_cli = herramientas_falsas(base / "herramientas")
+(base / "entrada" / "calc.exe").write_bytes(b"MZ")
+(base / "entrada" / "config.json").write_text(json.dumps(
+    {"muestra": "calc.exe", "clave": None, "tiempo": 10, "herramientas": str(herr_cli), "trabajo": str(base / "trabajo"), "desechable": False}))
+r = subprocess.run([sys.executable, "-I", str(dinamico.SCRIPT_INVITADO), str(base / "entrada"), str(base / "resultados")], capture_output=True, text=True)
+assert r.returncode == 0, r.stderr
+assert json.loads((base / "resultados" / "fin.json").read_text())["estado"] == "ok" and (base / "trabajo" / "muestra" / "calc.exe").read_bytes() == b"MZ"
 
 # 7. argos actualiza: lo nuevo del análisis dinámico, con la misma forma que lo que ya había (pendientes, huella, firma) y sin red
 herramientas.INVITADO = tmp / "descargas-invitado"

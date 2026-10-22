@@ -1,7 +1,7 @@
 """Análisis dinámico (hito 6): ejecuta la muestra en un Windows Sandbox («Espacio aislado de Windows») con Noriben y Process Monitor.
 
-El anfitrión NUNCA descomprime la muestra: al Espacio aislado entra el zip cifrado tal cual, en una carpeta de solo lectura, y se abre DENTRO
-(argos/invitado/analiza.py). Lo que vuelve por la carpeta de resultados lo ha podido escribir la propia muestra: es dato NO fiable, solo se lee como texto.
+El anfitrión NUNCA descomprime la muestra: al Espacio aislado entra tal cual (el zip cifrado, o sin contraseña el fichero suelto), en una carpeta de solo lectura,
+y se abre DENTRO (argos/invitado/analiza.py). Lo que vuelve por la carpeta de resultados lo ha podido escribir la propia muestra: es dato NO fiable, solo se lee como texto.
 
 Por qué la CLI wsb.exe y no un fichero .wsb con WindowsSandbox.exe:
 - `wsb start -c <xml>` devuelve el Id de la instancia, y con él `wsb list` dice si sigue viva y `wsb stop --id` para esa y no otra. Con
@@ -17,6 +17,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -51,6 +52,14 @@ INVITADO_RESULTADOS = r"C:\argos\resultados"
 INVITADO_TRABAJO = r"C:\argos-trabajo"
 # Python embebido (sin instalar nada) → el script que se copió a la carpeta de entrada. -I: sin variables PYTHON* ni carpeta actual en el path
 COMANDO_INVITADO = rf"{INVITADO_HERRAMIENTAS}\python\python.exe -I {INVITADO_ENTRADA}\analiza.py {INVITADO_ENTRADA} {INVITADO_RESULTADOS}"
+# Los ficheros de Argos en la carpeta de entrada: una muestra suelta con uno de estos nombres (sin mirar mayúsculas: NTFS no las distingue) los pisaría
+NOMBRES_DE_ARGOS = ("analiza.py", "config.json")
+
+# El Id del Espacio aislado que Argos tiene en marcha, y si ya no se deja arrancar otro: cortar() los usa al cerrar la ventana a medias de un análisis
+_instancia = None
+_cortado = False
+_cerrojo = threading.Lock()  # protege _instancia y _cortado; analizar() lo tiene cogido durante «wsb start» (~5 s medido), así que cortar() nunca se cruza con una instancia a medio crear
+CERRANDO = "Argos se está cerrando: no se arranca otro Espacio aislado"
 
 SIN_SANDBOX = (
     "no está disponible el Espacio aislado de Windows (Windows Sandbox), que necesita la orden wsb.exe de Windows 11 24H2 o posterior, en edición "
@@ -150,11 +159,12 @@ def configuracion(herramientas_anfitrion, entrada, resultados):
 
 
 def preparar_entrada(entrada, fichero, clave, tiempo):
-    """Deja en la carpeta de entrada: el zip CIFRADO tal cual (copiado, no abierto), el script del invitado y config.json."""
-    shutil.copyfile(fichero, entrada / "muestra.zip")
+    """Deja en la carpeta de entrada: la muestra tal cual (copiada, no abierta: el zip CIFRADO, o con clave None el fichero suelto con su nombre), el script del invitado y config.json."""
+    muestra = "muestra.zip" if clave is not None else Path(fichero).name  # el nombre de un fichero suelto ya es válido en Windows, y su extensión decide cómo se abre
+    shutil.copyfile(fichero, entrada / muestra)  # primero la muestra: los ficheros de Argos se escriben después, así que nada de lo que lleve el nombre de uno los sustituye
     shutil.copyfile(SCRIPT_INVITADO, entrada / "analiza.py")
     config = {
-        "muestra": "muestra.zip", "clave": clave, "tiempo": tiempo, "herramientas": INVITADO_HERRAMIENTAS, "trabajo": INVITADO_TRABAJO,
+        "muestra": muestra, "clave": clave, "tiempo": tiempo, "herramientas": INVITADO_HERRAMIENTAS, "trabajo": INVITADO_TRABAJO,
         "desechable": True,  # el script solo acepta la licencia de Procmon y apaga la máquina si se le dice que es desechable
     }
     (entrada / "config.json").write_text(json.dumps(config), encoding="utf-8")
@@ -217,37 +227,72 @@ def _parar(id_, gracia):
     _cerrar_ventana(id_)  # ya no hay máquina: la ventana solo queda con su cuadro de error
 
 
-def analizar(fichero, clave, tiempo=TIEMPO, maximo=None):
-    """Ejecuta el zip cifrado `fichero` en un Espacio aislado nuevo y devuelve {"resultados": carpeta, "estado": ..., "motivo": ...}.
+def cortar():
+    """Para el Espacio aislado que Argos tenga en marcha y no deja arrancar otro (ErrorDinamico). Es irreversible a propósito, como herramientas.cortar:
+    se llama al cerrar la ventana y el proceso de Argos termina justo después. Vuelve cuando la instancia ya no existe (o ErrorDinamico si no hubo manera)."""
+    # ponytail: si la ventana se cierra justo durante «wsb connect», la ventana del Espacio aislado puede quedarse con su cuadro de error (la máquina sí se para)
+    global _cortado
+    with _cerrojo:  # si analizar() está en mitad de «wsb start», esto espera a que termine: la instancia que cree ya tendrá su Id apuntado y se para aquí
+        _cortado = True
+        id_ = _instancia
+    if id_ is not None:
+        _parar(id_, 0)  # sin gracia: ya no hay a quién esperar
 
+
+def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
+    """Ejecuta `fichero` en un Espacio aislado nuevo y devuelve {"resultados": carpeta, "estado": ..., "motivo": ...}.
+
+    clave: la contraseña del zip cifrado `fichero`, que entra tal cual y se abre dentro; None si no es un zip con contraseña: entonces el fichero
+    (un .exe, un .zip sin clave...) entra suelto, con su nombre, y se ejecuta tal cual.
+    aviso(fase), si se da, se llama con «arrancando» (antes de «wsb start»), «ejecutando» (tras «wsb connect», ya corre la muestra) y «apagando» (antes de
+    esperar a que se apague y, si no se apaga, pararlo). Si lanza una excepción, el Espacio aislado se para igualmente.
     estado: «ok» o «error» (lo dice el script del invitado en fin.json), «sin respuesta» (el Espacio aislado se cerró sin dejarlo) o
-    «tiempo agotado» (pasaron tiempo + MARGEN segundos, o `maximo` si se da). ErrorDinamico si no se pudo ni arrancar.
+    «tiempo agotado» (pasaron tiempo + MARGEN segundos, o `maximo` si se da). ErrorDinamico si no se pudo ni arrancar o si cortar() ya se llamó.
     """
+    global _instancia
+    if _cortado:  # sin cerrojo: solo para fallar antes de preparar nada; la comprobación que cuenta es la de justo antes de arrancar
+        raise ErrorDinamico(CERRANDO)
     if ruta_wsb() is None:
         raise ErrorDinamico(SIN_SANDBOX)
     if herramientas.datos_invitado() is None:
         raise ErrorDinamico("faltan herramientas del análisis dinámico (Python embebible, Noriben o Process Monitor): ejecuta «argos actualiza»")
+    if clave is None and Path(fichero).name.lower() in NOMBRES_DE_ARGOS:
+        raise ErrorDinamico(f"el fichero se llama {Path(fichero).name}, como uno de los de Argos en la carpeta de entrada del Espacio aislado: cámbiale el nombre")
     en_marcha = _ids()
     if en_marcha:  # Windows solo deja uno; el que hay no es nuestro y no se toca
         raise ErrorDinamico(f"ya hay un Espacio aislado de Windows en marcha ({en_marcha[0]}) y Windows solo permite uno: ciérralo y repite")
     resultados = nueva_carpeta_resultados()
-    with tempfile.TemporaryDirectory(prefix="argos-entrada-") as entrada:  # copia del zip cifrado y la clave: se borra al terminar
+    with tempfile.TemporaryDirectory(prefix="argos-entrada-") as entrada:  # copia de la muestra (con su clave, el zip cifrado): se borra al terminar
         preparar_entrada(Path(entrada), fichero, clave, tiempo)
-        codigo, salida, errores = _wsb("start", "--raw", "-c", configuracion(herramientas.INVITADO, entrada, resultados))
-        if codigo != 0:
-            resultados.rmdir()  # vacía: no se llegó a usar
-            raise ErrorDinamico(f"no se pudo arrancar el Espacio aislado: {(errores or salida).strip()}. ¿Está activada la característica «Espacio aislado de Windows»?")
-        id_ = json.loads(salida)["Id"]
+        if aviso:
+            aviso("arrancando")
+        with _cerrojo:  # «mirar _cortado, arrancar y apuntar el Id» sin que cortar() se cruce (ver cortar)
+            if _cortado:
+                resultados.rmdir()
+                raise ErrorDinamico(CERRANDO)
+            codigo, salida, errores = _wsb("start", "--raw", "-c", configuracion(herramientas.INVITADO, entrada, resultados))
+            if codigo != 0:
+                resultados.rmdir()  # vacía: no se llegó a usar
+                raise ErrorDinamico(f"no se pudo arrancar el Espacio aislado: {(errores or salida).strip()}. ¿Está activada la característica «Espacio aislado de Windows»?")
+            id_ = _instancia = json.loads(salida)["Id"]
         gracia = 0
         try:
             codigo, salida, errores = _wsb("connect", "--id", id_, "--raw")  # abre la ventana; sin esta conexión no hay inicio de sesión y no corre el script
             if codigo != 0:
                 raise ErrorDinamico(f"no se pudo conectar al Espacio aislado: {(errores or salida).strip()}")
+            if aviso:
+                aviso("ejecutando")
             estado, motivo = _esperar(id_, resultados, maximo or tiempo + MARGEN)
             if estado in ("ok", "error"):
                 gracia = GRACIA
         finally:  # también con un error o un Ctrl-C: nunca queda una instancia abandonada
-            _parar(id_, gracia)
+            try:
+                if aviso:
+                    aviso("apagando")
+            finally:
+                _parar(id_, gracia)
+                with _cerrojo:
+                    _instancia = None  # solo si se paró: si _parar no pudo, cortar() aún lo intentará al cerrar la ventana
     return {"resultados": resultados, "estado": estado, "motivo": motivo}
 
 

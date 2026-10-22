@@ -1,4 +1,4 @@
-"""Corre DENTRO del Espacio aislado de Windows (o de una VM): descomprime la muestra, la ejecuta con Noriben y Process Monitor
+"""Corre DENTRO del Espacio aislado de Windows (o de una VM): descomprime la muestra (o, sin contraseña, la copia tal cual), la ejecuta con Noriben y Process Monitor
 y deja en la carpeta de resultados los registros de Noriben y un fin.json con el estado.
 
 Uso: python analiza.py <carpeta de entrada> <carpeta de resultados>
@@ -19,8 +19,9 @@ from pathlib import Path
 REGISTROS = ("Noriben_*.txt", "Noriben_*.csv", "Noriben_*.json", "Noriben_*.log")
 ARRANQUE_PROCMON = 20  # s que se suman a la cuenta de Noriben: Procmon tarda en empezar a grabar (medido ~6 s en el Espacio aislado)
 MARGEN_NORIBEN = 240  # s por encima de esa cuenta: pararlo, convertir el PML a CSV y analizarlo
-# Lo que se hace con cada clave de config.json (si falta o no es de ese tipo, se dice antes de empezar y no a mitad de la ejecución)
-CLAVES = {"muestra": str, "clave": str, "tiempo": int, "herramientas": str, "trabajo": str, "desechable": bool}
+# Lo que se hace con cada clave de config.json (si falta o no es de ese tipo, se dice antes de empezar y no a mitad de la ejecución).
+# clave puede ser null: la muestra no es un zip con contraseña y se copia tal cual en vez de descomprimirse
+CLAVES = {"muestra": str, "clave": (str, type(None)), "tiempo": int, "herramientas": str, "trabajo": str, "desechable": bool}
 
 
 class Fallo(Exception):
@@ -29,9 +30,10 @@ class Fallo(Exception):
 
 def leer_config(entrada):
     config = json.loads((entrada / "config.json").read_text(encoding="utf-8"))
-    for clave, tipo in CLAVES.items():
-        if not isinstance(config.get(clave), tipo):
-            raise Fallo(f"config.json: falta «{clave}» o no es de tipo {tipo.__name__}")
+    for clave, tipos in CLAVES.items():
+        if clave not in config or not isinstance(config[clave], tipos):  # config.get daría None a una clave que falta, y «clave» admite None
+            nombres = " o ".join(t.__name__ for t in (tipos if isinstance(tipos, tuple) else (tipos,)))
+            raise Fallo(f"config.json: falta «{clave}» o no es de tipo {nombres}")
     return config
 
 
@@ -59,6 +61,12 @@ def descomprimir(zip_cifrado, clave, destino):
     if len(ficheros) != 1:
         raise Fallo(f"el zip debe llevar un solo fichero y trae {len(ficheros)}")
     return ficheros[0]
+
+
+def copiar_muestra(fichero, destino):
+    """Sin contraseña la muestra no es un zip cifrado, sino el fichero suelto: se copia tal cual a destino y devuelve su ruta."""
+    destino.mkdir(parents=True, exist_ok=True)
+    return Path(shutil.copyfile(fichero, destino / fichero.name))  # con su nombre: su extensión decide cómo la abre Windows
 
 
 def escribir_lanzador(trabajo, procmon, muestra):
@@ -101,7 +109,10 @@ def analizar(config, entrada, resultados):
     if config["desechable"]:
         aceptar_eula()
     trabajo.mkdir(parents=True, exist_ok=True)
-    muestra = descomprimir(entrada / config["muestra"], config["clave"], trabajo / "muestra")
+    if config["clave"] is None:
+        muestra = copiar_muestra(entrada / config["muestra"], trabajo / "muestra")
+    else:
+        muestra = descomprimir(entrada / config["muestra"], config["clave"], trabajo / "muestra")
     salida = trabajo / "salida"
     try:
         codigo = ejecutar_noriben(herramientas, muestra, config["tiempo"], trabajo, salida)

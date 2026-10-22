@@ -201,9 +201,9 @@ def main():
     ordenes = parser.add_subparsers(dest="orden")
     actualiza = ordenes.add_parser("actualiza", help="descarga y pone al día las reglas YARA, las listas, capa, Detect It Easy, el modelo EMBER2024 y lo del análisis dinámico (Python embebible, Noriben, Process Monitor)")
     actualiza.add_argument("--sin-circl", action="store_true", help="no descarga el filtro de CIRCL (1 GB)")
-    din = ordenes.add_parser("dinamico", help="(provisional, hito 6) ejecuta un zip cifrado en un Espacio aislado de Windows, sin red, con Noriben")
-    din.add_argument("fichero", help="el zip cifrado con la muestra: entra al Espacio aislado tal cual y se abre allí dentro, nunca en este equipo")
-    din.add_argument("--clave", required=True, help="contraseña del zip")
+    din = ordenes.add_parser("dinamico", help="(provisional, hito 6) ejecuta un fichero (o un zip cifrado) en un Espacio aislado de Windows, sin red, con Noriben")
+    din.add_argument("fichero", help="la muestra: entra al Espacio aislado tal cual (con --clave, el zip cifrado, que se abre allí dentro; sin ella, el fichero suelto) y nunca se abre en este equipo")
+    din.add_argument("--clave", help="contraseña del zip cifrado; sin ella, el fichero entra suelto y se ejecuta tal cual (un .exe, o un zip sin contraseña como un fichero más)")
     din.add_argument("--tiempo", type=tiempo_valido, default=dinamico.TIEMPO, help=f"segundos que Process Monitor graba la ejecución (por defecto {dinamico.TIEMPO})")
     for orden, ayuda in (("identifica", "huella, tipo y listas de un fichero"), ("estatico", "mira dentro de un ejecutable sin ejecutarlo")):
         sub = ordenes.add_parser(orden, help=ayuda)

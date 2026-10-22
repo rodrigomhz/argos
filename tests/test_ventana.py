@@ -1,7 +1,8 @@
 # Se lanza con: python tests/test_ventana.py (la parte 4 abre de verdad la ventana, oculta, unos segundos: necesita el WebView2 de Windows. No usa la red ni toca tu argos-datos;
 # el motor de análisis se sustituye por uno falso salvo para la contraseña mala de un zip de prueba, y el soltar se simula con lo que hace pywebview al recibir de WebView2
 # los ficheros soltados, porque un arrastre de verdad no se puede hacer desde un test. La parte 5 lanza un Python aparte donde pywebview cree que no hay WebView2.
-# Nunca se abre un cuadro de mensaje ni un diálogo de verdad: aviso_nativo se sustituye siempre.
+# Nunca se abre un cuadro de mensaje ni un diálogo de verdad: aviso_nativo se sustituye siempre. Tampoco se arranca nunca un Espacio aislado: dinamico.analizar,
+# dinamico.informe y (en la ventana real) todo lo de wsb son falsos.
 # Las líneas «[pywebview] Function ... does not exist» que salen son lo esperado: pywebview rechazando los mensajes de la página hostil)
 import json
 import logging
@@ -25,7 +26,7 @@ import webview
 from webview.dom import _dnd_state
 from webview.event import Event
 
-from argos import __version__, actualiza, analisis, enlinea, estatico, herramientas, ventana
+from argos import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, ventana
 
 # La CSP de la página, literal tal como estaba en bb0825e (con Windows 95): el estilo XP va con degradados CSS y no necesita nada más
 CSP = "default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'nonce-__NONCE__'; connect-src 'none'; base-uri 'none'; form-action 'none'"
@@ -209,6 +210,14 @@ try:
     assert html.count('role="alertdialog"') == 1 and html.count('id="aviso-aceptar"') == 1  # un único cuadro de mensaje, dentro de la página
     # La entropía alta es la de la terminal: una sola definición en Python, la misma en la página
     assert float(re.search(r"const ENTROPIA_ALTA = ([\d.]+);", html).group(1)) == estatico.ENTROPIA_ALTA
+    # El análisis dinámico: la casilla junto a «Sin red» y el campo de segundos, apagado de entrada y con los mismos límites y valor por defecto que Python
+    assert html.index('id="sinred"') < html.index('id="dinamico" type="checkbox"') < html.index('id="segundos"') < html.index('id="analizar"')
+    campo = re.search(r'<input id="segundos"[^>]*>', html).group(0)
+    assert 'type="number"' in campo and " disabled" in campo and 'step="1"' in campo, campo
+    assert all(f'{atributo}="{valor}"' in campo for atributo, valor in (("min", dinamico.TIEMPO_MINIMO), ("max", dinamico.TIEMPO_MAXIMO), ("value", dinamico.TIEMPO))), campo
+    assert "Ejecutar también en el Espacio aislado (análisis dinámico, sin red)" in html
+    assert re.search(r"const CONTROLES = \[[^\]]*\bejecutarDin\b[^\]]*\bsegundos\b[^\]]*\];", html)  # se bloquean con el resto durante una tarea
+    assert "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables" in html
     primera, segunda = ventana.pagina(), ventana.pagina()
     assert "__NONCE__" not in primera and primera != segunda  # un nonce nuevo en cada arranque
     nonce = re.search(r"script-src 'nonce-([^']+)'", primera).group(1)
@@ -300,6 +309,16 @@ try:
         for valor in ("si", 1, None, [], {}):
             r = puente.actualizar(valor)
             assert r["ok"] is False and "Sin CIRCL" in r["motivo"] and puente._hilo is None and not puente._ocupado, (valor, r)
+
+        # 3i3. Los argumentos del dinámico: la casilla tiene que ser un bool y los segundos un int de verdad (ni bool, ni float, ni texto) entre el mínimo y el máximo;
+        # se validan siempre, también con la casilla sin marcar
+        MIN, MAX = dinamico.TIEMPO_MINIMO, dinamico.TIEMPO_MAXIMO
+        for casilla, tiempo, motivo in ((1, 60, "Espacio aislado"), (0, 60, "Espacio aislado"), ("si", 60, "Espacio aislado"), (None, 60, "Espacio aislado"), ([], 60, "Espacio aislado"),
+                                        (True, True, "tiempo"), (False, True, "tiempo"), (True, 60.0, "tiempo"), (True, "60", "tiempo"), (True, None, "tiempo"), (True, [60], "tiempo"),
+                                        (True, {"a": 1}, "tiempo"), (True, MIN - 1, "tiempo"), (True, MAX + 1, "tiempo"), (True, 0, "tiempo"), (True, -5, "tiempo"), (False, 10**9, "tiempo")):
+            r = puente.analizar("", False, casilla, tiempo)
+            assert r["ok"] is False and motivo in r["motivo"] and "elegido" not in r["motivo"] and puente._hilo is None and not puente._ocupado, (casilla, tiempo, r)
+            assert (f"{MIN} y {MAX}" in r["motivo"]) == (motivo == "tiempo"), r  # el rechazo de los segundos dice los límites
     assert w.mensajes() == []
 
     # 3j. analizar con un motor falso: cada parte llega con JSON válido, también con nombres y valores hostiles, y al final «terminado»
@@ -339,6 +358,121 @@ try:
         assert llamadas[-1] == (otro, None, False), llamadas
         assert correr(puente, "x" * 256, False) == {"ok": True}  # el tope es de 256 inclusive
         w.mensajes()
+
+    # 3j2. El análisis dinámico, con dinamico.analizar/informe falsos: tras el estático, las fases y el «fin» con el informe; el puente sigue ocupado hasta el último mensaje
+    w4 = VentanaFalsa()
+    p4 = ventana.Puente(w4)
+    estados = []  # p4._ocupado en el momento de mandar cada mensaje
+    w4.evaluate_js = lambda script: (estados.append(p4._ocupado), w4.js.append(script)) and None
+    assert p4._fijar(otro) and [m["tipo"] for m in w4.mensajes()] == ["elegido"]
+    del estados[:]
+    informe_falso = {"informe": "Noriben_t.txt", "procesos": [{"pid": "1", "padre": HOSTIL, "orden": HOSTIL}], "ficheros": [], "registro": [], "red": [], "hosts": [HOSTIL],
+                     "totales": {"procesos": 5, "ficheros": 4, "registro": 3, "red": 2}, "de_la_muestra": {"procesos": 1, "ficheros": 0, "registro": 0, "red": 0}, "recortado": False}
+    lanzadas, hay_que_soltar, en_el_dinamico, resultado_din = [], threading.Event(), threading.Event(), {"informe": informe_falso}
+
+    def analizar_falso(fichero, clave, tiempo, maximo=None, aviso=None):
+        lanzadas.append((fichero, clave, tiempo))
+        for fase in ("arrancando", "ejecutando"):
+            aviso(fase)
+        en_el_dinamico.set()
+        assert hay_que_soltar.wait(20)
+        aviso("apagando")
+        return {"resultados": tmp / "res-din", "estado": "ok", "motivo": HOSTIL}
+
+    def motor_uno(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+        avisar(0, "nombre", "uno.exe")
+        for parte in PARTES:
+            avisar(0, parte, valor_de(parte))
+        yield {"nombre": "uno.exe"}
+
+    def fase(texto):
+        return {"tipo": "dinamico", "fase": texto}
+
+    def correr4(*argumentos):
+        r = p4.analizar(*argumentos)
+        if r["ok"]:
+            p4._hilo.join(10)
+            assert not p4._hilo.is_alive()
+        return r
+
+    with mock.patch.object(dinamico, "analizar", analizar_falso), mock.patch.object(dinamico, "informe", lambda carpeta: resultado_din["informe"]):
+        hay_que_soltar.set()
+        with mock.patch.object(analisis, "informes", motor_falso):
+            # fichero suelto (clave vacía = None): se lanza, con la ruta elegida, la clave None y los segundos de la página
+            assert correr4("", True, True, 45) == {"ok": True}
+            recibidos = w4.mensajes()
+            assert recibidos[0] == {"tipo": "inicio", "partes": PARTES} and recibidos[-5:] == [
+                {"tipo": "terminado", "ficheros": 2, "dinamico": True}, fase("arrancando"), fase("ejecutando"), fase("apagando"),
+                {"tipo": "dinamico", "fase": "fin", "estado": "ok", "motivo": HOSTIL, "carpeta": str(tmp / "res-din"), "informe": informe_falso}], recibidos[-5:]
+            assert lanzadas[-1] == (otro, None, 45) and not p4._ocupado
+            assert all(estados[:-1]) and estados[-1] is False, estados  # ocupado durante todo, también al mandar «terminado»; el «fin» sale ya con el puente libre
+            del estados[:]
+            # sin la casilla, nada de «dinamico»: ni el campo en «terminado» ni mensajes de fase
+            assert correr4("", False, False, 60) == {"ok": True} and len(lanzadas) == 1
+            assert w4.mensajes()[-1] == {"tipo": "terminado", "ficheros": 2}
+            # los segundos en sus límites se aceptan
+            for tiempo in (dinamico.TIEMPO_MINIMO, dinamico.TIEMPO_MAXIMO):
+                assert correr4("", False, True, tiempo) == {"ok": True} and lanzadas[-1] == (otro, None, tiempo)
+            w4.mensajes()
+            # un zip con contraseña y DOS ficheros: no se lanza (analiza.py solo admite uno) y se dice, con el estático ya pintado
+            n = len(lanzadas)
+            assert correr4("infected", False, True, 30) == {"ok": True} and len(lanzadas) == n
+            *_, terminado, final = w4.mensajes()
+            assert terminado == {"tipo": "terminado", "ficheros": 2, "dinamico": True}, terminado
+            assert final["tipo"] == "dinamico" and final["fase"] == "error" and "2 ficheros" in final["texto"] and "solo se admite uno" in final["texto"], final
+            assert not p4._ocupado
+        with mock.patch.object(analisis, "informes", motor_uno):
+            # un zip con contraseña y UN fichero sí: entra al Espacio aislado el zip cifrado y su contraseña
+            assert correr4("infected", False, True, 30) == {"ok": True} and lanzadas[-1] == (otro, "infected", 30)
+            assert w4.mensajes()[-1]["fase"] == "fin"
+            # informe que no se pudo leer: llega None
+            resultado_din["informe"] = None
+            assert correr4("", False, True, 30) == {"ok": True}
+            assert w4.mensajes()[-1]["informe"] is None
+            resultado_din["informe"] = informe_falso
+            # mientras dura el Espacio aislado el puente sigue ocupado: ni otro análisis ni una actualización
+            hay_que_soltar.clear()
+            en_el_dinamico.clear()
+            assert p4.analizar("", False, True, 30) == {"ok": True}
+            assert en_el_dinamico.wait(10) and p4._ocupado
+            for rechazado in (p4.analizar("", False, False, 30), p4.analizar("", False, True, 30), p4.actualizar(False)):
+                assert rechazado["ok"] is False and "en marcha" in rechazado["motivo"], rechazado
+            assert [m.get("fase") for m in w4.mensajes()][-3:] == [None, "arrancando", "ejecutando"]  # «terminado» (sin fase) y las dos primeras fases; el fin aún no
+            hay_que_soltar.set()
+            p4._hilo.join(10)
+            assert not p4._hilo.is_alive() and not p4._ocupado and w4.mensajes()[-1]["fase"] == "fin"
+            # ErrorDinamico (sin Espacio aislado, faltan herramientas, otro en marcha): fase «error» con su texto, sin traza, y el puente queda libre
+            errores.lineas.clear()
+
+            def sin_espacio(fichero, clave, tiempo, maximo=None, aviso=None):
+                raise dinamico.ErrorDinamico("no está disponible el Espacio aislado de Windows: así se activa")
+
+            with mock.patch.object(dinamico, "analizar", sin_espacio):
+                assert correr4("", False, True, 30) == {"ok": True}
+                *_, terminado, final = w4.mensajes()
+                assert terminado["dinamico"] is True and final == {"tipo": "dinamico", "fase": "error", "texto": "no está disponible el Espacio aislado de Windows: así se activa"}, final
+                assert not p4._ocupado and errores.lineas == []
+
+            # cualquier otra excepción: error genérico sin traza en la página (la traza va al registro) y el puente queda libre
+            def roto(fichero, clave, tiempo, maximo=None, aviso=None):
+                raise KeyError("detalle-interno-secreto")
+
+            with mock.patch.object(dinamico, "analizar", roto):
+                assert correr4("", False, True, 30) == {"ok": True}
+                final = w4.mensajes()[-1]
+                assert final["tipo"] == "dinamico" and final["fase"] == "error" and "secreto" not in final["texto"] and "KeyError" not in final["texto"] and "Traceback" not in final["texto"], final
+                assert len(errores.lineas) == 1 and "detalle-interno-secreto" in errores.lineas[0] and "Traceback" in errores.lineas[0], errores.lineas
+                assert not p4._ocupado
+            errores.lineas.clear()
+            # si el estático falla (contraseña mala), el dinámico no se lanza y el error es el de siempre
+            n = len(lanzadas)
+        entregar(zip_ok)
+        assert p4._fijar(zip_ok)
+        w4.mensajes()
+        assert correr4("mala", False, True, 30) == {"ok": True} and len(lanzadas) == n
+        assert w4.mensajes() == [{"tipo": "inicio", "partes": PARTES}, {"tipo": "error", "texto": "contraseña incorrecta"}] and not p4._ocupado
+        p4._fijar(otro)
+        w4.mensajes()
 
     # 3k. Contraseña mala de un zip AES de prueba (inofensivo, creado aquí), con el motor de verdad: el texto del motor como error y sin ninguna parte
     entregar(zip_ok)
@@ -536,8 +670,8 @@ try:
 
     # 3t. main() sin WebView2: pywebview elige otro motor (MSHTML, sin CSP) → no se abre la ventana, se registra y sale el cuadro nativo (sustituido aquí)
     def main_con(motor):
-        """Lo que hace main() cuando pywebview elige este motor, con webview.create_window/start sustituidos: (ventana, avisos, argumentos de start, cortar)."""
-        creadas, arranques, avisos = [], [], []
+        """Lo que hace main() cuando pywebview elige este motor, con webview.create_window/start sustituidos: (ventana, avisos, argumentos de start, cortar, cortar del dinámico)."""
+        creadas, arranques, avisos, hilos = [], [], [], []  # hilos: (quién, el hilo en que corrió) de cada cortar
 
         class VentanaDeMain(VentanaFalsa):
             def __init__(self):
@@ -559,25 +693,33 @@ try:
 
         with mock.patch.object(webview, "create_window", crear), mock.patch.object(webview, "start", arrancar), \
                 mock.patch.object(ventana, "aviso_nativo", lambda titulo, texto: avisos.append((titulo, texto))), \
-                mock.patch.object(ventana, "configurar_registro"), mock.patch.object(herramientas, "cortar") as cortar:
+                mock.patch.object(ventana, "configurar_registro"), mock.patch.object(herramientas, "cortar") as cortar, mock.patch.object(dinamico, "cortar") as cortar_din:
+            cortar.side_effect = lambda: hilos.append(("herramientas", threading.current_thread()))
+            cortar_din.side_effect = lambda: hilos.append(("dinamico", threading.current_thread()))
+            cortar_din.hilos = hilos
             ventana.main()
             limite = time.monotonic() + 5
-            while motor == "edgechromium" and not cortar.called and time.monotonic() < limite:  # events.closed corre el manejador en un hilo
+            while motor == "edgechromium" and not (cortar.called and cortar_din.called) and time.monotonic() < limite:  # events.closed corre los manejadores en un hilo
                 time.sleep(0.05)
-        return creadas[0], avisos, arranques, cortar
+        return creadas[0], avisos, arranques, cortar, cortar_din
 
     for motor in ("mshtml", "cef"):
-        v, avisos, arranques, cortar = main_con(motor)
+        v, avisos, arranques, cortar, cortar_din = main_con(motor)
         assert avisos == [("Argos", ventana.TEXTO_SIN_WEBVIEW2)], (motor, avisos)
         assert ventana.URL_WEBVIEW2 == "https://developer.microsoft.com/microsoft-edge/webview2/" and ventana.URL_WEBVIEW2 in avisos[0][1] and "WebView2 Runtime" in avisos[0][1]
         assert arranques == [{"gui": "edgechromium", "debug": False}], arranques  # gui: PYWEBVIEW_GUI del entorno no puede elegir otro motor
-        assert not v.events.loaded.is_set() and not cortar.called  # la página no se cargó, y no había nada que cortar
+        assert not v.events.loaded.is_set() and not cortar.called and not cortar_din.called  # la página no se cargó, y no había nada que cortar
         assert any("sin WebView2" in linea and motor in linea for linea in errores.lineas), errores.lineas
         errores.lineas.clear()
-    v, avisos, arranques, cortar = main_con("edgechromium")
-    assert avisos == [] and cortar.called, (avisos, cortar.called)  # con WebView2 no hay aviso, y al cerrar la ventana se corta lo que haya en marcha
+    v, avisos, arranques, cortar, cortar_din = main_con("edgechromium")
+    # con WebView2 no hay aviso, y al cerrar la ventana se corta lo que haya en marcha: las herramientas (capa, DIE) y el Espacio aislado del análisis dinámico
+    assert avisos == [] and cortar.called and cortar_din.called, (avisos, cortar.called, cortar_din.called)
+    # Los manejadores de «closed» corren uno tras otro en UN hilo que no es daemon (webview/event.py, Event.set): por eso el intérprete espera a que dinamico.cortar() acabe
+    # de parar el Espacio aislado antes de salir (medido: un manejador de 3 s alargó la vida del proceso 3,7 s). Si pywebview lo volviera daemon, esto lo canta
+    (primero, hilo_primero), (segundo, hilo_segundo) = cortar_din.hilos
+    assert (primero, segundo) == ("herramientas", "dinamico") and hilo_primero is hilo_segundo and not hilo_primero.daemon and hilo_primero is not threading.main_thread(), cortar_din.hilos
     assert [f.__name__ for f in v.expuestas] == ["actualizar", "analizar", "elegir", "version"]  # sin_trazas conserva los nombres
-    assert v.expuestas[3]() == __version__ and v.expuestas[1](1, 2, 3) == sobra and v.expuestas[3](1) == sobra and v.expuestas[1]("x" * 300, True)["ok"] is False
+    assert v.expuestas[3]() == __version__ and v.expuestas[1](1, 2, 3, 4, 5) == sobra and v.expuestas[3](1) == sobra and v.expuestas[1]("x" * 300, True)["ok"] is False
     assert hasattr(webview.util.js_bridge_call, "__wrapped__")  # main() parchea js_bridge_call (solo_listas) antes de start()
     errores.lineas.clear()
 
@@ -633,10 +775,15 @@ try:
         en_bruto(w, "pywebviewEventHandler", json.dumps(param))
 
     NO_VALIDO, SIN_FICHERO = "Argumentos no válidos", "No hay ningún fichero elegido"
+    NO_DINAMICO = "La casilla «Ejecutar también en el Espacio aislado» no es válida"
+    NO_TIEMPO = f"El tiempo del análisis dinámico tiene que ser un número entero de segundos entre {dinamico.TIEMPO_MINIMO} y {dinamico.TIEMPO_MAXIMO}"
     # Lo que una página manda en bruto: (método, parámetros en JSON tal como los manda pywebview.stringify, motivo del rechazo). analizar con 0 o 1 argumentos SÍ encaja
     # (tiene valores por defecto) y se rechaza por no haber fichero; nunca se llama bien a elegir (abriría el diálogo) ni a actualizar (iría a la red)
     llamadas_raras = [
-        ("analizar", "[]", SIN_FICHERO), ("analizar", '["a"]', SIN_FICHERO), ("analizar", '["a",true,3]', NO_VALIDO), ("analizar", '["a",true,3,4,5]', NO_VALIDO),
+        ("analizar", "[]", SIN_FICHERO), ("analizar", '["a"]', SIN_FICHERO), ("analizar", '["a",true,3]', NO_DINAMICO), ("analizar", '["a",true,3,4,5]', NO_VALIDO),
+        ("analizar", '["a",true,false,5,6]', NO_VALIDO), ("analizar", '["a",true,true,"60"]', NO_TIEMPO), ("analizar", '["a",true,true,true]', NO_TIEMPO),
+        ("analizar", '["a",true,true,null]', NO_TIEMPO), ("analizar", '["a",true,true,60.5]', NO_TIEMPO), ("analizar", '["a",true,true,9]', NO_TIEMPO),
+        ("analizar", '["a",true,false,901]', NO_TIEMPO), ("analizar", '["a",true,null]', NO_DINAMICO),
         ("version", "[1]", NO_VALIDO), ("version", "[1,2,3]", NO_VALIDO), ("elegir", "[1]", NO_VALIDO), ("actualizar", "[true,false]", NO_VALIDO),
         ("actualizar", "[1,2,3]", NO_VALIDO),
         # parámetros que ni siquiera son una lista: pywebview hace func(*param) y la excepción salta antes de entrar en el método
@@ -722,7 +869,7 @@ try:
             estilo_pestana = "e => { const s = getComputedStyle(e); return [s.backgroundColor, s.boxShadow]; }"  # la última pestaña (la cuarta) es la que quedó abierta
             resultado["pestana_activa"] = w.evaluate_js(f"({estilo_pestana})(document.querySelectorAll('.pestana')[3])")
             resultado["pestana_inactiva"] = w.evaluate_js(f"({estilo_pestana})(document.querySelectorAll('.pestana')[0])")
-            resultado["botones"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl'].map(id => document.getElementById(id).disabled)")
+            resultado["botones"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico'].map(id => document.getElementById(id).disabled)")
             resultado["progreso_oculto"] = w.evaluate_js("document.getElementById('avance').hidden")
 
             # Pestañas con dos miembros de un zip, con los mensajes que mandaría Python (directo a la página): uno limpio y otro con hasta los ESTADOS hostiles
@@ -755,6 +902,88 @@ try:
             resultado["inyecciones"] = w.evaluate_js("[window.__xss, document.querySelectorAll('script').length, document.querySelectorAll('img').length]")
             resultado["motor"] = list(llamadas[-1])
 
+            # El análisis dinámico de punta a punta: la casilla y los segundos de la página → puente → motor y Espacio aislado falsos → mensajes → sección «Análisis dinámico»
+            todos_los_controles = "['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico', 'segundos'].map(id => document.getElementById(id).disabled)"
+            resultado["din_inicial"] = w.evaluate_js(f"[{todos_los_controles}, document.getElementById('nota-dinamico').hidden]")  # sin marcar: los segundos apagados y sin nota
+            w.evaluate_js("""const c = document.getElementById('dinamico'); c.checked = true; c.dispatchEvent(new Event('change'));
+                document.getElementById('segundos').value = '45'; null""")
+            resultado["din_marcado"] = w.evaluate_js("[document.getElementById('segundos').disabled, document.getElementById('nota-dinamico').hidden, document.getElementById('nota-dinamico').textContent]")
+            din_dentro, din_seguir, din_args = threading.Event(), threading.Event(), []
+            informe_hostil = {
+                "informe": "Noriben_t.txt",
+                "procesos": [{"pid": "6056", "padre": HOSTIL, "orden": HOSTIL}], "ficheros": [{"operacion": "CreateFile", "proceso": HOSTIL, "ruta": HOSTIL}],
+                "registro": [{"operacion": "RegSetValue", "proceso": "reg.exe", "ruta": HOSTIL, "dato": HOSTIL}, {"operacion": "RegCreateKey", "proceso": "reg.exe", "ruta": "HKCU\\x", "dato": ""}],
+                "red": [{"protocolo": "TCP", "direccion": "Send", "proceso": HOSTIL, "servidor": HOSTIL}], "hosts": [HOSTIL],
+                "totales": {"procesos": 9, "ficheros": 8, "registro": 7, "red": 6}, "de_la_muestra": {"procesos": 1, "ficheros": 1, "registro": 2, "red": 1}, "recortado": True,
+            }
+
+            def analizar_dinamico_falso(fichero, clave, tiempo, maximo=None, aviso=None):
+                din_args.append([fichero, clave, tiempo])
+                aviso("arrancando")
+                aviso("ejecutando")
+                din_dentro.set()
+                assert din_seguir.wait(30)
+                aviso("apagando")
+                return {"resultados": tmp / "res-din-real", "estado": "tiempo agotado", "motivo": HOSTIL}
+
+            def motor_uno_ventana(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+                avisar(0, "nombre", "uno.exe")
+                for parte in PARTES:
+                    avisar(0, parte, notepad_falso()[parte])
+                yield notepad_falso()
+
+            with mock.patch.object(analisis, "informes", motor_uno_ventana), mock.patch.object(dinamico, "analizar", analizar_dinamico_falso), \
+                    mock.patch.object(dinamico, "informe", lambda carpeta: informe_hostil):
+                w.evaluate_js("document.getElementById('analizar').click(); null")
+                assert din_dentro.wait(30)
+                esperar(w, "document.getElementById('actividad').textContent.includes('ejecutando la muestra')")
+                # Mientras dura: todo bloqueado (los segundos también), la barra de progreso a la vista con la fase y el tiempo, y la sección con la fase; el estático ya está pintado
+                resultado["din_durante"] = w.evaluate_js(f"[{todos_los_controles}, document.getElementById('actividad').textContent, !document.getElementById('avance').hidden, "
+                                                         "document.querySelector('.dinamico .fila .val').textContent, document.getElementById('resumen').textContent, "
+                                                         "document.querySelectorAll('.informe-fichero').length, document.querySelectorAll('#paneles > *').length, "
+                                                         "document.querySelector('#avance .barra').hidden]")
+                din_seguir.set()
+                esperar(w, "document.querySelector('.dinamico .nota') !== null")
+            resultado["din_args"] = din_args
+            resultado["din_seccion"] = w.evaluate_js("document.querySelector('.dinamico').textContent")
+            resultado["din_estructura"] = w.evaluate_js("""[
+                document.querySelectorAll('.dinamico a, .dinamico button, .dinamico input, .dinamico img, .dinamico script, .dinamico [onclick], .dinamico [href]').length,
+                document.querySelectorAll('img').length, document.querySelectorAll('script').length, window.__xss,
+                document.querySelector('.dinamico .huella').textContent, document.querySelector('.dinamico .huella').closest('a, button'),
+                [...document.querySelectorAll('.dinamico .etq')].map(e => e.textContent),
+                [...document.querySelectorAll('.dinamico details')].map(d => [d.querySelector('summary').textContent, d.open]),
+                document.querySelector('.dinamico .nota').textContent]""")
+            resultado["din_despues"] = w.evaluate_js(f"[{todos_los_controles}, document.getElementById('resumen').textContent, document.getElementById('avance').hidden, "
+                                                     "document.getElementById('actividad').textContent]")
+            puente._hilo.join(10)
+            assert not puente._hilo.is_alive() and not puente._ocupado
+            # Desmarcar la casilla apaga los segundos otra vez, y marcarla con un zip sin contraseña explica que entra como fichero suelto
+            w.evaluate_js("const c = document.getElementById('dinamico'); c.checked = false; c.dispatchEvent(new Event('change')); null")
+            resultado["din_desmarcado"] = w.evaluate_js("[document.getElementById('segundos').disabled, document.getElementById('nota-dinamico').hidden]")
+            mandar({"tipo": "elegido", "nombre": "x.zip", "bytes": 5, "es_zip": True})
+            w.evaluate_js("const c = document.getElementById('dinamico'); c.checked = true; c.dispatchEvent(new Event('change')); null")
+            resultado["nota_zip_sin_clave"] = texto_de("#nota-dinamico")
+            w.evaluate_js("const k = document.getElementById('clave'); k.value = 'infected'; k.dispatchEvent(new Event('input')); null")
+            resultado["nota_zip_con_clave"] = texto_de("#nota-dinamico")
+            # Con un zip con contraseña, al llegar el segundo fichero se avisa sin esperar a que acabe el estático; y «terminado» con dinamico:true no libera los controles
+            w.evaluate_js("document.getElementById('segundos').value = '30'; null")
+            w.evaluate_js("document.getElementById('analizar').click(); null")  # Python lo rechaza (la contraseña no es la del zip falso): solo interesa lo que recoge la página
+            esperar(w, "document.getElementById('aviso').hidden === false")
+            w.evaluate_js("document.getElementById('aviso-aceptar').click(); null")
+            mandar({"tipo": "inicio", "partes": PARTES})
+            for indice, nombre in enumerate(("uno.exe", "dos.dll")):
+                mandar({"tipo": "parte", "indice": indice, "parte": "nombre", "valor": nombre})
+            resultado["din_aviso_varios"] = w.evaluate_js("[document.getElementById('aviso-dinamico').hidden, document.getElementById('aviso-dinamico').textContent]")
+            mandar({"tipo": "terminado", "ficheros": 2, "dinamico": True})
+            resultado["din_terminado"] = w.evaluate_js(f"[{todos_los_controles}, document.getElementById('actividad').textContent, document.getElementById('resumen').textContent]")
+            # La fase «error» (sin Espacio aislado, o el zip de varios ficheros): el texto en la sección y en el cuadro de error, y los controles libres; el estático se queda
+            mandar({"tipo": "dinamico", "fase": "error", "texto": HOSTIL})
+            resultado["din_error"] = w.evaluate_js(f"[{todos_los_controles}, document.querySelector('.dinamico').textContent, document.getElementById('aviso').className, "
+                                                   "document.getElementById('aviso-texto').textContent, document.getElementById('resumen').textContent, document.getElementById('avance').hidden]")
+            w.evaluate_js("document.getElementById('aviso-aceptar').click(); null")
+            resultado["din_inyecciones"] = w.evaluate_js("[window.__xss, document.querySelectorAll('img').length, document.querySelectorAll('script').length]")
+            w.evaluate_js("const c = document.getElementById('dinamico'); c.checked = false; c.dispatchEvent(new Event('change')); null")  # sin marcar para lo que sigue
+
             # La actualización, con un actualizador falso que se queda a medias: barra, texto y controles bloqueados
             act_dentro, act_seguir = threading.Event(), threading.Event()
             act_recibido = []
@@ -775,12 +1004,12 @@ try:
                 resultado["act_visible"] = w.evaluate_js("!document.getElementById('actualizacion').hidden")
                 resultado["act_texto"] = texto_de("#actividad-actualiza")
                 resultado["act_barra"] = w.evaluate_js("document.getElementById('relleno-actualiza').style.width")
-                resultado["act_botones"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl'].map(id => document.getElementById(id).disabled)")
+                resultado["act_botones"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico'].map(id => document.getElementById(id).disabled)")
                 resultado["act_sincircl"] = list(act_recibido)
                 act_seguir.set()
                 esperar(w, "document.getElementById('actualizacion').hidden === true")
             resultado["act_estado"] = texto_de("#resumen")
-            resultado["act_botones_fin"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl'].map(id => document.getElementById(id).disabled)")
+            resultado["act_botones_fin"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico'].map(id => document.getElementById(id).disabled)")
 
             # Contraseña mala de un zip, con el motor de verdad: el aviso de error, sin ventana modal
             entregar(zip_mala)
@@ -793,7 +1022,7 @@ try:
             resultado["error_tipo"] = w.evaluate_js("document.getElementById('aviso').className")
             resultado["informe_tras_error"] = texto_de("#paneles")
             resultado["error_cuadro"] = cuadro()
-            resultado["botones_tras_error"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl'].map(id => document.getElementById(id).disabled)")
+            resultado["botones_tras_error"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico'].map(id => document.getElementById(id).disabled)")
             resultado["violaciones_nuevas"] = w.evaluate_js("window.__v")
 
             # Cerrar la ventana a medias de un análisis: el hilo se queda esperando al motor, y se suelta después de cerrar
@@ -891,7 +1120,7 @@ try:
     assert resultado["ember_hostil"] == "50%" and HOSTIL in resultado["panel_hostil"], resultado  # el texto hostil se pinta como texto
     assert resultado["resumen_texto"].startswith("Señales de alarma: 1") and "Extensión que engaña" in resultado["resumen_texto"], resultado
     assert "no es un ejecutable de Windows" in resultado["panel_texto"] and resultado["ember_texto"] is None, resultado  # no-PE: ni EMBER ni estático
-    assert resultado["botones"] == [False] * 6 and resultado["progreso_oculto"] is True, resultado  # al terminar se vuelve a poder todo
+    assert resultado["botones"] == [False] * 7 and resultado["progreso_oculto"] is True, resultado  # al terminar se vuelve a poder todo
     assert resultado["dos_pestanas"] == [["uno.txt", "true"], [HOSTIL, "false"]] and resultado["dos_visible"] == "uno.txt", resultado  # dos miembros: dos pestañas, la primera abierta
     assert resultado["dos_tras_clic"] == [["uno.txt", "false"], [HOSTIL, "true"]] and resultado["dos_visible_tras_clic"] == HOSTIL and resultado["dos_visibles"] == 1, resultado
     assert HOSTIL in resultado["dos_panel_hostil"], resultado  # con los estados también hostiles, el panel los enseña como texto
@@ -903,13 +1132,46 @@ try:
     assert resultado["cuadro_escape"] == [True, False], resultado  # Escape también lo cierra
     assert resultado["inyecciones"] == [None, 1, 0], resultado  # ni el script ni la imagen del nombre hostil existen: solo el script de la página
     assert resultado["motor"] == [en_disco, None, True], resultado  # la ruta elegida por Python; sin clave (vacía) y con el interruptor de la página
+    # El análisis dinámico de punta a punta
+    BLOQUEADOS = [True] * 8
+    assert resultado["din_inicial"] == [[False] * 7 + [True], True], resultado  # sin marcar: la casilla libre, los segundos apagados y sin nota
+    assert resultado["din_marcado"][:2] == [False, False] and "Espacio aislado" in resultado["din_marcado"][2] and "sin red" in resultado["din_marcado"][2], resultado
+    durante = resultado["din_durante"]
+    assert durante[0] == BLOQUEADOS and durante[2] is True and "Análisis dinámico: ejecutando la muestra" in durante[1] and re.search(r"— \d+:\d\d$", durante[1]), durante
+    assert re.fullmatch(r"ejecutando la muestra.* — \d+:\d\d", durante[3]) and durante[4].endswith("análisis dinámico en curso…"), durante  # el cronómetro, arriba y en la sección
+    assert durante[5] == 1 and durante[6] == 2, durante  # el informe estático ya pintado (un panel) y la sección del dinámico tras él
+    assert durante[7] is True, durante  # la barra de partes del estático no se enseña: no mide nada del dinámico, solo vale el cronómetro
+    assert resultado["din_args"] == [[en_disco, None, 45]], resultado  # la ruta es la elegida; sin contraseña; y los segundos de la página
+    seccion = resultado["din_seccion"]
+    assert "tiempo agotado (" + HOSTIL + ")" in seccion and str(tmp / "res-din-real") in seccion and "Noriben_t.txt" in seccion, seccion
+    for trozo in ("1 de la muestra (de 9 en total)", "1 de la muestra (de 8 en total)", "2 de la muestra (de 7 en total)", "1 de la muestra (de 6 en total)", "6056", "RegSetValue", "TCP Send",
+                  "recortado", "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables"):
+        assert trozo in seccion, (trozo, seccion)
+    assert seccion.count(HOSTIL) == 10, seccion.count(HOSTIL)  # motivo, orden y padre, proceso y ruta de ficheros, ruta y dato del registro, proceso y servidor de red, y el host: todo como TEXTO
+    (enlaces, imagenes, scripts, xss, huella, dentro_de_enlace, etiquetas, plegables, pie) = resultado["din_estructura"]
+    assert enlaces == 0 and imagenes == 0 and scripts == 1 and xss is None, resultado["din_estructura"]  # ni enlaces, botones, campos ni imágenes ni scripts: solo el de la página
+    assert huella == str(tmp / "res-din-real") and dentro_de_enlace is None, resultado["din_estructura"]  # la carpeta es un texto, no se puede abrir desde aquí
+    assert etiquetas == ["Estado", "Carpeta de resultados", "Informe completo", "Procesos", "Ficheros", "Registro", "Red", "Hosts (todo el sistema)", "Recortado"], etiquetas
+    assert [p[1] for p in plegables] == [True] * 5, plegables  # con pocas entradas (la de cada sección y los hosts), abiertos
+    assert pie == "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables", pie
+    despues = resultado["din_despues"]
+    assert despues[0] == [False] * 8 and despues[1].endswith("; análisis dinámico: tiempo agotado") and despues[2] is True and despues[3] == "", despues  # libre otra vez, con los segundos activos
+    assert resultado["din_desmarcado"] == [True, True], resultado
+    assert "como un fichero suelto" in resultado["nota_zip_sin_clave"] and "propio .zip" in resultado["nota_zip_sin_clave"], resultado
+    assert "se abre dentro" in resultado["nota_zip_con_clave"] and "solo se admite un fichero" in resultado["nota_zip_con_clave"], resultado
+    assert resultado["din_aviso_varios"][0] is False and "varios ficheros" in resultado["din_aviso_varios"][1] and "no se lanzará" in resultado["din_aviso_varios"][1], resultado
+    assert resultado["din_terminado"][0] == BLOQUEADOS and resultado["din_terminado"][1].startswith("Análisis dinámico: comprobando") and \
+        resultado["din_terminado"][2].endswith("análisis dinámico en curso…"), resultado  # «terminado» con dinamico:true no libera nada
+    error = resultado["din_error"]
+    assert error[0] == [False] * 8 and "No se hizo" in error[1] and HOSTIL in error[1] and error[2:4] == ["error", HOSTIL] and error[4].endswith("análisis dinámico: no realizado") and error[5] is True, error
+    assert resultado["din_inyecciones"] == [None, 0, 1], resultado  # ni el script ni la imagen del texto hostil existen
     assert resultado["act_visible"] is True and resultado["act_texto"] == "CIRCL: 1 MB de 2 MB" and resultado["act_barra"] == "25%", resultado
-    assert resultado["act_botones"] == [True] * 6 and resultado["act_sincircl"] == [False], resultado  # durante la actualización no se toca nada
-    assert resultado["act_estado"] == "Actualización terminada" and resultado["act_botones_fin"] == [False] * 6, resultado
+    assert resultado["act_botones"] == [True] * 7 and resultado["act_sincircl"] == [False], resultado  # durante la actualización no se toca nada
+    assert resultado["act_estado"] == "Actualización terminada" and resultado["act_botones_fin"] == [False] * 7, resultado
     assert resultado["clave_visible_zip"] is True and resultado["error_texto"] == "contraseña incorrecta" and resultado["error_tipo"] == "error", resultado
     assert "Preparando" not in resultado["informe_tras_error"] and "No se pudo hacer el análisis" in resultado["informe_tras_error"], resultado
     assert resultado["error_cuadro"] == ["Argos — Error", "error", "aviso-aceptar", True, '"×"'], resultado  # el error del motor de verdad, en el cuadro rojo
-    assert resultado["botones_tras_error"] == [False] * 6, resultado
+    assert resultado["botones_tras_error"] == [False] * 7, resultado
     assert resultado["violaciones_nuevas"] == [], resultado  # nada de lo anterior rozó la CSP
     assert resultado["ejecutado"] is False and set(resultado["violaciones"]) == {"script-src-elem", "connect-src"}, resultado
     assert resultado["elegido_tras_hostil"] == notepad, resultado  # las llamadas en bruto a _soltar y _fijar no cambiaron nada
@@ -926,6 +1188,8 @@ try:
     assert not resultado["hilo_dormir"].is_alive() and resultado["dormir"] and resultado["dormir"][0][0] != 0, resultado["dormir"]
     assert resultado["dormir_proceso"].poll() is not None and herramientas._en_marcha == set() and herramientas._cortado is True
     herramientas._cortado = False
+    assert dinamico._cortado is True and dinamico._instancia is None  # el mismo cierre llamó a dinamico.cortar(): sin Espacio aislado en marcha, solo cierra la puerta
+    dinamico._cortado = False
     # El registro: existe, tiene la traza de las llamadas que no encajaban (no la página), el motor elegido y ninguna clave
     texto_log = (tmp / "registro" / "argos-ventana.log").read_text(encoding="utf-8")
     assert f"INFO argos [MainThread] Argos {__version__}: arranca la ventana" in texto_log and "pywebview eligió el motor edgechromium" in texto_log, texto_log
