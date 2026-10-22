@@ -1,0 +1,257 @@
+"""Análisis dinámico (hito 6): ejecuta la muestra en un Windows Sandbox («Espacio aislado de Windows») con Noriben y Process Monitor.
+
+El anfitrión NUNCA descomprime la muestra: al Espacio aislado entra el zip cifrado tal cual, en una carpeta de solo lectura, y se abre DENTRO
+(argos/invitado/analiza.py). Lo que vuelve por la carpeta de resultados lo ha podido escribir la propia muestra: es dato NO fiable, solo se lee como texto.
+
+Por qué la CLI wsb.exe y no un fichero .wsb con WindowsSandbox.exe:
+- `wsb start -c <xml>` devuelve el Id de la instancia, y con él `wsb list` dice si sigue viva y `wsb stop --id` para esa y no otra. Con
+  un .wsb habría que descubrir cuál es la nuestra comparando la lista de antes y la de después, y dejar la configuración en un fichero.
+- `wsb start` solo crea la máquina; el inicio de sesión (y con él el LogonCommand) ocurre con `wsb connect` (medido: sin él, wsb exec
+  con ExistingLogin falla con «una sesión de inicio especificada no existe» y el LogonCommand no corre).
+- Se paga con depender de Windows 11 24H2 o posterior (la CLI viene con ese Windows).
+"""
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime
+from pathlib import Path
+
+from argos import herramientas
+
+CARPETA = Path.home() / "argos-datos" / "dinamico"  # un subdirectorio por análisis: es la carpeta de resultados de ese análisis
+SCRIPT_INVITADO = Path(__file__).with_name("invitado") / "analiza.py"
+TIEMPO = 60  # segundos que Noriben deja a Process Monitor grabando si no se pide otra cosa
+TIEMPO_MINIMO, TIEMPO_MAXIMO = 10, 900  # Noriben con 0 espera a un Ctrl-C que nadie dará; y 15 minutos ya es mucho para una prueba de concepto
+MARGEN = 300  # s por encima del tiempo pedido: arrancar el Espacio aislado (~30 s), descomprimir, parar Procmon y convertir el PML a CSV
+GRACIA = 90  # s que se le dan al Espacio aislado para apagarse solo tras escribir fin.json (medido: ~35 s); pasado eso, Argos lo para
+PAUSA = 2  # s entre comprobaciones de fin.json y de si la instancia sigue viva
+MEMORIA = 4096  # MB del Espacio aislado
+TOPE_LECTURA = 64 * 1024 * 1024  # un registro de Noriben mayor que esto no se lee: el que escribe ahí puede ser la muestra
+TOPE_MOTIVO = 300  # caracteres del motivo que escribió el invitado
+
+# Rutas DENTRO del Espacio aislado. La carpeta de trabajo (donde se descomprime) es local de la máquina y no se comparte con nadie
+INVITADO_HERRAMIENTAS = r"C:\argos\herramientas"
+INVITADO_ENTRADA = r"C:\argos\entrada"
+INVITADO_RESULTADOS = r"C:\argos\resultados"
+INVITADO_TRABAJO = r"C:\argos-trabajo"
+# Python embebido (sin instalar nada) → el script que se copió a la carpeta de entrada. -I: sin variables PYTHON* ni carpeta actual en el path
+COMANDO_INVITADO = rf"{INVITADO_HERRAMIENTAS}\python\python.exe -I {INVITADO_ENTRADA}\analiza.py {INVITADO_ENTRADA} {INVITADO_RESULTADOS}"
+
+SIN_SANDBOX = (
+    "no está disponible el Espacio aislado de Windows (Windows Sandbox), que necesita la orden wsb.exe de Windows 11 24H2 o posterior, en edición "
+    "Pro, Enterprise o Education (la Home no lo trae) y con la virtualización activada en la BIOS. Para activarlo, en una PowerShell como "
+    "administrador: Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -All (o en «Activar o desactivar las "
+    "características de Windows», marcar «Espacio aislado de Windows») y reiniciar"
+)
+
+
+class ErrorDinamico(Exception):
+    """No se pudo ni empezar (sin Espacio aislado, faltan herramientas...). El texto es el que se le enseña al usuario."""
+
+
+def ruta_wsb():
+    return shutil.which("wsb")
+
+
+def _wsb(*args, espera=60):
+    """(código, salida, errores) de «wsb <args>»; wsb escribe en UTF-8."""
+    # ponytail: la salida de wsb no se contrasta con una versión concreta; es la 0.8.107.0 de Windows 11 26200. Si cambia su JSON, fallará _ids()
+    # La salida va a ficheros y no a tuberías: «wsb connect» abre la ventana del Espacio aislado, que hereda las tuberías y las mantiene abiertas, y con
+    # capture_output run() no volvería hasta que esa ventana se cierre (medido: ~1 min tras apagarse la máquina; el tiempo máximo ni se enteraba)
+    with tempfile.TemporaryFile() as salida, tempfile.TemporaryFile() as errores:
+        try:
+            codigo = subprocess.run(
+                [ruta_wsb(), *args], stdin=subprocess.DEVNULL, stdout=salida, stderr=errores, timeout=espera, creationflags=herramientas.SIN_VENTANA
+            ).returncode
+        except subprocess.TimeoutExpired:
+            raise ErrorDinamico(f"«wsb {args[0]}» no respondió en {espera} s") from None
+        except OSError as error:  # ni arranca
+            raise ErrorDinamico(f"no se pudo lanzar wsb: {error}") from error
+        salida.seek(0)
+        errores.seek(0)
+        return codigo, salida.read().decode("utf-8", errors="replace"), errores.read().decode("utf-8", errors="replace")
+
+
+def _cerrar_ventana(id_):
+    """Cierra la ventana (WindowsSandboxRemoteSession.exe) que abrió «wsb connect» para ESTA instancia."""
+    # Al apagarse la máquina, la ventana deja un cuadro de error («El entorno remoto se está cerrando») que espera un clic (medido: 3 min sin tocarlo),
+    # y Argos no puede dejarla abierta ni esperar a nadie. Se distingue por su línea de órdenes (--id <id>): otra ventana de otro Espacio aislado no se toca
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", id_):  # el Id va a un -like de PowerShell: solo un GUID
+        return
+    orden = (
+        "Get-CimInstance Win32_Process -Filter \"Name='WindowsSandboxRemoteSession.exe'\" | "
+        "Where-Object { $_.CommandLine -like \"*--id $env:ARGOS_ID*\" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
+    )
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", orden], env={**os.environ, "ARGOS_ID": id_}, creationflags=herramientas.SIN_VENTANA, timeout=30)
+    except (subprocess.TimeoutExpired, OSError):
+        pass  # ponytail: es solo limpiar una ventana; si PowerShell no puede, la ventana queda hasta que alguien pulse «Cerrar»
+
+
+def _ids():
+    """Los Id de los Espacios aislados en marcha (Windows solo permite uno a la vez)."""
+    codigo, salida, errores = _wsb("list", "--raw")
+    if codigo != 0:
+        raise ErrorDinamico(f"wsb list falló: {(errores or salida).strip()}")
+    return [e["Id"] for e in json.loads(salida)["WindowsSandboxEnvironments"]]
+
+
+def nueva_carpeta_resultados():
+    """Una carpeta NUEVA y vacía para este análisis: CARPETA\\<marca de tiempo>. Si ya existe (dos análisis en el mismo segundo) se le añade un número."""
+    marca = datetime.now().strftime("%Y%m%d-%H%M%S")
+    CARPETA.mkdir(parents=True, exist_ok=True)
+    for n in range(1000):
+        ruta = CARPETA / (marca if n == 0 else f"{marca}-{n}")
+        try:
+            ruta.mkdir()  # sin exist_ok: si ya estaba, no se reutiliza (podría traer ficheros de otro análisis)
+            return ruta
+        except FileExistsError:
+            continue
+    raise ErrorDinamico(f"no se pudo crear una carpeta de resultados nueva en {CARPETA}")
+
+
+def configuracion(herramientas_anfitrion, entrada, resultados):
+    """El XML (formato .wsb) del Espacio aislado con lo mínimo: sin red, sin portapapeles, impresoras, audio, vídeo ni GPU, y cliente protegido.
+
+    Carpetas compartidas: herramientas y entrada en SOLO LECTURA; resultados, escribible. ElementTree escapa los caracteres que XML no admite
+    en un texto (&, <, >): una ruta rara no puede cerrar una etiqueta ni añadir otra carpeta.
+    """
+    raiz = ET.Element("Configuration")
+    for nombre, valor in (
+        ("VGpu", "Disable"), ("Networking", "Disable"), ("AudioInput", "Disable"), ("VideoInput", "Disable"),
+        ("ProtectedClient", "Enable"), ("PrinterRedirection", "Disable"), ("ClipboardRedirection", "Disable"), ("MemoryInMB", str(MEMORIA)),
+    ):
+        ET.SubElement(raiz, nombre).text = valor
+    carpetas = ET.SubElement(raiz, "MappedFolders")
+    for anfitrion, invitado, solo_lectura in (
+        (herramientas_anfitrion, INVITADO_HERRAMIENTAS, True), (entrada, INVITADO_ENTRADA, True), (resultados, INVITADO_RESULTADOS, False),
+    ):
+        carpeta = ET.SubElement(carpetas, "MappedFolder")
+        ET.SubElement(carpeta, "HostFolder").text = str(anfitrion)
+        ET.SubElement(carpeta, "SandboxFolder").text = invitado
+        ET.SubElement(carpeta, "ReadOnly").text = "true" if solo_lectura else "false"
+    ET.SubElement(ET.SubElement(raiz, "LogonCommand"), "Command").text = COMANDO_INVITADO
+    return ET.tostring(raiz, encoding="unicode")
+
+
+def preparar_entrada(entrada, fichero, clave, tiempo):
+    """Deja en la carpeta de entrada: el zip CIFRADO tal cual (copiado, no abierto), el script del invitado y config.json."""
+    shutil.copyfile(fichero, entrada / "muestra.zip")
+    shutil.copyfile(SCRIPT_INVITADO, entrada / "analiza.py")
+    config = {
+        "muestra": "muestra.zip", "clave": clave, "tiempo": tiempo, "herramientas": INVITADO_HERRAMIENTAS, "trabajo": INVITADO_TRABAJO,
+        "desechable": True,  # el script solo acepta la licencia de Procmon y apaga la máquina si se le dice que es desechable
+    }
+    (entrada / "config.json").write_text(json.dumps(config), encoding="utf-8")
+
+
+def _leer(ruta):
+    """El texto de un fichero que escribió el invitado (no fiable): solo un fichero normal (ni enlace simbólico ni carpeta) y con tope de tamaño."""
+    info = ruta.lstat()  # lstat: no sigue un enlace simbólico que apunte a un fichero del anfitrión
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError(f"{ruta.name} no es un fichero normal")
+    if info.st_size > TOPE_LECTURA:
+        raise OSError(f"{ruta.name} es demasiado grande ({info.st_size} bytes)")
+    return ruta.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def _leer_fin(resultados):
+    """(estado, motivo) de fin.json, o None si aún no está (o está a medias). Solo se aceptan los estados ok y error; el motivo es texto recortado."""
+    try:
+        fin = json.loads(_leer(resultados / "fin.json"))
+        estado, motivo = fin["estado"], fin["motivo"]
+        if estado in ("ok", "error") and isinstance(motivo, str):
+            return estado, motivo[:TOPE_MOTIVO]
+        return "error", "fin.json con un contenido que no se esperaba"
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError):  # a medias, ilegible o con otra forma: la siguiente vuelta lo vuelve a intentar y, si no, tiempo agotado
+        return None
+
+
+def _esperar(id_, resultados, maximo):
+    """(estado, motivo) del análisis: lo de fin.json, o «sin respuesta» si el Espacio aislado desapareció sin él, o «tiempo agotado»."""
+    # ponytail: la carpeta de resultados es escribible desde dentro mientras corre la muestra, así que una muestra que sepa de Argos puede escribir un fin.json
+    # falso antes de tiempo (Argos esperaría la gracia y pararía con los registros a medias) o llenar el disco del anfitrión. Mejorar: compartir resultados
+    # solo al final con `wsb share`, o una cuota
+    limite = time.monotonic() + maximo
+    while time.monotonic() < limite:
+        fin = _leer_fin(resultados)
+        if fin:
+            return fin
+        if id_ not in _ids():
+            # Pudo escribir fin.json y apagarse justo entre las dos comprobaciones
+            return _leer_fin(resultados) or ("sin respuesta", "el Espacio aislado se cerró sin dejar fin.json")
+        time.sleep(PAUSA)
+    return "tiempo agotado", f"el invitado no terminó en {maximo} s"
+
+
+def _parar(id_, gracia):
+    """Deja `gracia` segundos a que el Espacio aislado se apague solo y, si sigue vivo, lo para. ErrorDinamico si no hay manera: nunca se deja abandonado en silencio."""
+    limite = time.monotonic() + gracia
+    while id_ in _ids() and time.monotonic() < limite:
+        time.sleep(PAUSA)
+    if id_ in _ids():
+        _wsb("stop", "--id", id_)
+        for _ in range(15):
+            if id_ not in _ids():
+                break
+            time.sleep(PAUSA)
+        else:
+            raise ErrorDinamico(f"no se pudo parar el Espacio aislado {id_}: páralo a mano con «wsb stop --id {id_}»")
+    _cerrar_ventana(id_)  # ya no hay máquina: la ventana solo queda con su cuadro de error
+
+
+def analizar(fichero, clave, tiempo=TIEMPO, maximo=None):
+    """Ejecuta el zip cifrado `fichero` en un Espacio aislado nuevo y devuelve {"resultados": carpeta, "estado": ..., "motivo": ...}.
+
+    estado: «ok» o «error» (lo dice el script del invitado en fin.json), «sin respuesta» (el Espacio aislado se cerró sin dejarlo) o
+    «tiempo agotado» (pasaron tiempo + MARGEN segundos, o `maximo` si se da). ErrorDinamico si no se pudo ni arrancar.
+    """
+    if ruta_wsb() is None:
+        raise ErrorDinamico(SIN_SANDBOX)
+    if herramientas.datos_invitado() is None:
+        raise ErrorDinamico("faltan herramientas del análisis dinámico (Python embebible, Noriben o Process Monitor): ejecuta «argos actualiza»")
+    en_marcha = _ids()
+    if en_marcha:  # Windows solo deja uno; el que hay no es nuestro y no se toca
+        raise ErrorDinamico(f"ya hay un Espacio aislado de Windows en marcha ({en_marcha[0]}) y Windows solo permite uno: ciérralo y repite")
+    resultados = nueva_carpeta_resultados()
+    with tempfile.TemporaryDirectory(prefix="argos-entrada-") as entrada:  # copia del zip cifrado y la clave: se borra al terminar
+        preparar_entrada(Path(entrada), fichero, clave, tiempo)
+        codigo, salida, errores = _wsb("start", "--raw", "-c", configuracion(herramientas.INVITADO, entrada, resultados))
+        if codigo != 0:
+            resultados.rmdir()  # vacía: no se llegó a usar
+            raise ErrorDinamico(f"no se pudo arrancar el Espacio aislado: {(errores or salida).strip()}. ¿Está activada la característica «Espacio aislado de Windows»?")
+        id_ = json.loads(salida)["Id"]
+        gracia = 0
+        try:
+            codigo, salida, errores = _wsb("connect", "--id", id_, "--raw")  # abre la ventana; sin esta conexión no hay inicio de sesión y no corre el script
+            if codigo != 0:
+                raise ErrorDinamico(f"no se pudo conectar al Espacio aislado: {(errores or salida).strip()}")
+            estado, motivo = _esperar(id_, resultados, maximo or tiempo + MARGEN)
+            if estado in ("ok", "error"):
+                gracia = GRACIA
+        finally:  # también con un error o un Ctrl-C: nunca queda una instancia abandonada
+            _parar(id_, gracia)
+    return {"resultados": resultados, "estado": estado, "motivo": motivo}
+
+
+def resumen(resultados):
+    """Lo que Noriben contó, leído como texto: {"informe": nombre del .txt o None, "procesos": n, "ficheros": n, "registro": n, "red": n}; None si no hay un JSON legible."""
+    # Los informes los ha podido escribir la muestra: se cuentan, no se interpretan ni se abren con nada
+    try:
+        datos = json.loads(_leer(next(iter(sorted(resultados.glob("Noriben_*.json"))))))
+        listas = {nombre: datos[clave] for nombre, clave in (("procesos", "processes"), ("ficheros", "files"), ("registro", "registry"), ("red", "network"))}
+        if not all(isinstance(lista, list) for lista in listas.values()):  # un str o un número también tienen len(): contaría lo que no es
+            return None
+        cuentas = {nombre: len(lista) for nombre, lista in listas.items()}
+    except (StopIteration, OSError, ValueError, KeyError, TypeError):
+        return None
+    informe = next(iter(sorted(resultados.glob("Noriben_*.txt"))), None)
+    return {"informe": informe.name if informe else None, **cuentas}

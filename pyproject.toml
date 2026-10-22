@@ -26,7 +26,8 @@ argos = "argos.__main__:main"
 argos-ventana = "argos.ventana:main"
 
 [tool.setuptools.package-data]
-argos = ["ventana.html"]
+# invitado/analiza.py corre dentro del Espacio aislado (hito 6): no se importa, se copia a su carpeta de entrada
+argos = ["ventana.html", "invitado/analiza.py"]
 
 [tool.setuptools.dynamic]
 version = { attr = "argos.__version__" }

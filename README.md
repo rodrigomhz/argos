@@ -8,7 +8,7 @@ Argos analiza ficheros sospechosos íntegramente en tu equipo. **Por defecto, ni
 
 - **Identificación**: huellas SHA-256 y SHA-1, tipo real del fichero con Magika (avisa si la extensión engaña) y si figura en listas locales de malware conocido (MalwareBazaar) y de software conocido (CIRCL hashlookup). Analiza ficheros dentro de zips cifrados sin extraerlos al disco.
 - **Análisis estático**: cabeceras PE, firma, secciones y entropía, funciones importadas, reglas YARA, detección de empaquetadores, Microsoft Defender en local y el modelo de detección EMBER2024.
-- **Análisis dinámico**: máquina virtual desechable con VMware y `vmrun`; el comportamiento se recoge con CAPEsolo, Noriben o ambos.
+- **Análisis dinámico**: la muestra se ejecuta en una máquina desechable sin red. Primero con Windows Sandbox (el «Espacio aislado de Windows») y Noriben con Process Monitor (`argos dinamico`, provisional); después, una máquina virtual con VMware y `vmrun` y, quizá, CAPEsolo.
 - **Informe**: árbol de procesos, conexiones de red y cambios en ficheros y registro, en una ventana propia (pywebview sobre WebView2, sin servidor HTTP ni puertos).
 - **Veredicto**: combina todas las evidencias con reglas explícitas; cada conclusión se puede seguir hasta la prueba que la produjo.
 
@@ -32,7 +32,7 @@ muestra ──► identificación ──► huellas · tipo (Magika) · listas l
         │
         ├─► estático ───────► PE · firma · entropía · importaciones · YARA · Defender · EMBER2024
         │
-        └─► dinámico ───────► VM con vmrun ──► CAPEsolo / Noriben
+        └─► dinámico ───────► Espacio aislado de Windows (luego VM con vmrun) ──► Noriben + Process Monitor (luego CAPEsolo)
                                                      │
                        combinación de evidencias ◄───┘
                                 │
@@ -45,13 +45,13 @@ muestra ──► identificación ──► huellas · tipo (Magika) · listas l
 - **Lenguaje**: Python 3.12
 - **Identificación**: hashlib, Magika, pyzipper
 - **Estático**: pefile, YARA-X, capa, Detect It Easy, Microsoft Defender, EMBER2024 (LightGBM)
-- **Dinámico**: VMware Workstation y `vmrun`; CAPEsolo y Noriben
+- **Dinámico**: Windows Sandbox (CLI `wsb`) con Noriben y Process Monitor, con un Python embebible dentro; después VMware Workstation y `vmrun`, y quizá CAPEsolo
 - **Interfaz**: pywebview 6.2 sobre WebView2, con HTML, CSS y JavaScript propios: sin servidor, con CSP con nonce y sin nada externo
 - **IA**: solo modelos locales para analizar (Magika, EMBER2024); un modelo de lenguaje opcional, solo para explicar el informe
 
 ## Estado
 
-En desarrollo, por hitos. Hechos: entorno de desarrollo, identificación de ficheros, análisis estático (probado con una muestra real de malware: secciones, entropía, importaciones, firma, suplantación, Defender, reglas YARA, capa, Detect It Easy y EMBER2024, de momento solo con su puntuación) e interfaz en ventana propia (informe completo, pestañas por fichero de un zip, progreso, aviso de datos nuevos y botón para actualizarlos), probada a mano con `notepad.exe` y AZORult. Después: análisis dinámico en máquina virtual, evaluación con muestras reales y empaquetado.
+En desarrollo, por hitos. Hechos: entorno de desarrollo, identificación de ficheros, análisis estático (probado con una muestra real de malware: secciones, entropía, importaciones, firma, suplantación, Defender, reglas YARA, capa, Detect It Easy y EMBER2024, de momento solo con su puntuación) e interfaz en ventana propia (informe completo, pestañas por fichero de un zip, progreso, aviso de datos nuevos y botón para actualizarlos), probada a mano con `notepad.exe` y AZORult. En curso: análisis dinámico (hito 6). Hecha la prueba de concepto con Windows Sandbox y Noriben (`argos dinamico`, orden provisional que solo cuenta procesos, ficheros y claves de registro); falta analizar sus resultados, llevarlos a la ventana y añadir la máquina virtual de VMware. Después: evaluación con muestras reales y empaquetado.
 
 ## Uso (lo que funciona hoy)
 
@@ -70,6 +70,8 @@ python -m venv %USERPROFILE%\venvs\argos
 
 Baja a `%USERPROFILE%\argos-datos\` las reglas YARA (paquete core de YARA Forge), las listas de MalwareBazaar y CIRCL y las dos herramientas externas, cada una de su repositorio oficial de GitHub y con su licencia: [capa](https://github.com/mandiant/capa) de Mandiant (Apache-2.0), que dice qué sabe hacer un ejecutable y con qué técnica de MITRE ATT&CK, y [Detect It Easy](https://github.com/horsicq/DIE-engine) (MIT), que dice compilador, lenguaje y empaquetador. capa se instala con Argos (es una dependencia de pip, `flare-capa`) y `argos actualiza` solo baja sus reglas y firmas, siempre de la misma versión que la librería instalada; Detect It Easy se baja entero. `argos estatico` las ejecuta por su cuenta (capa tarda de uno a dos minutos con un ejecutable como notepad.exe). Baja también el modelo [EMBER2024](https://huggingface.co/joyce8/EMBER2024-benchmark-models) (3,8 MB, de HuggingFace, Apache-2.0): un modelo de LightGBM que da a un ejecutable de Windows una puntuación de 0 (parece legítimo) a 1 (parece malware) solo por su estructura, sin ejecutarlo; `argos estatico` la enseña, pero de momento no decide nada con ella (el umbral se calibra en el hito 7). La versión está fijada y se comprueba con su huella SHA-256 antes de guardarla, y saber si la copia está al día no usa la red; su código de extracción de características (`thrember`) llega con Argos por pip, desde un zip de GitHub. Solo descarga lo que haya cambiado, así que puedes repetirlo cuando quieras. El filtro de CIRCL pesa 1 GB; `argos actualiza --sin-circl` se lo salta.
 
+Para el análisis dinámico baja también lo que corre DENTRO del Espacio aislado, a `argos-datos\herramientas\invitado\` (ninguna se puede redistribuir con el repositorio): [Python embebible](https://www.python.org/downloads/windows/) 3.12.10 de python.org (licencia de la PSF; versión y SHA-256 fijadas, con `pyzipper` y `pycryptodomex` copiados del entorno virtual para abrir zips AES), [Noriben](https://github.com/Rurik/Noriben) (Apache-2.0) del commit fijado `4c84a98` (versión 2.1.0), con su licencia y comprobando el SHA-256 de `Noriben.py`, y [Process Monitor](https://learn.microsoft.com/sysinternals/downloads/procmon) de Sysinternals, que no tiene huella fija porque cambia de versión: se compara la fecha del zip y, tras bajarlo, se exige una firma Authenticode válida de Microsoft Corporation. Process Monitor no arranca sin aceptar la licencia de Sysinternals: dentro del Espacio aislado (una máquina que se tira al terminar), el script del invitado lo anota en su registro.
+
 **3. Usar**
 
 ```
@@ -77,16 +79,19 @@ Baja a `%USERPROFILE%\argos-datos\` las reglas YARA (paquete core de YARA Forge)
 %USERPROFILE%\venvs\argos\Scripts\argos estatico <fichero>
 %USERPROFILE%\venvs\argos\Scripts\argos estatico muestra.zip --clave infected
 %USERPROFILE%\venvs\argos\Scripts\argos-ventana.exe
+%USERPROFILE%\venvs\argos\Scripts\argos dinamico muestra.zip --clave infected --tiempo 60
 ```
 
 `argos-ventana.exe` abre la ventana: se suelta un fichero (o se elige con el diálogo de Windows), se escribe la contraseña si es un zip y se pulsa «Analizar». El informe se pinta según llega cada parte, con una pestaña por fichero del zip, las señales de alarma contadas y la barra de EMBER2024 (sin umbral hasta el hito 7). «Actualizar» comprueba y baja lo que falte (reglas, listas, herramientas y modelo), con la opción de saltarse CIRCL (1 GB).
+
+`argos dinamico` (provisional) lleva el zip CIFRADO tal cual a un Espacio aislado de Windows nuevo, y lo abre y ejecuta allí dentro con Noriben y Process Monitor durante `--tiempo` segundos (de 10 a 900; 60 por defecto). El Espacio aislado va sin red, sin portapapeles, impresoras, audio, vídeo ni GPU virtual y con el cliente protegido; ve las herramientas y la entrada en solo lectura y UNA carpeta de resultados nueva, `%USERPROFILE%\argos-datos\dinamico\<fecha-hora>\`, donde solo se copian los registros de texto de Noriben. Se apaga solo al terminar y, si no, Argos lo para pasado un tiempo máximo. La muestra no se descomprime nunca en tu equipo, y lo que vuelve de la carpeta de resultados es dato no fiable (lo ha podido escribir la propia muestra): Argos solo lo lee como texto y lo cuenta. Necesita Windows 11 24H2 o posterior en edición Pro, Enterprise o Education con «Espacio aislado de Windows» activado (si no, Argos lo dice y cómo activarlo), y Windows solo admite un Espacio aislado a la vez.
 
 Antes de analizar, Argos comprueba (como mucho una vez cada 24 horas) si hay datos nuevos y, si los hay, te lo dice y te ofrece actualizarlos al momento; con `--sin-red` no comprueba nada por red, ni datos nuevos ni las huellas en CIRCL, MalwareBazaar y VirusTotal (ver «Modo conectado»).
 
 ## Requisitos
 
 - Windows 10/11 de 64 bits y Python 3.12
-- Para el análisis dinámico: VMware Workstation y una máquina virtual Windows con una instantánea limpia
+- Para el análisis dinámico: Windows 11 24H2 o posterior (Pro, Enterprise o Education) con «Espacio aislado de Windows» activado; más adelante, VMware Workstation y una máquina virtual Windows con una instantánea limpia
 
 ---
 

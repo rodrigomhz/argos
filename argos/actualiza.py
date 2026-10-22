@@ -1,21 +1,24 @@
+import functools
 import hashlib
+import importlib.util
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 import urllib.request
 import zipfile
 from collections import namedtuple
-from datetime import datetime
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 from pathlib import Path
 
 import capa.version
 
-from argos import ember, herramientas, listas
+from argos import ember, estatico, herramientas, listas
 from argos.estatico import REGLAS, REGLAS_ZIP
 
 # La última versión publicada de YARA Forge (paquete "core"), por la API de GitHub y sin cuenta
@@ -28,6 +31,24 @@ ZIP_DIE = r"die_win64_portable_[\d.]+_x64\.zip"
 # oficiales y SIEMPRE del tag de la librería instalada, porque unas reglas más nuevas pueden usar funciones que esta librería no entiende. {} = el tag, p. ej. v9.4.0
 URL_REGLAS_CAPA = "https://codeload.github.com/mandiant/capa-rules/zip/refs/tags/{}"
 API_FIRMAS_CAPA = "https://api.github.com/repos/mandiant/capa/contents/sigs?ref={}"
+# Lo que corre dentro del Espacio aislado (hito 6, argos/dinamico.py). Ninguna de las tres se puede redistribuir con el repositorio: las baja este comando
+# Python embebible (python.org, PSF License): la misma versión menor que el venv de Argos (3.12). python.org solo publica el MD5 del zip (coincide con el
+# de esta descarga); la SHA-256 es la medida al bajarlo por primera vez. Sus ejecutables llevan firma de la Python Software Foundation (comprobada a mano)
+PYTHON_VERSION = "3.12.10"
+URL_PYTHON = f"https://www.python.org/ftp/python/{PYTHON_VERSION}/python-{PYTHON_VERSION}-embed-amd64.zip"
+TAMANO_PYTHON = 11133606
+SHA256_PYTHON = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+# Noriben (Rurik/Noriben, Apache-2.0; su LICENSE va dentro del zip): el zip del commit fijado, el último de la rama principal al elegirlo (2026-09-18, versión
+# 2.1.0, que ya escribe un informe JSON). GitHub no promete los mismos bytes en un zip regenerado, así que no se fija la huella del zip sino la de Noriben.py,
+# que es lo que ejecuta el invitado, y se comprueba tras descomprimir
+COMMIT_NORIBEN = "4c84a98601fd7a9559c8b225b5968159efb7dcc0"
+VERSION_NORIBEN = f"2.1.0-{COMMIT_NORIBEN[:7]}"
+URL_NORIBEN = f"https://github.com/Rurik/Noriben/archive/{COMMIT_NORIBEN}.zip"
+SHA256_NORIBEN_PY = "42e5f2a7d8f4646e74171eafc7c4eaa7038bba0735fb483316272d10efbda292"
+# Process Monitor (Sysinternals, Microsoft): la URL es siempre la última versión y no hay huella publicada, así que se compara la fecha del zip (como en las
+# listas) y, al instalar, se comprueba que sus ejecutables lleven una firma Authenticode válida de Microsoft Corporation
+URL_PROCMON = "https://download.sysinternals.com/files/ProcessMonitor.zip"
+FIRMANTE_PROCMON = "Microsoft Corporation"
 URL_MALWAREBAZAAR = "https://bazaar.abuse.ch/export/txt/sha256/full/"
 URL_CIRCL = "https://cra.circl.lu/hashlookup/hashlookup-full.bloom"
 ESPERA = 30  # segundos sin recibir nada antes de rendirse (no es el tiempo total de la descarga)
@@ -152,6 +173,35 @@ def pendiente_modelo():
     return Pendiente("modelo EMBER2024", motivo, ember.TAMANO, ember.URL, destino, huella=ember.SHA256)
 
 
+def pendiente_invitado(parte, nombre, version, url, tamano, huella, instalador):
+    """Pendiente con una parte del invitado (Python embebible, Noriben) de versión fijada si falta o su version.txt es otra; None si está al día. No usa la red."""
+    carpeta = herramientas.INVITADO / parte
+    anotada = carpeta / "version.txt"  # se escribe dentro de su carpeta al terminar de instalarla
+    if not anotada.is_file():
+        motivo = "no hay copia"
+    elif anotada.read_text() != version:
+        motivo = f"tu copia es la {anotada.read_text()}"
+    else:
+        return None
+    return Pendiente(f"{nombre} {version}", motivo, tamano, url, carpeta, version, instalador, huella)
+
+
+def pendiente_procmon(espera):
+    """Pendiente con Process Monitor si falta o el zip del servidor es de otra fecha que el de tu copia; None si está al día."""
+    carpeta = herramientas.INVITADO / "procmon"
+    anotada = carpeta / "version.txt"
+    with abrir(URL_PROCMON, "HEAD", espera) as r:  # solo las cabeceras: no baja el zip
+        tamano = int(r.headers["Content-Length"])
+        version = parsedate_to_datetime(r.headers["Last-Modified"]).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")  # la «versión»: Sysinternals no publica otra
+    if not anotada.is_file():
+        motivo = "no hay copia"
+    elif anotada.read_text() != version:
+        motivo = f"tu copia es del {anotada.read_text()}"
+    else:
+        return None
+    return Pendiente(f"Process Monitor ({version})", motivo, tamano, URL_PROCMON, carpeta, version, functools.partial(instalar, preparar=preparar_procmon))
+
+
 def pendiente_lista(nombre, fichero, url, espera):
     """Pendiente con una lista si falta o el servidor tiene una versión más nueva que el fichero del disco; None si está al día."""
     destino = listas.CARPETA / fichero
@@ -182,6 +232,12 @@ def comprobar(sin_circl, espera=ESPERA):
     pendientes.append(pendiente_herramienta("die", "Detect It Easy", API_DIE, ZIP_DIE, espera))
     pendientes.append(pendiente_capa())
     pendientes.append(pendiente_modelo())
+    # Las del análisis dinámico, las últimas: Process Monitor es la única que pregunta a un servidor más
+    pendientes.append(pendiente_invitado("python", "Python embebible", PYTHON_VERSION, URL_PYTHON, TAMANO_PYTHON, SHA256_PYTHON,
+                                         functools.partial(instalar, preparar=preparar_python)))
+    pendientes.append(pendiente_invitado("noriben", "Noriben", VERSION_NORIBEN, URL_NORIBEN, None, None,
+                                         functools.partial(instalar, preparar=preparar_noriben)))
+    pendientes.append(pendiente_procmon(espera))
     return [p for p in pendientes if p]
 
 
@@ -202,20 +258,62 @@ def descomprimir(ruta_zip, carpeta):
         z.extractall(carpeta)
 
 
-def instalar(p, progreso=None):
-    """Baja el zip de una herramienta y lo descomprime en su carpeta; si algo falla, no deja la carpeta a medias."""
+def instalar(p, progreso=None, preparar=None):
+    """Baja el zip de una herramienta y lo descomprime en su carpeta; si algo falla, no deja la carpeta a medias.
+
+    preparar(carpeta), si se da, corre sobre la carpeta ya descomprimida y ANTES de dejarla en su sitio: comprueba lo bajado o le añade lo que le falta.
+    Si lanza un OSError, la copia que hubiera antes sigue intacta.
+    """
     zip_descargado = p.destino.with_name(p.destino.name + ".zip")
     nueva = p.destino.with_name(p.destino.name + ".parte")
     try:
-        descargar(p.url, zip_descargado, p.tamano, progreso=progreso)
+        descargar(p.url, zip_descargado, p.tamano, p.huella, progreso)
         shutil.rmtree(nueva, ignore_errors=True)  # restos de un intento anterior
         descomprimir(zip_descargado, nueva)
+        if preparar:
+            preparar(nueva)
         (nueva / "version.txt").write_text(p.version)
         shutil.rmtree(p.destino, ignore_errors=True)  # la versión vieja
         os.replace(nueva, p.destino)
     finally:
         zip_descargado.unlink(missing_ok=True)
         shutil.rmtree(nueva, ignore_errors=True)  # tras el replace ya no existe; si algo falló, no deja el temporal
+
+
+def preparar_python(carpeta):
+    """Al Python embebible le añade pyzipper y su dependencia (Cryptodome, de pycryptodomex), copiados del venv de Argos: el invitado los necesita para abrir el zip AES."""
+    # Por qué copiar del venv y no bajar de PyPI: ya están instalados (pyzipper es dependencia de Argos y arrastra pycryptodomex), son los que Argos usa y
+    # prueba, no hay otra descarga que verificar y la licencia (pyzipper MIT; pycryptodomex BSD y dominio público) permite copiarlos: sus dist-info, con
+    # las licencias, van con ellos. Cryptodome trae sus .pyd cp37-abi3 win_amd64, que valen para este Python 3.12 de 64 bits
+    # ponytail: vale mientras el venv sea Windows de 64 bits (el embebible es amd64). Con otra arquitectura habría que bajar las ruedas de PyPI para la del invitado
+    sitio = carpeta / "Lib" / "site-packages"
+    sitio.mkdir(parents=True)
+    for paquete, distribucion in (("pyzipper", "pyzipper"), ("Cryptodome", "pycryptodomex")):
+        origen = Path(importlib.util.find_spec(paquete).origin).parent
+        shutil.copytree(origen, sitio / paquete, ignore=shutil.ignore_patterns("__pycache__", "*.pyi"))
+        for datos in origen.parent.glob(f"{distribucion}-*.dist-info"):
+            shutil.copytree(datos, sitio / datos.name)
+
+
+def preparar_noriben(carpeta):
+    """Comprueba que el Noriben.py del zip es el del commit fijado (lo que ejecuta el invitado)."""
+    noriben = next(carpeta.rglob("Noriben.py"), None)
+    if noriben is None or sha256(noriben) != SHA256_NORIBEN_PY:
+        raise OSError(f"el Noriben.py descargado no coincide con el del commit {COMMIT_NORIBEN[:7]} (SHA-256 {SHA256_NORIBEN_PY})")
+
+
+def preparar_procmon(carpeta):
+    """Comprueba la firma Authenticode de cada ejecutable del zip de Process Monitor: tiene que ser válida y de Microsoft Corporation."""
+    ejecutables = sorted(carpeta.glob("*.exe"))
+    if not ejecutables:
+        raise OSError("el zip de Process Monitor no trae ningún ejecutable")
+    for exe in ejecutables:
+        try:
+            firma = estatico.verificar_firma(exe)
+        except (subprocess.CalledProcessError, ValueError) as error:  # PowerShell falló o no devolvió JSON
+            raise OSError(f"no se pudo comprobar la firma de {exe.name}: {error}") from error
+        if firma["estado"] != estatico.ESTADOS_FIRMA["Valid"] or estatico.nombre_firmante(firma) != FIRMANTE_PROCMON:
+            raise OSError(f"{exe.name} no lleva una firma válida de {FIRMANTE_PROCMON} (firma {firma['estado']}; firmante: {firma['firmante'] or 'ninguno'})")
 
 
 def firmas_capa(version):

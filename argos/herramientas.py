@@ -24,6 +24,16 @@ def ruta(herramienta):
     return next((CARPETA / herramienta).rglob(EJECUTABLES[herramienta]), None)
 
 
+# Lo que corre dentro del Espacio aislado (hito 6): cada parte en su carpeta, con su version.txt. Va entera y en solo lectura a la máquina aislada (dinamico.py)
+INVITADO = CARPETA / "invitado"
+PARTES_INVITADO = ("python", "noriben", "procmon")  # Python embebible (con pyzipper), Noriben y Process Monitor
+
+
+def datos_invitado():
+    """La carpeta con las herramientas del análisis dinámico, o None si falta alguna parte: las baja «argos actualiza»."""
+    return INVITADO if all((INVITADO / parte / "version.txt").is_file() for parte in PARTES_INVITADO) else None
+
+
 def datos_capa():
     """(carpeta de reglas, carpeta de firmas) que baja «argos actualiza»; None si faltan. Sin firmas FLIRT capa sale con código 1."""
     carpeta = CARPETA / "capa"
