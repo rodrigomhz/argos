@@ -22,16 +22,27 @@ def _huellas(bloques):
     return sha256.hexdigest(), sha1.hexdigest()
 
 
+# Extensiones que para Windows son lo mismo. Magika da una sola («DOS batch file» → ["bat"]) y un .cmd saldría como «extensión que engaña» (medido con argos-prueba.cmd).
+# ponytail: solo el caso medido; otro par (p. ej. jpg/jpeg) se mide y se añade aquí cuando salga
+EQUIVALENTES = {"bat": "cmd", "cmd": "bat"}
+
+
+def _extensiones_esperadas(tipo):
+    """Las extensiones de Magika para este tipo y sus equivalentes (sin repetir)."""
+    return tipo.extensions + [EQUIVALENTES[e] for e in tipo.extensions if e in EQUIVALENTES and EQUIVALENTES[e] not in tipo.extensions]
+
+
 def _ficha(huella256, huella1, tamano, tipo, nombre):
     """Lo igual para un fichero del disco y para unos bytes: tipo, aviso de extensión y listas."""
     extension = Path(nombre).suffix.lower().lstrip(".")
+    esperadas = _extensiones_esperadas(tipo)
     return {
         "sha256": huella256,
         "sha1": huella1,
         "bytes": tamano,
         "tipo": f"{tipo.description} ({tipo.group})",
-        "extension_engana": bool(tipo.extensions) and extension not in tipo.extensions,
-        "extensiones_esperadas": tipo.extensions,
+        "extension_engana": bool(esperadas) and extension not in esperadas,
+        "extensiones_esperadas": esperadas,
         "malwarebazaar": listas.en_malwarebazaar(huella256),
         "circl": listas.en_circl(huella1),
     }

@@ -113,7 +113,7 @@
   #elegido:has(#campo-clave[hidden]) .ayuda { display: none; }
 
   /* Progreso del análisis y de la actualización: la barra de XP, bloques verdes separados dentro de un marco redondeado */
-  #avance, #actualizacion { display: flex; flex-direction: column; gap: 6px; }
+  #avance, #actualizacion, #en-curso { display: flex; flex-direction: column; gap: 6px; }
   .barra { height: 18px; padding: 2px; border: 1px solid #686868; border-radius: 3px; background: #fff; }
   .relleno {
     height: 100%;
@@ -161,7 +161,7 @@
   /* El resumen de señales: un aviso amarillo con un icono redondo. El icono es un ::before (así no entra en el texto de la caja) y su forma depende del titular de dentro:
      rojo con «!» si hay señales, verde con «✓» si no, y gris con «?» si el resumen no se pudo pintar */
   .resumen-fichero { display: flex; align-items: flex-start; gap: 14px; padding: 8px 10px; border: 1px solid #e5c365; border-radius: 4px; background: #fff7d6; }
-  .resumen-fichero::before {
+  .resumen-fichero::before, #fin::before {
     content: "?";
     flex: none;
     display: flex;
@@ -177,6 +177,12 @@
   }
   .resumen-fichero:has(.titular.alarma)::before { content: "!"; background: radial-gradient(circle at 35% 28%, #ff8a80, #d11 60%, #8c0000); }
   .resumen-fichero:has(.titular.limpio)::before { content: "✓"; background: radial-gradient(circle at 35% 28%, #8ee37d, #2a9d1e 60%, #17690f); }
+  /* El final del análisis: el recuadro «Análisis terminado» lleva ese mismo círculo (comparte la regla de arriba, por eso va después): verde con «✓», o rojo con «✕» si hubo error */
+  #fin { display: flex; align-items: center; gap: 14px; }
+  #fin::before { content: "✓"; background: radial-gradient(circle at 35% 28%, #8ee37d, #2a9d1e 60%, #17690f); }
+  #fin.fallo::before { content: "✕"; background: radial-gradient(circle at 35% 28%, #ff8a80, #d11 60%, #8c0000); }
+  #fin-titular { color: var(--limpio); }
+  #fin.fallo #fin-titular { color: var(--alarma); }
   .resumen-texto { flex: 1; min-width: 0; }
   .titular { font-size: 13px; font-weight: 700; }
   .senales, .sin-comprobar { margin: 2px 0; padding-left: 20px; }
@@ -318,10 +324,19 @@
         <div class="barra" role="progressbar" aria-label="Progreso de la actualización"><div class="relleno" id="relleno-actualiza"></div></div>
       </fieldset>
       <fieldset id="avance" hidden>
-        <legend>Análisis en curso</legend>
-        <p id="actividad"></p>
-        <div class="barra" role="progressbar" aria-label="Progreso del análisis"><div class="relleno" id="relleno"></div></div>
-        <p id="aviso-dinamico" class="apagado" hidden></p>
+        <legend id="avance-titulo">Análisis en curso</legend>
+        <div id="en-curso">
+          <p id="actividad"></p>
+          <div class="barra" role="progressbar" aria-label="Progreso del análisis"><div class="relleno" id="relleno"></div></div>
+          <p id="aviso-dinamico" class="apagado" hidden></p>
+        </div>
+        <!-- Al acabar el análisis (bien o con error) el recuadro enseña esto en lugar de lo de arriba: lo rellena terminar() -->
+        <div id="fin" hidden>
+          <div>
+            <p id="fin-titular" class="titular"></p>
+            <p id="fin-din"></p>
+          </div>
+        </div>
       </fieldset>
       <section id="informe" aria-label="Informe">
         <div id="pestanas" role="tablist" hidden></div>
@@ -353,6 +368,7 @@
   const botonActualizar = $("actualizar"), sinCircl = $("sincircl");
   const ejecutarDin = $("dinamico"), segundos = $("segundos"), notaDin = $("nota-dinamico"), avisoDin = $("aviso-dinamico");
   const actualizacion = $("actualizacion"), rellenoActualiza = $("relleno-actualiza"), actividadActualiza = $("actividad-actualiza");
+  const tituloAvance = $("avance-titulo"), cajaEnCurso = $("en-curso"), cajaFin = $("fin"), finTitular = $("fin-titular"), finDin = $("fin-din");
   const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
@@ -378,6 +394,7 @@
   let resumenEstatico = "";                          // lo que dijo la barra de estado al acabar el estático: el dinámico le añade lo suyo
   let pedido = { dinamico: false, conClave: false }; // lo que estaba marcado al pulsar «Analizar»
   let temporizador = null;
+  let inicioAnalisis = Date.now();                   // cuándo llegó el «inicio» del último análisis: el tiempo total del recuadro «Análisis terminado»
 
   // Los caracteres bidi de control (U+202A-202E, U+2066-2069) reordenan lo que se ve de un nombre («factura‮gpj.exe» se vería «facturaexe.jpg»): salen escritos, como hace la terminal
   const limpiar = (valor) => String(valor).replace(/[‪-‮⁦-⁩]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
@@ -757,12 +774,30 @@
     $("avance").hidden = !si;
     document.body.classList.toggle("ocupado", si);
     if (si) {
+      tituloAvance.textContent = "Análisis en curso";  // el recuadro vuelve de «Análisis terminado» (terminar)
+      cajaEnCurso.hidden = false;
+      cajaFin.hidden = true;
       if (!temporizador) temporizador = setInterval(reloj, 1000);
     } else {
       clearInterval(temporizador);
       temporizador = null;
       actividad.textContent = "";
     }
+  }
+
+  // El final del análisis, inconfundible (el usuario no se enteraba de que había acabado): tras ocupado(false), el recuadro «Análisis en curso» pasa a «Análisis terminado» con un
+  // círculo verde (✓), o rojo (✕) si hubo error, el tiempo total y, si se hizo el dinámico, cómo acabó. Solo lleva texto fijo y números: nada de lo que llega de fuera.
+  // Se queda hasta que se elige otro fichero (case "elegido") o empieza otro análisis (ocupado(true))
+  function terminar(fallo, lineaDin = "") {
+    const s = Math.round((Date.now() - inicioAnalisis) / 1000);
+    tituloAvance.textContent = "Análisis terminado";
+    finTitular.textContent = `Análisis terminado${fallo ? " con error" : ""} en ${s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}`;
+    finDin.textContent = lineaDin;
+    finDin.hidden = !lineaDin;
+    cajaFin.className = fallo ? "fallo" : "";
+    cajaEnCurso.hidden = true;
+    cajaFin.hidden = false;
+    $("avance").hidden = false;
   }
 
   // --- Análisis dinámico: la muestra se ejecuta en un Espacio aislado de Windows (Python manda las fases y, al final, lo que hizo según Noriben).
@@ -835,11 +870,13 @@
     if (m.fase === "fin") {
       enDinamico = null;
       ocupado(false);
+      terminar(false, "Análisis dinámico terminado");
       seccionDinamica(seguro(() => filasDinamico(m)), el("p", "nota", "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables"));
       estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: ${m.estado}`);
     } else if (m.fase === "error") {
       enDinamico = null;
       ocupado(false);
+      terminar(true, "Análisis dinámico: no realizado");
       seccionDinamica([fila("No se hizo", m.texto)]);  // el informe estático ya pintado se queda
       estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: no realizado`);
       mostrarAviso("error", m.texto);
@@ -925,6 +962,7 @@
         $("elegido").hidden = false;
         actualizarNotaDin();  // lo que se explica del dinámico depende de si es un zip
         vaciarInforme("Pulsa «Analizar» para ver el informe de este fichero.");
+        $("avance").hidden = true;  // el «Análisis terminado» del fichero anterior (elegir no es posible durante un análisis: Python lo rechaza)
         estadoBarra.textContent = "Listo";
         ocultarAviso();
         break;
@@ -933,6 +971,7 @@
         mostrarAviso(m.tipo, m.texto);
         break;
       case "inicio":
+        inicioAnalisis = Date.now();
         partes = m.partes;
         vaciarInforme("Preparando el análisis…");
         estadoBarra.textContent = "Analizando…";
@@ -958,6 +997,7 @@
           estadoBarra.textContent = `${resumenEstatico}; análisis dinámico en curso…`;
         } else {
           ocupado(false);
+          terminar(false);
           estadoBarra.textContent = resumenEstatico;
         }
         break;
@@ -969,6 +1009,7 @@
         enCurso = null;
         enDinamico = null;
         ocupado(false);
+        terminar(true);
         // Un error antes del primer fichero (contraseña mala, zip roto) dejaba el informe en «Preparando el análisis…»; si ya había algo, se conserva
         if (!ficheros.some(Boolean)) vaciarInforme("No se pudo hacer el análisis: revisa el aviso y vuelve a pulsar «Analizar».");
         estadoBarra.textContent = "Análisis interrumpido";

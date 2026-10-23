@@ -49,4 +49,20 @@ with tempfile.TemporaryDirectory() as carpeta:
     texto = salida.getvalue()
     assert "\x1b" not in texto and texto.count("\nListas:") == 1, texto
 
+# .bat y .cmd son lo mismo para Windows: Magika da solo «bat» para un fichero batch (medido con argos-prueba.cmd) y un .cmd no puede salir como extensión que engaña
+from argos.identificacion import identificar
+
+BATCH = ('@echo off\r\nrem Muestra de prueba INOFENSIVA\r\necho argos > "%Public%\\argos-prueba.txt"\r\n'
+         'reg add "HKCU\\Software\\ArgosPrueba" /v Valor /t REG_SZ /d argos /f\r\n').encode()
+with tempfile.TemporaryDirectory() as carpeta:
+    for nombre in ("prueba.cmd", "prueba.bat", "PRUEBA.CMD"):
+        (Path(carpeta) / nombre).write_bytes(BATCH)
+        ficha = identificar(Path(carpeta) / nombre)
+        assert ficha["tipo"] == "DOS batch file (code)" and ficha["extension_engana"] is False and ficha["extensiones_esperadas"] == ["bat", "cmd"], (nombre, ficha)
+    # el mismo contenido con una extensión que no tiene nada que ver sigue siendo un engaño, y el aviso nombra las dos buenas
+    for nombre in ("prueba.jpg", "prueba.txt", "prueba"):
+        (Path(carpeta) / nombre).write_bytes(BATCH)
+        ficha = identificar(Path(carpeta) / nombre)
+        assert ficha["extension_engana"] is True and ficha["extensiones_esperadas"] == ["bat", "cmd"], (nombre, ficha)
+
 print("OK")
