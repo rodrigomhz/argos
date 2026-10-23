@@ -127,9 +127,11 @@ class WsbFalso:
         self.fallo_start, self.escribir, self.apaga_tras = fallo_start, escribir, apaga_tras  # apaga_tras: se apaga solo tras tantos «list» (tarda en cerrarse)
         self.suelto = suelto  # (nombre, contenido) de un fichero suelto que debe llegar tal cual, sin clave; si no, el zip cifrado de siempre
         self.entrada = self.resultados = None
+        self.esperas = {}  # el tiempo máximo con que se llamó a cada orden de wsb
 
     def __call__(self, *args, espera=60):
         self.llamadas.append(args[0])
+        self.esperas[args[0]] = espera
         if args[0] == "list":
             if self.vivo and self.apaga_tras is not None:
                 self.apaga_tras -= 1
@@ -391,6 +393,140 @@ assert dinamico._instancia is None and wsb.llamadas.count("stop") == 1
 dinamico._cortado = False
 cerradas.clear()
 
+# 5a-ter. «wsb start» tiene su propio tiempo máximo (ARRANQUE, mayor que los 60 s de las demás órdenes: el primero tras un rato parado pasó de 60 s) y, si no da un Id
+# legible, Argos no se queda con una máquina sin dueño: busca las instancias nuevas, las para, borra la carpeta de resultados y dice qué pasó
+wsb = dinamico._wsb = WsbFalso()
+dinamico.analizar(zip_cualquiera, "prueba", 30)
+assert wsb.esperas["start"] == dinamico.ARRANQUE == 180 and wsb.esperas["connect"] == 60 and dinamico.MARGEN == 600, wsb.esperas
+
+
+class WsbArranqueRaro(WsbFalso):
+    """«wsb start» que no da su Id: no responde a tiempo (salida=None: ErrorDinamico, como _wsb) o termina con código 0 y esa salida. La máquina se crea igualmente
+    y sale en «list» tras `tarda` consultas (None: nunca sale). lista_rota: «wsb list» falla una vez lanzado el start."""
+
+    def __init__(self, salida=None, tarda=0, lista_rota=False, **kw):
+        super().__init__(**kw)
+        self.salida, self.tarda, self.lista_rota, self.lanzado = salida, tarda, lista_rota, False
+
+    def __call__(self, *args, espera=60):
+        if args[0] == "start":
+            self.llamadas.append("start")
+            self.esperas["start"], self.lanzado = espera, True
+            if self.salida is None:
+                raise dinamico.ErrorDinamico(f"«wsb start» no respondió en {espera} s")
+            return 0, self.salida, ""
+        if args[0] == "list" and self.lanzado:
+            if self.lista_rota:
+                self.llamadas.append("list")
+                return 1, "", "wsb se rompió"
+            if self.tarda == 0:  # la máquina termina de crearse (una vez: si luego la paran, no revive)
+                self.vivo, self.tarda = True, None
+            elif self.tarda is not None:
+                self.tarda -= 1
+        return super().__call__(*args, espera=espera)
+
+
+ESPERA_NUEVAS_REAL = dinamico.ESPERA_NUEVAS
+dinamico.ESPERA_NUEVAS = 0.5
+carpetas_antes = sorted(dinamico.CARPETA.iterdir())
+for tarda in (0, 5):  # ya está en la lista, o aparece unas consultas después de que el start diera por perdido
+    cerradas.clear()
+    wsb = dinamico._wsb = WsbArranqueRaro(tarda=tarda)
+    try:
+        dinamico.analizar(zip_cualquiera, "prueba", 30)
+        raise AssertionError("un wsb start sin respuesta debía fallar")
+    except dinamico.ErrorDinamico as error:
+        assert "no se pudo arrancar el Espacio aislado" in str(error) and f"no respondió en {dinamico.ARRANQUE} s" in str(error), error
+        assert f"se paró la instancia {ID}" in str(error), error
+    assert wsb.llamadas.count("stop") == 1 and not wsb.vivo and "connect" not in wsb.llamadas and cerradas == [ID], (tarda, wsb.llamadas, cerradas)
+    assert dinamico._instancia is None and sorted(dinamico.CARPETA.iterdir()) == carpetas_antes  # sin instancia apuntada y sin carpeta de resultados vacía
+# Con código 0 pero una salida sin Id legible (no es JSON, no es un objeto, sin «Id» o con un Id que no es un texto): lo mismo, y la salida sale escapada en el error
+for rara in ("esto no es json", "", "null", "[]", "{}", '{"Id": 5}', '{"Id": ""}', "raro\nEstado: ok\x1b[31m"):
+    cerradas.clear()
+    wsb = dinamico._wsb = WsbArranqueRaro(salida=rara, tarda=1)
+    try:
+        dinamico.analizar(zip_cualquiera, "prueba", 30)
+        raise AssertionError(f"{rara!r} no es un Id")
+    except dinamico.ErrorDinamico as error:
+        assert "no dio el Id" in str(error) and f"se paró la instancia {ID}" in str(error) and "\n" not in str(error) and "\x1b" not in str(error), (rara, error)
+    assert wsb.llamadas.count("stop") == 1 and not wsb.vivo and cerradas == [ID] and sorted(dinamico.CARPETA.iterdir()) == carpetas_antes, (rara, wsb.llamadas)
+# Si la máquina no llega a aparecer, tras ESPERA_NUEVAS se rinde sin parar nada (no hay a quién), con el mismo error y sin carpeta
+wsb = dinamico._wsb = WsbArranqueRaro(tarda=None)
+inicio = time.monotonic()
+try:
+    dinamico.analizar(zip_cualquiera, "prueba", 30)
+    raise AssertionError("debía fallar")
+except dinamico.ErrorDinamico as error:
+    assert "no respondió" in str(error) and "se paró" not in str(error), error
+assert 0.4 <= time.monotonic() - inicio < 5 and "stop" not in wsb.llamadas and sorted(dinamico.CARPETA.iterdir()) == carpetas_antes
+# Si ni «wsb list» responde, el error cuenta las dos cosas (por qué falló el start y que no se pudo mirar), en vez de esconder la primera
+wsb = dinamico._wsb = WsbArranqueRaro(lista_rota=True)
+try:
+    dinamico.analizar(zip_cualquiera, "prueba", 30)
+    raise AssertionError("debía fallar")
+except dinamico.ErrorDinamico as error:
+    assert "no respondió" in str(error) and "wsb list falló: wsb se rompió" in str(error), error
+assert sorted(dinamico.CARPETA.iterdir()) == carpetas_antes and dinamico._instancia is None
+# ...y cortar() a mitad de un start que acaba fallando: espera al cerrojo, no encuentra ninguna instancia apuntada (la del start ya la paró _arrancar) y cierra la puerta
+en_start, soltar_start = threading.Event(), threading.Event()
+
+
+class WsbArranqueLento(WsbArranqueRaro):
+    def __call__(self, *args, espera=60):
+        if args[0] == "start":
+            en_start.set()
+            assert soltar_start.wait(10), "el test no soltó wsb start"
+        return super().__call__(*args, espera=espera)
+
+
+cerradas.clear()
+wsb = dinamico._wsb = WsbArranqueLento(tarda=1)
+hilo, salida_hilo = en_hilo(zip_cualquiera, "prueba", 30)
+assert en_start.wait(10)
+cortador = threading.Thread(target=dinamico.cortar)
+cortador.start()
+cortador.join(0.5)
+assert cortador.is_alive() and "stop" not in wsb.llamadas  # cortar() espera al cerrojo mientras dura el start
+soltar_start.set()
+cortador.join(10)
+hilo.join(10)
+assert not cortador.is_alive() and not hilo.is_alive() and isinstance(salida_hilo[0], dinamico.ErrorDinamico), salida_hilo
+assert wsb.llamadas.count("stop") == 1 and not wsb.vivo and dinamico._instancia is None and dinamico._cortado is True and cerradas == [ID], (wsb.llamadas, cerradas)
+dinamico._cortado = False
+dinamico.ESPERA_NUEVAS = ESPERA_NUEVAS_REAL
+cerradas.clear()
+
+
+# 5a-quater. fin.json que llega tarde: la carpeta compartida puede tardar en mostrarse en el anfitrión (medido: el invitado terminó bien, con fin.json «ok», a 3 s del límite
+# y Argos lo dio por «tiempo agotado»). Si tras la espera ya está, valen su estado y su motivo, con la nota de que llegó tarde
+def fin_tardio(estado, motivo):
+    """Un aviso que, al llegar «apagando» (la espera ya acabó), deja en resultados el fin.json que el invitado escribió pero que Argos aún no veía."""
+    def aviso(fase):
+        if fase == "apagando":
+            (wsb.resultados / "fin.json").write_text(motivo if estado is None else json.dumps({"estado": estado, "motivo": motivo}), encoding="utf-8")
+    return aviso
+
+
+wsb = dinamico._wsb = WsbFalso(fin=None, apaga_solo=False)  # vivo y sin fin.json: tiempo agotado
+resultado = dinamico.analizar(zip_cualquiera, "prueba", 30, maximo=0.2, aviso=fin_tardio("ok", ""))
+assert resultado["estado"] == "ok" and wsb.llamadas.count("stop") == 1, resultado
+assert resultado["motivo"] == "fin.json llegó tarde, cuando Argos ya había dado el análisis por «tiempo agotado» (el invitado no terminó en 0.2 s)", resultado["motivo"]
+wsb = dinamico._wsb = WsbFalso(fin=None, apaga_solo=False)
+resultado = dinamico.analizar(zip_cualquiera, "prueba", 30, maximo=0.2, aviso=fin_tardio("error", "se rompió"))
+assert resultado["estado"] == "error" and resultado["motivo"].startswith("se rompió. fin.json llegó tarde") and "tiempo agotado" in resultado["motivo"], resultado
+wsb = dinamico._wsb = WsbFalso(fin=None, apaga_solo=True)  # el Espacio aislado se cerró sin fin.json a la vista: «sin respuesta»...
+resultado = dinamico.analizar(zip_cualquiera, "prueba", 30, maximo=60, aviso=fin_tardio("ok", ""))
+assert resultado["estado"] == "ok" and "«sin respuesta»" in resultado["motivo"] and "se cerró sin dejar fin.json" in resultado["motivo"], resultado
+# ...y con un fin.json que sigue sin ser legible, o que no llega, el estado de antes se queda tal cual y sin nota
+for aviso_malo in (fin_tardio(None, "{no es json"), None):
+    wsb = dinamico._wsb = WsbFalso(fin=None, apaga_solo=False)
+    resultado = dinamico.analizar(zip_cualquiera, "prueba", 30, maximo=0.2, aviso=aviso_malo)
+    assert resultado["estado"] == "tiempo agotado" and "tarde" not in resultado["motivo"], resultado
+# Un estado que ya era bueno no se relee: el motivo queda como lo dijo el invitado
+wsb = dinamico._wsb = WsbFalso(fin="error")
+assert dinamico.analizar(zip_cualquiera, "prueba", 30)["motivo"] == "se rompió"
+cerradas.clear()
+
 # 5b. Lo que llega de resultados es dato no fiable. fin.json con estado inventado, con un motivo enorme y con basura; un informe que es una carpeta
 dinamico.PAUSA = 0.01
 
@@ -515,6 +651,7 @@ assert r["registro"] == [
 assert r["red"] == [{"protocolo": "TCP", "direccion": "Send", "proceso": "conhost.exe", "servidor": "203.0.113.5:80"}], r["red"]
 assert r["totales"] == {"procesos": 6, "ficheros": 5, "registro": 4, "red": 2}  # todos los eventos del JSON, no solo los de la muestra
 assert r["de_la_muestra"] == {"procesos": 3, "ficheros": 3, "registro": 2, "red": 1}
+assert r["hosts_muestra"] == ["203.0.113.5"] and r["hosts"] == ["203.0.113.5", "10.0.0.1"]  # hosts_muestra: solo los de la muestra (aquí, el servidor de red de Noriben, sin puerto)
 assert json.loads(json.dumps(r)) == r  # solo dicts, listas, str, int y bool: se puede mandar tal cual a la ventana
 # Lo mismo en la terminal: cabeceras con «N de la muestra (de M en total)», las líneas de la muestra y nada del ruido
 impreso = pantalla(carpeta_ok)
@@ -603,14 +740,16 @@ def con_hora(evento_noriben, hora):
 
 # La raíz (cmd.exe 5460) lanza python.exe (6960), que consulta un nombre, conecta a una IP sin ruta, crea un hilo remoto en explorer.exe (2200, que ya estaba) a las 19:40:00,
 # lo hace también en su hijo ping.exe (7100), y explorer, ya inyectado, inyecta a su vez en el 4400. Todo lo demás (1152, 9000...) es el ruido de Windows
+# Las horas de Noriben y las de ETW son de la misma máquina: el CreateProcess de Noriben llega unos ms DESPUÉS del arranque del mismo proceso en ETW (medido: de 2 a 82 ms),
+# y la instancia de cada pid se decide con esas horas (por eso las de aquí coinciden con las de etw_procesos)
 procesos = [
     evento_proceso("python.exe", "4000", r"C:\argos-trabajo\lanza-muestra.cmd", "6056"),  # el lanzador: no es la muestra
-    evento_proceso("cmd.exe", "6056", ORDEN_RAIZ, "5460"),
-    evento_proceso("cmd.exe", "5460", "python.exe -I x.py", "6960"),
+    con_hora(evento_proceso("cmd.exe", "6056", ORDEN_RAIZ, "5460"), "19:39:40,0300000"),
+    con_hora(evento_proceso("cmd.exe", "5460", "python.exe -I x.py", "6960"), "19:39:45,0300000"),
     evento_proceso("svchost.exe", "1152", "wmiadap.exe /R /T", "7760"),
 ]
 ficheros = [
-    evento("CreateFile", "python.exe", "6960", path="C:\\suelto.exe", hash_type="", hash=""),
+    con_hora(evento("CreateFile", "python.exe", "6960", path="C:\\suelto.exe", hash_type="", hash=""), "19:39:46,0000000"),
     con_hora(evento("CreateFile", "explorer.exe", "2200", path="C:\\antes.tmp", hash_type="", hash=""), "19:39:30,0000000"),  # explorer ANTES de la inyección: no es la muestra
     con_hora(evento("CreateFile", "explorer.exe", "2200", path="C:\\despues.tmp", hash_type="", hash=""), "19:40:30,5000000"),  # y después, sí
     con_hora(evento("CreateFile", "explorer.exe", "2200", path="C:\\sin-hora.tmp", hash_type="", hash=""), "ayer"),  # sin hora que se entienda no se puede atribuir
@@ -682,6 +821,9 @@ assert r["red"][:-1] == [
     {"protocolo": "DNS", "direccion": "intento", "proceso": "explorer.exe", "servidor": "despues.example (AAAA) (sin respuesta)"},
 ], r["red"]
 assert r["hosts"] == ["10.0.0.1", "203.0.113.5", "198.51.100.8", "2001:db8::1", "argos.example", "despues.example"], r["hosts"]
+# hosts_muestra: sin el 10.0.0.1 de Noriben (de todo el sistema), por hora los intentos de ETW de la muestra (sin repetir la IP del TCP y el UDP) y detrás los servidores de Noriben
+assert r["hosts_muestra"] == ["argos.example", "203.0.113.5", "198.51.100.8", "2001:db8::1", "despues.example", "127.0.0.1"], r["hosts_muestra"]
+assert sin_etw["hosts_muestra"] == []  # sin etw.json, solo lo de Noriben: el ping 7100 solo cuelga de la muestra según ETW
 # totales: todo lo que vio cada fuente; de la muestra: lo que se le atribuye. Procesos = Noriben + hilos remotos + accesos; red = Noriben + conexiones + consultas DNS
 assert r["totales"] == {"procesos": 4 + 6 + 5, "ficheros": 5, "registro": 1, "red": 1 + 6 + 4}, r["totales"]
 assert r["de_la_muestra"] == {"procesos": 2 + 4, "ficheros": 2, "registro": 0, "red": 1 + 6}, r["de_la_muestra"]
@@ -747,7 +889,124 @@ assert len(hostil["procesos"]) == TOPE_E == len(hostil["red"]) and hostil["de_la
 assert hostil["totales"]["procesos"] == 4 + 2000 and hostil["totales"]["red"] == 1 + 3 + 2000  # de las listas de etw.json solo se leen 2000 entradas
 assert all(len(valor) <= TOPE_C for seccion in ("procesos", "ficheros", "registro", "red") for e in hostil[seccion] for valor in e.values()) and json.loads(json.dumps(hostil)) == hostil
 assert len(hostil["etw"]) < 400  # el estado es una frase corta, no se vuelca lo que trae
+assert hostil["hosts_muestra"] == ["A" * TOPE_C, "127.0.0.1"], [len(h) for h in hostil["hosts_muestra"]]  # 5000 consultas y conexiones al mismo host de 1000 caracteres: uno, recortado
 (carpeta_h / "etw.json").unlink()
+
+# 5g. Pid reciclados. Medido: el 3900 era python.exe (la muestra) y al terminar Windows se lo dio a un WmiPrvSE.exe; dentro del Espacio aislado los pid se reciclan enseguida (el
+# 8 se vio reutilizado). Un pid solo no dice de qué proceso se habla: hace falta la hora. El nombre de un pid a una hora es el del último arranque (ETW) de ese pid a esa hora o
+# antes; y lo que hace un proceso es de la muestra solo si la instancia de ese pid viva entonces es la del árbol
+def arranque(pid, padre, imagen, hora):
+    return {"pid": pid, "padre": padre, "imagen": imagen, "hora": hora}
+
+
+procesos = [
+    con_hora(evento_proceso("cmd.exe", "3768", ORDEN_RAIZ, "2416"), "15:40:41,2614727"),  # la raíz (Noriben apunta el CreateProcess unos ms después del arranque de ETW)
+    con_hora(evento_proceso("cmd.exe", "2416", "python.exe -I x.py", "3900"), "15:40:47,2298878"),
+    con_hora(evento_proceso("python.exe", "3900", "ping -n 30 127.0.0.1", "6272"), "15:41:13,5091770"),
+    con_hora(evento_proceso("WmiPrvSE.exe", "3900", "wmiprvse hijo", "7001"), "15:41:48,5000000"),  # lo crea el OTRO 3900: no es de la muestra
+]
+ficheros = [
+    con_hora(evento("CreateFile", "python.exe", "3900", path="C:\\suelto.exe", hash_type="", hash=""), "15:41:00,0000000"),
+    con_hora(evento("CreateFile", "WmiPrvSE.exe", "3900", path="C:\\wmi.log", hash_type="", hash=""), "15:41:50,0000000"),
+    con_hora(evento("CreateFile", "tracert.exe", "8", path="C:\\segundo.tmp", hash_type="", hash=""), "15:41:22,0000000"),  # el 8 de la muestra, por segunda vez
+    con_hora(evento("CreateFile", "svchost.exe", "8", path="C:\\ajeno.tmp", hash_type="", hash=""), "15:41:35,0000000"),  # el 8 ajeno
+]
+registro = [
+    con_hora(evento("RegSetValue", "a.exe", "5000", path="HKCU\\antes", data="1"), "15:40:00,0000000"),  # Noriben vio al 5000 como a.exe, y luego como b.exe
+    con_hora(evento("RegSetValue", "b.exe", "5000", path="HKCU\\despues", data="2"), "15:41:00,0000000"),
+]
+etw_procesos = [
+    arranque("2416", "3768", "cmd.exe", "15:40:41,2311513"),
+    arranque("3900", "2416", "python.exe", "15:40:47,1481268"),
+    arranque("8", "2416", "ping.exe", "15:40:50,0000000"),  # un hijo de la muestra...
+    arranque("6272", "3900", "PING.EXE", "15:41:13,4993442"),
+    arranque("8", "2416", "tracert.exe", "15:41:20,0000000"),  # ...el mismo pid otra vez, también de la muestra...
+    arranque("8", "996", "svchost.exe", "15:41:30,0000000"),  # ...y por fin de alguien ajeno
+    arranque("3900", "996", "WmiPrvSE.exe", "15:41:46,3630130"),  # el 3900 ya no es python
+    arranque("7001", "3900", "foo.exe", "15:41:48,4000000"),  # hijo del WmiPrvSE
+]
+etw_red = [
+    {"pid": "8", "protocolo": "TCP", "direccion": "192.0.2.1:80", "estado": "0xC0000236", "hora": "15:40:51,0000000"},
+    {"pid": "3900", "protocolo": "TCP", "direccion": "203.0.113.5:443", "estado": "0xC000023C", "hora": "15:41:13,4466879"},
+    {"pid": "3900", "protocolo": "UDP", "direccion": "203.0.113.5:53", "estado": "0xC000023C", "hora": "15:41:13,4526871"},
+    {"pid": "8", "protocolo": "TCP", "direccion": "192.0.2.2:80", "estado": "0xC0000236", "hora": "15:41:21,0000000"},
+    {"pid": "8", "protocolo": "TCP", "direccion": "192.0.2.3:80", "estado": "0x0", "hora": "15:41:31,0000000"},  # el 8 ajeno
+    {"pid": "7001", "protocolo": "TCP", "direccion": "198.51.100.10:80", "estado": "0x0", "hora": "15:41:49,0000000"},  # el hijo del WmiPrvSE
+    {"pid": "3900", "protocolo": "TCP", "direccion": "198.51.100.9:443", "estado": "0x0", "hora": "15:41:50,0000000"},  # el WmiPrvSE
+]
+etw_dns = [
+    {"pid": "3900", "nombre": "muestra.example", "tipo": "1", "estado": "9701", "hora": "15:41:14,0000000"},
+    {"pid": "3900", "nombre": "wmi.example", "tipo": "1", "estado": "9701", "hora": "15:41:51,0000000"},
+]
+etw_hilos = [
+    {"pid": "2416", "destino": "5000", "hilo": "1", "inicio": "0x1", "hora": "15:40:45,0000000"},  # un proceso que ya estaba: ETW no vio su arranque, Noriben sí lo que hacía
+    {"pid": "3900", "destino": "5000", "hilo": "2", "inicio": "0x2", "hora": "15:41:05,0000000"},
+    {"pid": "3900", "destino": "6272", "hilo": "6312", "inicio": "0x7FFA2F790E50", "hora": "15:41:15,0263960"},
+    {"pid": "3900", "destino": "7777", "hilo": "3", "inicio": "0x3", "hora": "15:41:55,0000000"},  # el WmiPrvSE: no es una inyección de la muestra
+]
+carpeta_pid = noriben_json(tmp / "inf-pid", procesos, ficheros, registro)
+etw_json(carpeta_pid, procesos=etw_procesos, dns=etw_dns, red=etw_red, hilos_remotos=etw_hilos)
+r = dinamico.informe(carpeta_pid)
+# Las inyecciones, con el nombre del pid A ESA HORA: quien inyectó el 3900 a las 15:41:15 era python.exe (ahora ese pid es un WmiPrvSE); los dos hilos al 5000 llevan el nombre que Noriben
+# le vio en cada momento, y el 6272 el de su arranque. La que sale del WmiPrvSE (15:41:55) no está
+assert r["procesos"][:3] == [
+    {"pid": "5000", "padre": "cmd.exe", "orden": "INYECCIÓN: hilo remoto en a.exe (pid 5000) desde cmd.exe (pid 2416), inicio 0x1"},
+    {"pid": "5000", "padre": "python.exe", "orden": "INYECCIÓN: hilo remoto en b.exe (pid 5000) desde python.exe (pid 3900), inicio 0x2"},
+    {"pid": "6272", "padre": "python.exe", "orden": "INYECCIÓN: hilo remoto en PING.EXE (pid 6272) desde python.exe (pid 3900), inicio 0x7FFA2F790E50"},
+], r["procesos"]
+assert [p["pid"] for p in r["procesos"][3:]] == ["2416", "3900", "6272"] and len(r["procesos"]) == 6, r["procesos"]  # lo de Noriben: sin el hijo (7001) que creó el WmiPrvSE
+assert [f["ruta"] for f in r["ficheros"]] == ["C:\\suelto.exe", "C:\\segundo.tmp"], r["ficheros"]  # ni el wmi.log del otro 3900 ni el ajeno.tmp del otro 8
+assert [(e["ruta"]) for e in r["registro"]] == ["HKCU\\despues"], r["registro"]  # el 5000 cuenta desde que se le inyectó (15:40:45), no antes
+# Cada intento sale con el nombre de ESE momento (el 8 fue ping.exe y luego tracert.exe; el 3900, python.exe) y los de otras instancias del mismo pid no salen
+assert [(i["protocolo"], i["proceso"], i["servidor"]) for i in r["red"]] == [
+    ("TCP", "ping.exe", "192.0.2.1:80 (conexión rechazada)"), ("TCP", "python.exe", "203.0.113.5:443 (red inalcanzable)"), ("UDP", "python.exe", "203.0.113.5:53 (red inalcanzable)"),
+    ("DNS", "python.exe", "muestra.example (A) (sin respuesta)"), ("TCP", "tracert.exe", "192.0.2.2:80 (conexión rechazada)"),
+], r["red"]
+assert r["hosts_muestra"] == ["192.0.2.1", "203.0.113.5", "muestra.example", "192.0.2.2"], r["hosts_muestra"]
+assert r["de_la_muestra"] == {"procesos": 3 + 3, "ficheros": 2, "registro": 1, "red": 5}, r["de_la_muestra"]
+impreso = pantalla(carpeta_pid)
+assert "  6272  INYECCIÓN: hilo remoto en PING.EXE (pid 6272) desde python.exe (pid 3900), inicio 0x7FFA2F790E50  (padre: python.exe)\n" in impreso, impreso
+assert not any(ajeno in impreso for ajeno in ("WmiPrvSE", "wmi.", "198.51.100", "192.0.2.3", "ajeno", "foo.exe", "7001", "7777")), impreso
+
+# Un pid sin arranque en ETW que Noriben solo nombra después: ese nombre; y sin nadie que lo nombre, «desconocido» (el 4400 del test de arriba)
+carpeta_n = noriben_json(tmp / "inf-pid-nombre", [con_hora(evento_proceso("cmd.exe", "3768", ORDEN_RAIZ, "2416"), "15:40:41,2614727")],
+                         registro=[con_hora(evento("RegSetValue", "tarde.exe", "5000", path="HKCU\\x", data="1"), "15:50:00,0000000")])
+etw_json(carpeta_n, procesos=[arranque("2416", "3768", "cmd.exe", "15:40:41,2311513")], hilos_remotos=[
+    {"pid": "2416", "destino": "5000", "hilo": "1", "inicio": "0x1", "hora": "15:40:50,0000000"}, {"pid": "2416", "destino": "5001", "hilo": "2", "inicio": "0x2", "hora": "15:40:51,0000000"}])
+assert [p["orden"] for p in dinamico.informe(carpeta_n)["procesos"][:2]] == [
+    "INYECCIÓN: hilo remoto en tarde.exe (pid 5000) desde cmd.exe (pid 2416), inicio 0x1", "INYECCIÓN: hilo remoto en desconocido (pid 5001) desde cmd.exe (pid 2416), inicio 0x2"]
+
+# hosts_muestra lleva el mismo tope que hosts: TOPE_ENTRADAS, cada uno recortado a TOPE_CADENA, sin repetidos y en orden; y dice que recortó
+carpeta_t = noriben_json(tmp / "inf-hosts-tope", [con_hora(evento_proceso("cmd.exe", "3768", ORDEN_RAIZ, "2416"), "15:40:41,2614727")])
+etw_json(carpeta_t, procesos=[arranque("2416", "3768", "cmd.exe", "15:40:41,2311513")],
+         dns=[{"pid": "2416", "nombre": f"host{i % 250}.example", "tipo": "1", "estado": "", "hora": f"15:41:00,{i:07d}"} for i in range(250 + 1)])  # 250 distintos y uno repetido
+r = dinamico.informe(carpeta_t)
+assert r["hosts_muestra"] == [f"host{i}.example" for i in range(TOPE_E)] and r["recortado"] is True and json.loads(json.dumps(r)) == r, len(r["hosts_muestra"])
+etw_json(carpeta_t, procesos=[arranque("2416", "3768", "cmd.exe", "15:40:41,2311513")], dns=[{"pid": "2416", "nombre": "h" * 600, "tipo": "1", "estado": "", "hora": "15:41:00,0"}])
+r = dinamico.informe(carpeta_t)
+assert r["hosts_muestra"] == ["h" * TOPE_C]
+
+# Un informe hostil no puede volver el seguimiento por hora cuadrático: 2000 arranques del mismo pid (alternando hijo de la muestra y ajeno), 20.000 eventos de ese pid y 20.000
+# CreateProcess de Noriben con él como hijo. Y el resultado es el que sale a mano: un evento es de la muestra si el último arranque de ese pid a esa hora fue hijo de la muestra
+BASE = (15 * 3600 + 41 * 60) * 100  # centésimas de segundo
+
+
+def hora_cs(cs):
+    return f"{cs // 360000:02d}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d},{cs % 100:02d}00000"
+
+
+N_ARRANQUES = dinamico.TOPE_ETW - 1  # más la raíz, justo lo que se lee de la lista
+arranques_pid = [arranque("3900", "2416" if i % 2 == 0 else "996", f"x{i}.exe", hora_cs(BASE + 10 * i)) for i in range(N_ARRANQUES)]
+horas_pid = [(BASE - 500 + (i * 7919) % 21000, f"C:\\f{i}") for i in range(20000)]  # (centésimas, ruta): desde 5 s antes del primer arranque hasta pasado el último
+eventos_pid = [con_hora(evento("CreateFile", "x.exe", "3900", path=ruta, hash_type="", hash=""), hora_cs(cs)) for cs, ruta in horas_pid]
+creaciones = [con_hora(evento_proceso(f"p{i}", f"{i + 100000}", "x", "3900"), hora_cs(BASE + (i * 104729) % 20000)) for i in range(20000)]
+carpeta_c = noriben_json(tmp / "inf-pid-masa", [con_hora(evento_proceso("cmd.exe", "3768", ORDEN_RAIZ, "2416"), "15:40:41,2614727"), *creaciones], eventos_pid)
+etw_json(carpeta_c, procesos=[arranque("2416", "3768", "cmd.exe", "15:40:41,2311513"), *arranques_pid])
+inicio = time.monotonic()
+r = dinamico.informe(carpeta_c)
+assert time.monotonic() - inicio < 10, time.monotonic() - inicio
+esperados = [ruta for cs, ruta in horas_pid if cs >= BASE and min((cs - BASE) // 10, N_ARRANQUES - 1) % 2 == 0]  # el arranque vivo a esa hora es el (cs - BASE) // 10: de la muestra si es par
+assert r["de_la_muestra"]["ficheros"] == len(esperados) and 9000 < len(esperados) < 11000 and [f["ruta"] for f in r["ficheros"]] == esperados[:TOPE_E], (r["de_la_muestra"]["ficheros"], len(esperados))
 
 # 5d. La orden de terminal: el tiempo se valida (Noriben con 0 esperaría para siempre) y se imprime dónde quedaron los resultados y el resumen
 res_ok = tmp / "res-ok"
@@ -1329,6 +1588,30 @@ assert f"cmd={trabajo / 'lanza-muestra.cmd'} existe=True timeout=30" in informe,
 assert f'"{tmp / "ok" / "herramientas" / "procmon" / "Procmon.exe"}" /WaitForIdle\r\nstart "" /wait "{trabajo / "muestra" / "prueba.cmd"}"' in informe, informe
 assert (trabajo / "muestra" / "prueba.cmd").read_text() == "@echo hola" and "Noriben falso" in (resultados / "consola.txt").read_text()
 assert dinamico.informe(resultados)["totales"] == {"procesos": 1, "ficheros": 2, "registro": 1, "red": 0}
+
+
+# Cada fase deja su hora local en consola.txt (`[argos 15:40:08] Noriben lanzado`) para saber la próxima vez qué tarda: en orden, con lo que escribió Noriben entre «lanzado» y
+# «terminado», y «fin» al final de la copia que va a resultados. Las del ETW de verdad se prueban más abajo (etw-ok)
+def fases_consola(carpeta):
+    lineas = (carpeta / "consola.txt").read_text(encoding="utf-8").splitlines()
+    assert all(re.fullmatch(r"\[argos \d\d:\d\d:\d\d\] .+", linea) for linea in lineas if linea.startswith("[argos ")), lineas
+    return [linea.split("] ", 1)[1] if linea.startswith("[argos ") else "· " + linea for linea in lineas]
+
+
+assert fases_consola(resultados) == ["config leída", "muestra preparada", "ETW no iniciado", "Noriben lanzado", "· Noriben falso", "Noriben terminado", "ETW sin datos",
+                                    "· ", "· [argos] ETW: no se graba ETW fuera de una máquina desechable", "fin"], fases_consola(resultados)  # (la nota de ETW de siempre, sin hora)
+assert "] fin" not in (trabajo / "consola.txt").read_text(encoding="utf-8")  # la de «fin» solo va en la copia de resultados, que es lo último que se escribe
+# Una máquina sin Noriben ni nada que copiar: resultados lleva solo fin.json (la hora de «fin» no crea consola.txt), y la hora de «config leída» ya está en la de trabajo
+fin, codigo, resultados, trabajo, llamadas = invitado("clave-hora", {"prueba.cmd": "x"}, clave="otra")
+assert [f.name for f in resultados.iterdir()] == ["fin.json"] and (trabajo / "consola.txt").read_text(encoding="utf-8").splitlines()[0].endswith("] config leída")
+# ultima_linea (el motivo si Noriben falla) no confunde las horas de Argos con lo último que dijo Noriben; y escribir una hora nunca tumba el análisis
+mixta = tmp / "mixta.txt"
+mixta.write_text("[argos 10:00:00] Noriben lanzado\nlo último de Noriben\n[argos 10:00:09] Noriben terminado\n", encoding="utf-8")
+assert analiza.ultima_linea(mixta) == "lo último de Noriben"
+mixta.write_text("[argos 10:00:00] Noriben lanzado\n", encoding="utf-8")
+assert analiza.ultima_linea(mixta) == ""
+analiza.marca(tmp / "no-existe" / "consola.txt", "sin carpeta")  # OSError: no se lanza
+assert not (tmp / "no-existe").exists()
 # En una máquina desechable acepta la licencia de Procmon y se apaga, una sola vez cada cosa y al final
 fin, codigo, resultados, trabajo, llamadas = invitado("desechable", {"prueba.cmd": "@echo hola"}, desechable=True)
 assert fin["estado"] == "ok" and llamadas == ["eula", "apagar"], llamadas
@@ -1472,6 +1755,7 @@ assert etw.llamadas == ["create", "start", "noriben", "stop", "tracerpt"], etw.l
 assert sorted(f.name for f in resultados.iterdir()) == ["Noriben_t.csv", "Noriben_t.json", "Noriben_t.txt", "consola.txt", "etw.json", "fin.json"]
 assert json.loads((resultados / "etw.json").read_text(encoding="utf-8")) == leido
 assert "[argos]" not in (resultados / "consola.txt").read_text() and (trabajo / "argos_000001.etl").is_file()  # el .etl y el XML se quedan en la máquina desechable
+assert fases_consola(resultados) == ["config leída", "muestra preparada", "ETW iniciado", "Noriben lanzado", "· Noriben falso", "Noriben terminado", "ETW parado y convertido", "fin"], fases_consola(resultados)
 # Lo que falla se anota en consola.txt y en etw.json, y el análisis sigue: crear, iniciar, parar (la muestra pudo pararla: aun así hay .etl) o convertir
 for accion, esperado in (("create", ["create", "noriben"]), ("start", ["create", "start", "noriben"]), ("tracerpt", ["create", "start", "noriben", "stop", "tracerpt"])):
     etw = etw_falso(fallo=accion)

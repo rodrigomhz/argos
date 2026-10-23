@@ -13,8 +13,10 @@ Por qué la CLI wsb.exe y no un fichero .wsb con WindowsSandbox.exe:
   con ExistingLogin falla con «una sesión de inicio especificada no existe» y el LogonCommand no corre).
 - Se paga con depender de Windows 11 24H2 o posterior (la CLI viene con ese Windows).
 """
+import bisect
 import itertools
 import json
+import math
 import os
 import re
 import shutil
@@ -33,7 +35,10 @@ CARPETA = Path.home() / "argos-datos" / "dinamico"  # un subdirectorio por anál
 SCRIPT_INVITADO = Path(__file__).with_name("invitado") / "analiza.py"
 TIEMPO = 60  # segundos que Noriben deja a Process Monitor grabando si no se pide otra cosa
 TIEMPO_MINIMO, TIEMPO_MAXIMO = 10, 900  # Noriben con 0 espera a un Ctrl-C que nadie dará; y 15 minutos ya es mucho para una prueba de concepto
-MARGEN = 300  # s por encima del tiempo pedido: arrancar el Espacio aislado (~30 s), descomprimir, parar Procmon y convertir el PML a CSV
+MARGEN = 600  # s por encima del tiempo pedido: arrancar el Espacio aislado, descomprimir, que arranque Noriben, parar Procmon y convertir el PML a CSV
+# Medido con el equipo cargado: 340 s en total con tiempo 40, de ellos 210 s (3,5 min) solo hasta que arrancó Noriben (la noche anterior, ~1 min). Con 300 el límite cayó 3 s antes del fin
+ARRANQUE = 180  # s máximos de «wsb start». Medido: ~24 s (start y connect) con el equipo en calma; el primero tras un rato parado pasó de 60 s (con vmwp y vmmemCmSnapshot, 880 MB, en marcha)
+ESPERA_NUEVAS = 30  # s que, tras un «wsb start» sin Id, se sigue buscando la instancia que aún se esté creando, para pararla
 GRACIA = 90  # s que se le dan al Espacio aislado para apagarse solo tras escribir fin.json (medido: ~35 s); pasado eso, Argos lo para
 PAUSA = 2  # s entre comprobaciones de fin.json y de si la instancia sigue viva
 MEMORIA = 4096  # MB del Espacio aislado
@@ -80,7 +85,7 @@ NOMBRES_DE_ARGOS = ("analiza.py", "config.json")
 # El Id del Espacio aislado que Argos tiene en marcha, y si ya no se deja arrancar otro: cortar() los usa al cerrar la ventana a medias de un análisis
 _instancia = None
 _cortado = False
-_cerrojo = threading.Lock()  # protege _instancia y _cortado; analizar() lo tiene cogido durante «wsb start» (~5 s medido), así que cortar() nunca se cruza con una instancia a medio crear
+_cerrojo = threading.Lock()  # protege _instancia y _cortado; analizar() lo tiene cogido durante «wsb start» (de ~5 s a ARRANQUE s medidos), así que cortar() nunca se cruza con una instancia a medio crear
 CERRANDO = "Argos se está cerrando: no se arranca otro Espacio aislado"
 
 SIN_SANDBOX = (
@@ -249,6 +254,38 @@ def _parar(id_, gracia):
     _cerrar_ventana(id_)  # ya no hay máquina: la ventana solo queda con su cuadro de error
 
 
+def _arrancar(config, en_marcha):
+    """«wsb start» y el Id de la instancia nueva. Con el cerrojo cogido. ErrorDinamico, sin dejar ninguna instancia nueva viva, si no hay Id legible."""
+    try:
+        codigo, salida, errores = _wsb("start", "--raw", "-c", config, espera=ARRANQUE)
+    except ErrorDinamico as error:  # no respondió a tiempo (o ni arrancó): la máquina pudo crearse igualmente
+        causa = str(error)
+    else:
+        if codigo != 0:
+            raise ErrorDinamico(f"no se pudo arrancar el Espacio aislado: {(errores or salida).strip()}. ¿Está activada la característica «Espacio aislado de Windows»?")
+        try:
+            id_ = json.loads(salida)["Id"]
+            if isinstance(id_, str) and id_:
+                return id_
+        except (ValueError, KeyError, TypeError):
+            pass
+        causa = f"«wsb start» terminó bien pero no dio el Id de la instancia: {salida.strip()[:TOPE_MOTIVO]!r}"  # !r: lo que escriba wsb no puede meter saltos de línea ni escapes
+    # Sin Id nadie sabría parar la máquina que haya quedado: se buscan las instancias que no estaban antes. Una que aún se esté creando puede tardar en salir en la lista
+    try:
+        limite = time.monotonic() + ESPERA_NUEVAS
+        while True:
+            nuevas = [id_ for id_ in _ids() if id_ not in en_marcha]
+            if nuevas or time.monotonic() >= limite:
+                break
+            time.sleep(PAUSA)
+        for id_ in nuevas:
+            _parar(id_, 0)  # sin gracia: nunca llegó a ejecutar nada
+    except ErrorDinamico as error:  # ni siquiera se pudo mirar o parar: se cuenta también por qué se llegó aquí
+        raise ErrorDinamico(f"no se pudo arrancar el Espacio aislado: {causa}. Y al buscar la instancia que pudo quedar: {error}") from None
+    parada = f"; se paró la instancia {', '.join(nuevas)} que había quedado a medias" if nuevas else ""
+    raise ErrorDinamico(f"no se pudo arrancar el Espacio aislado: {causa}{parada}")
+
+
 def cortar():
     """Para el Espacio aislado que Argos tenga en marcha y no deja arrancar otro (ErrorDinamico). Es irreversible a propósito, como herramientas.cortar:
     se llama al cerrar la ventana y el proceso de Argos termina justo después. Vuelve cuando la instancia ya no existe (o ErrorDinamico si no hubo manera)."""
@@ -269,7 +306,9 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
     aviso(fase), si se da, se llama con «arrancando» (antes de «wsb start»), «ejecutando» (tras «wsb connect», ya corre la muestra) y «apagando» (antes de
     esperar a que se apague y, si no se apaga, pararlo). Si lanza una excepción, el Espacio aislado se para igualmente.
     estado: «ok» o «error» (lo dice el script del invitado en fin.json), «sin respuesta» (el Espacio aislado se cerró sin dejarlo) o
-    «tiempo agotado» (pasaron tiempo + MARGEN segundos, o `maximo` si se da). ErrorDinamico si no se pudo ni arrancar o si cortar() ya se llamó.
+    «tiempo agotado» (pasaron tiempo + MARGEN segundos, o `maximo` si se da). Si en esos dos casos fin.json aparece una vez parado el Espacio aislado (la carpeta
+    compartida tarda en verse), valen su estado y su motivo, con la nota de que llegó tarde. ErrorDinamico si no se pudo ni arrancar (ni parar lo que «wsb start»
+    dejara a medias) o si cortar() ya se llamó.
     """
     global _instancia
     if _cortado:  # sin cerrojo: solo para fallar antes de preparar nada; la comprobación que cuenta es la de justo antes de arrancar
@@ -292,11 +331,14 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
             if _cortado:
                 resultados.rmdir()
                 raise ErrorDinamico(CERRANDO)
-            codigo, salida, errores = _wsb("start", "--raw", "-c", configuracion(herramientas.INVITADO, entrada, resultados))
-            if codigo != 0:
-                resultados.rmdir()  # vacía: no se llegó a usar
-                raise ErrorDinamico(f"no se pudo arrancar el Espacio aislado: {(errores or salida).strip()}. ¿Está activada la característica «Espacio aislado de Windows»?")
-            id_ = _instancia = json.loads(salida)["Id"]
+            try:
+                id_ = _instancia = _arrancar(configuracion(herramientas.INVITADO, entrada, resultados), en_marcha)
+            except ErrorDinamico:
+                try:
+                    resultados.rmdir()  # vacía: no se llegó a usar
+                except OSError:  # p. ej. una instancia que no se pudo parar la tiene abierta: que se vea el error de verdad, no este
+                    pass
+                raise
         gracia = 0
         try:
             codigo, salida, errores = _wsb("connect", "--id", id_, "--raw")  # abre la ventana; sin esta conexión no hay inicio de sesión y no corre el script
@@ -315,6 +357,11 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
                 _parar(id_, gracia)
                 with _cerrojo:
                     _instancia = None  # solo si se paró: si _parar no pudo, cortar() aún lo intentará al cerrar la ventana
+    if estado in ("tiempo agotado", "sin respuesta"):  # la carpeta compartida puede tardar en mostrar en el anfitrión lo que el invitado ya escribió (medido: fin.json «ok» y todo lo demás a 3 s del límite)
+        fin = _leer_fin(resultados)
+        if fin:
+            tarde = f"fin.json llegó tarde, cuando Argos ya había dado el análisis por «{estado}» ({motivo})"
+            estado, motivo = fin[0], f"{fin[1]}. {tarde}" if fin[1] else tarde
     return {"resultados": resultados, "estado": estado, "motivo": motivo}
 
 
@@ -336,14 +383,6 @@ def _estado(valor):
 def _ip(direccion):
     """La IP de «ip:puerto» o «[ipv6]:puerto»."""
     return direccion[1:direccion.index("]")] if direccion.startswith("[") and "]" in direccion else direccion.rsplit(":", 1)[0]
-
-
-def _pertenece(arbol, pid, hora):
-    """¿Lo que hizo `pid` a esa hora (segundos desde medianoche, o None) es de la muestra? Un proceso al que se inyectó cuenta solo desde que se le inyectó."""
-    if pid not in arbol:
-        return False
-    desde = arbol[pid]
-    return desde is None or (hora is not None and hora >= desde)
 
 
 def _leer_etw(resultados):
@@ -394,7 +433,7 @@ def informe(resultados):
     (apto para mandarse tal cual a la ventana):
 
     {"informe": nombre del .txt o None, "procesos": [{pid, padre, orden}], "ficheros": [{operacion, proceso, ruta}],
-     "registro": [{operacion, proceso, ruta, dato}], "red": [{protocolo, direccion, proceso, servidor}], "hosts": [str],
+     "registro": [{operacion, proceso, ruta, dato}], "red": [{protocolo, direccion, proceso, servidor}], "hosts": [str], "hosts_muestra": [str],
      "totales": eventos de cada tipo que traía el JSON (todos), "de_la_muestra": cuántos eran del árbol de la muestra, "recortado": bool,
      "etw": frase sobre lo que grabó ETW (o por qué no hay nada)}
 
@@ -404,6 +443,8 @@ def informe(resultados):
       ("INDICIO: abrió…": OpenProcess con permiso para inyectar, a un proceso de fuera del árbol y sin hilo remoto). Van las primeras.
     - red: {"protocolo": TCP, UDP o DNS, "direccion": "intento", "proceso": nombre, "servidor": "203.0.113.5:443 (red inalcanzable)"}.
     - hosts: los nombres DNS y las IP de esos intentos, tras los de Noriben (que son de todo el sistema).
+    - hosts_muestra: lo que tocó SOLO la muestra, sin repetir: los nombres DNS y las IP (sin puerto) de sus intentos de ETW, por hora, y los servidores de red de
+      Noriben que son de ella. Con los mismos topes que hosts.
     """
     # Los informes los ha podido escribir la muestra: una entrada que no es un dict, o con un campo que no es un str, se descarta; no se interpreta ni se abre nada
     try:
@@ -419,90 +460,137 @@ def informe(resultados):
         valor = evento.get(clave) if isinstance(evento, dict) else None
         return valor if isinstance(valor, str) else None
 
+    # Los pid se reciclan (dentro del Espacio aislado, enseguida: se vio reutilizado el 8, y el 3900 pasó de python.exe a WmiPrvSE.exe), así que un pid no dice de qué
+    # proceso se habla: hace falta también la hora. ETW trae el arranque de cada proceso: arranques[pid] son las horas (en orden) a las que arrancó ese pid, e imagenes[pid]
+    # el ejecutable de cada arranque. La «instancia» de un pid a una hora es el último arranque a esa hora o antes (-inf si ETW no vio ninguno)
+    arranques, imagenes = {}, {}
+    for proceso in sorted(etw["procesos"], key=lambda p: p["seg"]) if etw else ():
+        arranques.setdefault(proceso["pid"], []).append(proceso["seg"])
+        imagenes.setdefault(proceso["pid"], []).append(proceso["imagen"])
+
+    def instancia(pid, hora):
+        i = bisect.bisect_right(arranques.get(pid, ()), hora) if hora is not None else 0
+        return arranques[pid][i - 1] if i else -math.inf
+
     # El árbol de la muestra: sus raíces son los procesos cuya orden lleva su carpeta (la crea lanza-muestra.cmd), y de ahí todo lo que crearon, según Noriben y según
-    # ETW (a Procmon se le escapan procesos). Es un dict pid → None, o desde cuándo (segundos) si el proceso entró por una inyección
-    # ponytail: se sigue por pid. Uno que Windows reutilice se cuela en el árbol (ETW trae el arranque y el fin de cada proceso: se podría acotar por hora), y los
-    # procesos que cree uno inyectado no entran (se podrían seguir desde su hora de inyección). El informe completo de Noriben sigue teniéndolo todo
+    # ETW (a Procmon se le escapan procesos). Sus nodos son instancias, (pid, arranque), no pids: un pid que Windows dé después a otro proceso no es de la muestra.
+    # arbol: pid → {arranque: desde cuándo (segundos) cuenta lo que hizo; -inf si desde que arrancó, y un proceso al que se inyectó, desde que se le inyectó}
+    # ponytail: se supone que Procmon apunta el CreateProcess a la vez o después del arranque de ETW (medido: de 2 a 82 ms después, en 5 de 5 procesos); si fuera antes,
+    # una raíz caería en la instancia anterior de su pid (mejorar: el arranque más cercano). Los procesos que cree uno inyectado no entran (se podrían seguir desde su
+    # hora de inyección). El informe completo de Noriben sigue teniéndolo todo
     marca = (INVITADO_TRABAJO + "\\muestra\\").lower()
-    hijos, raices = {}, set()
+    arbol, hijos, raices, pendientes = {}, {}, set(), []  # hijos: instancia del padre → las de sus hijos
+
+    def incluir(pid, arranque, desde):  # mete la instancia en el árbol, con la hora más temprana que se le conozca; True si era nueva
+        instancias = arbol.setdefault(pid, {})
+        nueva = arranque not in instancias
+        instancias[arranque] = min(desde, instancias.get(arranque, desde))
+        return nueva
+
     for evento in eventos["procesos"]:
         padre, hijo, orden = texto(evento, "pid"), texto(evento, "child_pid"), texto(evento, "cmdline")
         if None not in (padre, hijo, orden):
-            hijos.setdefault(padre, []).append(hijo)
+            hora = _segundos(texto(evento, "timestamp"))  # la del CreateProcess de Noriben
+            nodo = (hijo, instancia(hijo, hora))
+            hijos.setdefault((padre, instancia(padre, hora)), []).append(nodo)
             if marca in orden.lower():
                 raices.add(hijo)
-    for proceso in etw["procesos"] if etw else ():
-        hijos.setdefault(proceso["padre"], []).append(proceso["pid"])
-    arbol, pendientes = dict.fromkeys(raices), list(raices)
+                if incluir(*nodo, -math.inf):
+                    pendientes.append(nodo)
+    for proceso in etw["procesos"] if etw else ():  # el arranque de ETW
+        hijos.setdefault((proceso["padre"], instancia(proceso["padre"], proceso["seg"])), []).append((proceso["pid"], proceso["seg"]))
     while pendientes:  # recorrido desde las raíces; «repetir hasta que no cambie» sería cuadrático con un informe hecho a propósito
-        for hijo in hijos.get(pendientes.pop(), ()):
-            if hijo not in arbol:
-                arbol[hijo] = None
-                pendientes.append(hijo)
+        for hijo, arranque in hijos.get(pendientes.pop(), ()):
+            if incluir(hijo, arranque, -math.inf):
+                pendientes.append((hijo, arranque))
+    nacidos = set(arbol)  # los pids que tuvieron un proceso del árbol de procesos (aún sin inyecciones)
 
-    # Lo de ETW. nombres: pid → ejecutable (ETW solo trae pids; los nombres, de su arranque de procesos y de lo que Noriben vio hacer a cada pid)
-    hallazgos, intentos, hosts_etw, adicionales = [], [], [], {}
+    def pertenece(pid, hora):  # ¿lo que hizo `pid` a esa hora (segundos desde medianoche, o None) es de la muestra?
+        instancias = arbol.get(pid)
+        if instancias is None:
+            return False
+        if hora is None:  # sin hora no se sabe de qué instancia es: solo vale si el pid tuvo un proceso del árbol de procesos (uno inyectado cuenta desde su hora)
+            return pid in nacidos
+        return instancias.get(instancia(pid, hora), math.inf) <= hora
+
+    # Lo de ETW
+    hallazgos, intentos, hosts_etw, adicionales = [], [], [], {}  # intentos: (hora, entrada de «red», host) de lo que intentó la muestra según ETW
     if etw:
-        nombres = {proceso["pid"]: proceso["imagen"] for proceso in etw["procesos"]}
+        # ETW solo trae pids; los nombres salen de su arranque de procesos y, si el pid no arrancó durante la grabación, de lo que Noriben vio hacer a ese pid
+        de_noriben = {}  # pid → [(hora, proceso)] por hora
         for lista in eventos.values():
             for evento in lista:
                 pid, proceso = texto(evento, "pid"), texto(evento, "process")
                 if pid is not None and proceso is not None:
-                    nombres.setdefault(pid, proceso)
+                    hora = _segundos(texto(evento, "timestamp"))
+                    de_noriben.setdefault(pid, []).append((-math.inf if hora is None else hora, proceso))
+        for lista in de_noriben.values():
+            lista.sort(key=lambda visto: visto[0])
 
-        def quien(pid):
-            return nombres.get(pid, "desconocido")
+        def ejecutable(pid, hora):  # el ejecutable de ese pid a esa hora: el del último arranque a esa hora o antes; si no, lo que Noriben le vio hacer; si no, None
+            i = bisect.bisect_right(arranques.get(pid, ()), hora)
+            if i:
+                return imagenes[pid][i - 1]
+            visto = de_noriben.get(pid)  # el último a esa hora o antes, y si Noriben solo lo vio después, el primero
+            return visto[max(bisect.bisect_right(visto, hora, key=lambda v: v[0]) - 1, 0)][1] if visto else None
+
+        def quien(pid, hora):
+            return ejecutable(pid, hora) or "desconocido"
 
         # Inyecciones: cada hilo remoto de un proceso del árbol (a la hora en que ya lo era) en otro. Si el destino no estaba en el árbol, entra desde esa hora y,
         # como puede inyectar a su vez, se mira por hora: quien inyecta ya estaba en el árbol cuando lo hace, así que un encadenamiento (A a B, B a C) se resuelve en
         # una sola vuelta y sin «repetir hasta que no cambie», que con un etw.json hecho a propósito sería cuadrático
         vistos = set()
         for hilo in sorted(etw["hilos_remotos"], key=lambda h: h["seg"]):
-            creador, destino = hilo["pid"], hilo["destino"]
-            if creador == destino or not _pertenece(arbol, creador, hilo["seg"]):
+            creador, destino, seg = hilo["pid"], hilo["destino"], hilo["seg"]
+            if creador == destino or not pertenece(creador, seg):
                 continue
             if (creador, destino) not in vistos:  # una entrada por pareja, aunque sea contra un hijo de la muestra (lo típico: crear el proceso e inyectarle)
                 vistos.add((creador, destino))
-                hallazgos.append({"pid": destino, "padre": quien(creador), "orden": (
-                    f"INYECCIÓN: hilo remoto en {quien(destino)} (pid {destino}) desde {quien(creador)} (pid {creador}), inicio {hilo['inicio']}")})
-            if destino not in arbol:
-                arbol[destino] = hilo["seg"]
+                hallazgos.append({"pid": destino, "padre": quien(creador, seg), "orden": (
+                    f"INYECCIÓN: hilo remoto en {quien(destino, seg)} (pid {destino}) desde {quien(creador, seg)} (pid {creador}), inicio {hilo['inicio']}")})
+            if not pertenece(destino, seg):
+                incluir(destino, instancia(destino, seg), seg)
         # Indicios: abrir un proceso de fuera del árbol con permiso para inyectar y no llegar a crearle un hilo (y no entra en el árbol)
-        abiertos = {}
+        abiertos = {}  # (origen, destino) → (permisos, la primera hora)
         for acceso in etw["accesos"]:
-            origen, destino = acceso["pid"], acceso["destino"]
-            if origen != destino and destino not in arbol and any(acceso["permisos"] & bit for bit, _ in PERMISOS_INYECCION) and _pertenece(arbol, origen, acceso["seg"]):
-                abiertos[(origen, destino)] = abiertos.get((origen, destino), 0) | acceso["permisos"]
-        for (origen, destino), permisos in abiertos.items():
+            origen, destino, seg = acceso["pid"], acceso["destino"], acceso["seg"]
+            if origen != destino and destino not in arbol and any(acceso["permisos"] & bit for bit, _ in PERMISOS_INYECCION) and pertenece(origen, seg):
+                permisos, primera = abiertos.get((origen, destino), (0, seg))
+                abiertos[(origen, destino)] = (permisos | acceso["permisos"], min(primera, seg))
+        for (origen, destino), (permisos, seg) in abiertos.items():
             permiso = ", ".join(palabras for bit, palabras in PERMISOS_INYECCION if permisos & bit)
-            hallazgos.append({"pid": destino, "padre": quien(origen), "orden": f"INDICIO: abrió {quien(destino)} (pid {destino}) con permiso de {permiso} ({permisos:#x})"})
+            hallazgos.append({"pid": destino, "padre": quien(origen, seg), "orden": f"INDICIO: abrió {quien(destino, seg)} (pid {destino}) con permiso de {permiso} ({permisos:#x})"})
         # Los intentos de red del árbol, por hora
         for conexion in etw["red"]:
-            if _pertenece(arbol, conexion["pid"], conexion["seg"]):
+            if pertenece(conexion["pid"], conexion["seg"]):
                 resultado = f" ({_estado(conexion['estado'])})" if conexion["estado"] else ""
-                intentos.append((conexion["seg"], {"protocolo": conexion["protocolo"], "direccion": "intento", "proceso": nombres.get(conexion["pid"], f"pid {conexion['pid']}"),
-                                                   "servidor": conexion["direccion"] + resultado}))
+                intentos.append((conexion["seg"], {"protocolo": conexion["protocolo"], "direccion": "intento", "proceso": ejecutable(conexion["pid"], conexion["seg"]) or f"pid {conexion['pid']}",
+                                                   "servidor": conexion["direccion"] + resultado}, _ip(conexion["direccion"])))
                 hosts_etw.append(_ip(conexion["direccion"]))
         for consulta in etw["dns"]:
-            if _pertenece(arbol, consulta["pid"], consulta["seg"]):
+            if pertenece(consulta["pid"], consulta["seg"]):
                 resultado = f" ({_estado(consulta['estado'])})" if consulta["estado"] else ""
-                intentos.append((consulta["seg"], {"protocolo": "DNS", "direccion": "intento", "proceso": nombres.get(consulta["pid"], f"pid {consulta['pid']}"),
-                                                   "servidor": f"{consulta['nombre']} ({TIPOS_DNS.get(consulta['tipo'], 'tipo ' + consulta['tipo'])}){resultado}"}))
+                intentos.append((consulta["seg"], {"protocolo": "DNS", "direccion": "intento", "proceso": ejecutable(consulta["pid"], consulta["seg"]) or f"pid {consulta['pid']}",
+                                                   "servidor": f"{consulta['nombre']} ({TIPOS_DNS.get(consulta['tipo'], 'tipo ' + consulta['tipo'])}){resultado}"}, consulta["nombre"]))
                 hosts_etw.append(consulta["nombre"])
         intentos.sort(key=lambda intento: intento[0])
         # En los totales entra todo lo que vio ETW de cada tipo (de todo el sistema), igual que todos los eventos de Noriben
         adicionales = {"procesos": len(etw["hilos_remotos"]) + len(etw["accesos"]), "red": len(etw["red"]) + len(etw["dns"])}
-    extras = {"procesos": hallazgos, "red": [intento for _, intento in intentos]}  # lo que no viene de Noriben, con los campos de Argos
+    extras = {"procesos": hallazgos, "red": [intento for _, intento, _ in intentos]}  # lo que no viene de Noriben, con los campos de Argos
+    hosts_noriben = []  # los servidores de red de Noriben que son de la muestra (los apunta propios)
 
     def propios(nombre, campos):  # los eventos de Noriben de la muestra, con los campos de Argos
         for evento in eventos[nombre]:
             pid = texto(evento, "pid")  # el de quien hizo el evento; en procesos, el padre: se quedan también los que crean las raíces
-            if pid is None or not (_pertenece(arbol, pid, _segundos(texto(evento, "timestamp"))) or (nombre == "procesos" and texto(evento, "child_pid") in raices)):
+            if pid is None or not (pertenece(pid, _segundos(texto(evento, "timestamp"))) or (nombre == "procesos" and texto(evento, "child_pid") in raices)):
                 continue
             valores = {campo: evento.get(origen, "" if campo == "dato" else None) for campo, origen in campos.items()}  # data solo lo trae RegSetValue
             if nombre == "ficheros" and "path" not in evento and texto(evento, "from") is not None and texto(evento, "to") is not None:
                 valores["ruta"] = f"{evento['from']} => {evento['to']}"  # RenameFile trae from y to, no path
             if all(isinstance(valor, str) for valor in valores.values()):
+                if nombre == "red":
+                    hosts_noriben.append(_ip(valores["servidor"]))
                 yield valores
 
     salida = {"informe": None, "totales": {}, "de_la_muestra": {}, "recortado": bool(etw and etw["recortado"]), "etw": estado_etw}
@@ -525,6 +613,11 @@ def informe(resultados):
     hosts += [host for host in dict.fromkeys(hosts_etw) if host and host not in conocidos]
     salida["hosts"] = [host[:TOPE_CADENA] for host in hosts[:TOPE_ENTRADAS]]
     salida["recortado"] |= len(hosts) > TOPE_ENTRADAS or salida["hosts"] != hosts[:TOPE_ENTRADAS]
+    # hosts_muestra: solo los de la muestra, sin repetir y en orden: los intentos de ETW por hora y luego los servidores de Noriben. Mismos topes que hosts
+    tocados = [host for host in [*(host for _, _, host in intentos), *hosts_noriben] if host]
+    muestra = list(dict.fromkeys(host[:TOPE_CADENA] for host in tocados))
+    salida["hosts_muestra"] = muestra[:TOPE_ENTRADAS]
+    salida["recortado"] |= len(muestra) > TOPE_ENTRADAS or any(len(host) > TOPE_CADENA for host in tocados)
     informe_txt = next(iter(sorted(resultados.glob("Noriben_*.txt"))), None)
     salida["informe"] = informe_txt.name if informe_txt else None
     return salida

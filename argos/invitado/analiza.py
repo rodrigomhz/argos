@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from pathlib import Path
 
 # Lo único que se copia a resultados: los registros de texto de Noriben (y etw.json, que se escribe aparte). Nunca el .pml (el binario de Procmon), ni el .etl, ni la muestra, ni nada que ella suelte
@@ -49,6 +50,16 @@ HORA_ETW = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T([0-9]{2}:[0-9]{2}:[0-9]{2})\
 
 class Fallo(Exception):
     """Algo que se sabe explicar: el texto va tal cual a fin.json."""
+
+
+def marca(consola, texto):
+    """Apunta en consola.txt la hora local y la fase (`[argos 15:40:08] Noriben lanzado`): para ver la próxima vez qué tarda. Nunca lanza: sin esto el análisis vale igual."""
+    # Medido con el equipo cargado: 3,5 min desde que el anfitrión conectó hasta que arrancó Noriben (la noche anterior, 1 min), y no se sabía en qué se fue
+    try:
+        with consola.open("a", encoding="utf-8") as f:
+            f.write(f"[argos {datetime.now():%H:%M:%S}] {texto}\n")
+    except OSError:
+        pass
 
 
 def leer_config(entrada):
@@ -114,12 +125,13 @@ def ejecutar_noriben(herramientas, muestra, tiempo, trabajo, salida):
         raise Fallo("faltan Noriben o Process Monitor en la carpeta de herramientas")
     salida.mkdir()  # Noriben solo crea una carpeta de profundidad: la padre (trabajo) ya existe
     lanzador = escribir_lanzador(trabajo, procmon, muestra)
+    marca(trabajo / "consola.txt", "Noriben lanzado")
     # La cuenta de Noriben empieza antes de que Procmon grabe: se le suma ARRANQUE_PROCMON para que la muestra tenga sus `tiempo` segundos
     espera = tiempo + ARRANQUE_PROCMON
     # Noriben busca Procmon.exe en el PATH y junto a sí mismo; -X utf8 (y no PYTHONUTF8, que -I ignora) para que imprimir el nombre de la muestra no lo tumbe
     entorno = {**os.environ, "PATH": str(procmon.parent) + os.pathsep + os.environ.get("PATH", "")}
     orden = [sys.executable, "-I", "-X", "utf8", str(noriben), "--cmd", str(lanzador), "--timeout", str(espera), "--output", str(salida), "--headless", "--json"]
-    with (trabajo / "consola.txt").open("wb") as consola:
+    with (trabajo / "consola.txt").open("ab") as consola:  # ab: delante lleva ya las marcas de hora
         try:
             return subprocess.run(orden, cwd=trabajo, env=entorno, stdout=consola, stderr=subprocess.STDOUT, timeout=espera + MARGEN_NORIBEN).returncode
         except subprocess.TimeoutExpired:
@@ -255,6 +267,7 @@ def parar_etw(trabajo, resultados, error):
             datos = {"error": error}
     except Exception as fallo:  # noqa: BLE001 - ver el docstring
         datos = {"error": (str(fallo) if isinstance(fallo, Fallo) else f"{type(fallo).__name__}: {fallo}")[:ETW_TOPE_CADENA]}
+    marca(trabajo / "consola.txt", "ETW parado y convertido" if "error" not in datos else "ETW sin datos")
     nota = datos.get("error") or datos.get("aviso")
     if nota:
         with (trabajo / "consola.txt").open("a", encoding="utf-8") as consola:
@@ -263,29 +276,35 @@ def parar_etw(trabajo, resultados, error):
 
 
 def ultima_linea(fichero):
-    """La última línea de un registro de texto, o «» si no existe."""
+    """La última línea de un registro de texto (sin las marcas de hora de Argos), o «» si no existe."""
     if not fichero.is_file():
         return ""
-    return " ".join(fichero.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1:])
+    lineas = [linea for linea in fichero.read_text(encoding="utf-8", errors="replace").strip().splitlines() if not linea.startswith("[argos ")]  # sin nuestras marcas de hora
+    return " ".join(lineas[-1:])
 
 
 def analizar(config, entrada, resultados):
     herramientas, trabajo = Path(config["herramientas"]), Path(config["trabajo"])
+    consola = trabajo / "consola.txt"
     sys.path.insert(0, str(herramientas / "python" / "Lib" / "site-packages"))  # pyzipper y Cryptodome, copiados ahí por «argos actualiza»
+    trabajo.mkdir(parents=True, exist_ok=True)
+    marca(consola, "config leída")
     if config["desechable"]:
         aceptar_eula()
-    trabajo.mkdir(parents=True, exist_ok=True)
     if config["clave"] is None:
         muestra = copiar_muestra(entrada / config["muestra"], trabajo / "muestra")
     else:
         muestra = descomprimir(entrada / config["muestra"], config["clave"], trabajo / "muestra")
+    marca(consola, "muestra preparada")
     salida = trabajo / "salida"
     # Como el EULA de Procmon y el apagado, la sesión ETW (de toda la máquina) solo se abre en una máquina desechable: a mano en el anfitrión no se toca
     error_etw = iniciar_etw(trabajo) if config["desechable"] else "no se graba ETW fuera de una máquina desechable"
+    marca(consola, "ETW iniciado" if error_etw is None else "ETW no iniciado")
     try:
-        codigo = ejecutar_noriben(herramientas, muestra, config["tiempo"], trabajo, salida)
+        codigo = ejecutar_noriben(herramientas, muestra, config["tiempo"], trabajo, salida)  # apunta «Noriben lanzado» justo antes de lanzarlo
     finally:  # también si Noriben falla o se cuelga: lo que haya llegado a escribir ayuda a ver qué pasó
-        ultima = ultima_linea(trabajo / "consola.txt")  # antes de que ETW anote nada ahí: es el motivo si Noriben falló
+        ultima = ultima_linea(consola)  # antes de que ETW anote nada ahí: es el motivo si Noriben falló
+        marca(consola, "Noriben terminado")
         parar_etw(trabajo, resultados, error_etw)
         copiar_registros(salida, trabajo / "consola.txt", resultados)
     if codigo != 0:
@@ -327,6 +346,8 @@ def main(entrada, resultados):
         estado, motivo = "error", str(error)
     except Exception as error:  # lo no previsto también se cuenta: el anfitrión lo lee en fin.json en vez de esperar al tiempo máximo
         estado, motivo = "error", f"{type(error).__name__}: {error}"
+    if (resultados / "consola.txt").is_file():  # solo si Noriben llegó a correr: si no, resultados lleva solo fin.json
+        marca(resultados / "consola.txt", "fin")  # en la copia de resultados, que se hizo antes: así se ve lo que tardó copiar
     escribir_fin(resultados, estado, motivo)
     # Solo se apaga una máquina que el lanzador declaró desechable: ejecutado a mano en el anfitrión, esto no lo apaga
     if desechable:
