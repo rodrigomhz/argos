@@ -156,6 +156,7 @@
   .fila { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 0 8px; }
   .etq { color: #333; overflow-wrap: anywhere; }
   .val { min-width: 0; overflow-wrap: anywhere; }
+  .indicador { margin-top: 4px; } .indicador > div { margin-left: 17px; } /* un host de «Indicadores de la muestra» y, sangradas, sus líneas */
   .huella { font: 11px/1.4 var(--fija); user-select: all; } /* un clic selecciona la huella entera: navigator.clipboard no existe en esta página (ver el script) */
 
   /* El resumen de señales: un aviso amarillo con un icono redondo. El icono es un ::before (así no entra en el texto de la caja) y su forma depende del titular de dentro:
@@ -306,7 +307,7 @@
               <label for="clave">Contraseña del zip:</label>
               <input id="clave" type="password" maxlength="256" autocomplete="off" spellcheck="false">
             </div>
-            <label class="casilla"><input id="sinred" type="checkbox" role="switch"><span>Sin red (no consultar la huella en línea)</span></label>
+            <label class="casilla"><input id="sinred" type="checkbox" role="switch"><span>Sin red (no consultar en línea la huella ni los hosts de la muestra)</span></label>
             <label class="casilla"><input id="dinamico" type="checkbox"><span>Ejecutar también en el Espacio aislado (análisis dinámico, sin red)</span></label>
             <div id="campo-segundos">
               <label for="segundos">Segundos:</label>
@@ -851,6 +852,49 @@
     return fila(titulo, plegable(resumen, filasLista));
   }
 
+  // Los hosts que tocó la muestra, contra las listas locales de URLhaus y ThreatFox y, sin «Sin red», contra esos servicios y VirusTotal en línea (Python: analisis.indicadores;
+  // en la terminal, la sección «Indicadores» de mostrar_dinamico). Los hosts los eligió la muestra y lo que dicen los servicios es de un tercero: todo entra como texto.
+  // En rojo solo lo que algún servicio en línea da por malware. «visto antes» (URLhaus lo tuvo, ninguna URL activa) y lo de las listas locales (no dicen si la URL sigue activa)
+  // son datos, no alarma
+  const LISTAS_INDICADORES = ["URLhaus", "ThreatFox"];
+  const MOSTRAR_COINCIDENCIAS = 5;  // como la terminal: el resto de coincidencias de una lista solo se cuenta
+
+  function textoCoincidencia(c) {
+    const datos = [c.tipo, c.amenaza, c.familia && `${c.lista === "URLhaus" ? "etiquetas" : "familia"} ${c.familia}`, c.fecha && `desde ${c.fecha}`].filter(Boolean).join(", ");
+    return c.coincide === "exacta" ? `ESTE INDICADOR FIGURA (${datos})` : `EL HOST FIGURA en ${plural(c.cuantas, "entrada", "entradas")} (${datos})`;
+  }
+
+  // listas es lo de listas.indicador: null si no hay ninguna lista descargada, o [coincidencias, {lista: fecha de la lista}] con las que se miraron
+  function listasDelHost(listas) {
+    const [coincidencias, fechas] = listas === null ? [[], {}] : listas;
+    return LISTAS_INDICADORES.map((lista) => {
+      if (!Object.hasOwn(fechas, lista)) return el("div", "apagado", `Listas, ${lista}: no disponible (ejecuta «argos actualiza»)`);
+      const textos = coincidencias.filter((c) => c.lista === lista).map(textoCoincidencia);
+      if (textos.length > MOSTRAR_COINCIDENCIAS) textos.splice(MOSTRAR_COINCIDENCIAS, Infinity, `… y ${textos.length - MOSTRAR_COINCIDENCIAS} más`);
+      return el("div", null, `Listas, ${lista} (lista del ${fechas[lista]}): ${textos.join("; ") || "no figura"}`);
+    });
+  }
+
+  const dicenMalware = (i) => i.en_linea !== null && Object.values(i.en_linea).some((r) => r.estado === "malware");
+
+  function filaIndicador(i) {
+    if (i.motivo) return el("div", "indicador", el("strong", null, i.host), el("span", "apagado", ` — no se consulta: ${i.motivo}`));
+    return el("div", "indicador", el("strong", dicenMalware(i) ? "alarma" : null, i.host), ...listasDelHost(i.listas),
+      ...(i.en_linea === null ? [el("div", "apagado", "En línea: omitido (sin red)")]
+                              : Object.entries(i.en_linea).map(([servicio, r]) => el("div", claseEstado(r.estado), `En línea, ${servicio}: ${r.detalle}`))));
+  }
+
+  function indicadoresDeLaMuestra(ind) {
+    if (!ind) return apagado("no se pudieron contrastar (la traza está en el registro de Argos)");
+    if (!ind.hosts.length) return "La muestra no intentó contactar con ningún host";
+    const malos = ind.hosts.filter(dicenMalware).length;
+    const filasHosts = ind.hosts.map(filaIndicador);
+    if (ind.recortado === true) filasHosts.push(el("div", "apagado", "Hay más hosts de los que se consultan: solo se han contrastado los primeros"));
+    const d = el("details", null, el("summary", null, plural(ind.hosts.length, "host", "hosts"), malos ? el("span", "alarma", ` — ${malos} con malware según algún servicio`) : null), ...filasHosts);
+    d.open = ind.hosts.length <= 5;
+    return d;
+  }
+
   function filasDinamico(m) {
     const filas = [fila("Estado", m.estado + (m.motivo ? ` (${m.motivo})` : "")), fila("Carpeta de resultados", el("span", "huella", m.carpeta))];
     const informe = m.informe;
@@ -861,6 +905,7 @@
       for (const seccion of SECCIONES_DINAMICO) filas.push(eventos(seccion, informe));
       // unique_hosts no lleva proceso: son los de todo el sistema, no solo los de la muestra
       filas.push(fila("Hosts (todo el sistema)", informe.hosts.length ? plegable(plural(informe.hosts.length, "host", "hosts"), informe.hosts.map((h) => el("li", null, h))) : "ninguno"));
+      filas.push(fila("Indicadores de la muestra", indicadoresDeLaMuestra(m.indicadores)));
       if (informe.recortado === true) filas.push(fila("Recortado", apagado("alguna lista o algún texto se ha recortado: el informe completo sigue en la carpeta de resultados")));
     }
     return filas;

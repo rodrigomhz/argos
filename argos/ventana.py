@@ -340,7 +340,7 @@ class Puente:
             final = {"tipo": "terminado", "ficheros": ficheros}
             if dinamico:
                 self._enviar({**final, "dinamico": True})  # el informe estático ya se puede ver mientras el Espacio aislado trabaja
-                final = self._dinamico(ruta, clave, tiempo, ficheros)
+                final = self._dinamico(ruta, clave, tiempo, ficheros, sin_red)
         except analisis.ErrorAnalisis as error:  # contraseña mala o zip roto: su texto es para el usuario
             final = {"tipo": "error", "texto": str(error)}
         except Exception:  # la traza al registro; a la página, un error genérico
@@ -380,9 +380,10 @@ class Puente:
     def _avisar(self, indice, parte, valor):
         self._enviar({"tipo": "parte", "indice": indice, "parte": parte, "valor": valor})
 
-    def _dinamico(self, ruta, clave, tiempo, ficheros):
+    def _dinamico(self, ruta, clave, tiempo, ficheros, sin_red):
         """La parte dinámica del hilo, tras el estático: ejecuta la muestra en el Espacio aislado y devuelve el último mensaje para la página (fase «fin» o «error»).
 
+        El «fin» lleva además "indicadores": los hosts que tocó la muestra contra las listas locales y, salvo con sin_red, en línea (analisis.indicadores).
         No lanza: lo que salga mal (sin Espacio aislado, faltan herramientas, ya hay otro en marcha...) es una fase «error» y el informe estático ya pintado se queda.
         """
         try:
@@ -390,14 +391,26 @@ class Puente:
                 return {"tipo": "dinamico", "fase": "error", "texto": f"No se lanzó el análisis dinámico: el zip trae {ficheros} ficheros y solo se admite uno"}
             resultado = modulo_dinamico.analizar(ruta, clave, tiempo, aviso=self._avisar_dinamico)
             carpeta = resultado["resultados"]
+            informe = modulo_dinamico.informe(carpeta)
             # estado es nuestro; motivo, carpeta e informe vienen de la carpeta de resultados, que la ha podido escribir la muestra: la página los trata como texto no fiable
             return {"tipo": "dinamico", "fase": "fin", "estado": resultado["estado"], "motivo": resultado["motivo"], "carpeta": str(carpeta),
-                    "informe": modulo_dinamico.informe(carpeta)}
+                    "informe": informe, "indicadores": self._indicadores(informe, sin_red)}
         except modulo_dinamico.ErrorDinamico as error:  # su texto es para el usuario
             return {"tipo": "dinamico", "fase": "error", "texto": str(error)}
         except Exception:  # la traza al registro; a la página, un error genérico
             registro.exception("falló el análisis dinámico de %s", ruta)
             return {"tipo": "dinamico", "fase": "error", "texto": f"Error inesperado durante el análisis dinámico ({donde_esta_la_traza()})"}
+
+    def _indicadores(self, informe, sin_red):
+        """analisis.indicadores de los hosts de la muestra del informe; None sin informe o si falla. Un fallo (una lista local rota...) va al registro y no puede costarle a la
+        página el informe dinámico entero, que ya salió de minutos de Espacio aislado."""
+        if informe is None:
+            return None
+        try:
+            return analisis.indicadores(informe.get("hosts_muestra", []), sin_red)
+        except Exception:
+            registro.exception("fallaron los indicadores de la muestra")
+            return None
 
     def _avisar_dinamico(self, fase):
         self._enviar({"tipo": "dinamico", "fase": fase})

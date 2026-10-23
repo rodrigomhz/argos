@@ -456,7 +456,8 @@ try:
             recibidos = w4.mensajes()
             assert recibidos[0] == {"tipo": "inicio", "partes": PARTES} and recibidos[-5:] == [
                 {"tipo": "terminado", "ficheros": 2, "dinamico": True}, fase("arrancando"), fase("ejecutando"), fase("apagando"),
-                {"tipo": "dinamico", "fase": "fin", "estado": "ok", "motivo": HOSTIL, "carpeta": str(tmp / "res-din"), "informe": informe_falso}], recibidos[-5:]
+                {"tipo": "dinamico", "fase": "fin", "estado": "ok", "motivo": HOSTIL, "carpeta": str(tmp / "res-din"), "informe": informe_falso,
+                 "indicadores": {"hosts": [], "recortado": False}}], recibidos[-5:]  # sin "hosts_muestra" en el informe, los indicadores salen vacíos (y sin tocar la red)
             assert lanzadas[-1] == (otro, None, 45) and not p4._ocupado
             assert all(estados[:-1]) and estados[-1] is False, estados  # ocupado durante todo, también al mandar «terminado»; el «fin» sale ya con el puente libre
             del estados[:]
@@ -482,6 +483,32 @@ try:
             resultado_din["informe"] = None
             assert correr4("", False, True, 30) == {"ok": True}
             assert w4.mensajes()[-1]["informe"] is None
+            resultado_din["informe"] = informe_falso
+            # Los indicadores del «fin»: los hosts de la muestra del informe y el «Sin red» de la página llegan a analisis.indicadores; sin informe no se llama; si falla, None y el «fin» sigue
+            pedidos, informe_con_hosts = [], {**informe_falso, "hosts_muestra": ["a.example", "10.0.0.1"]}
+            indicadores_falsos = {"hosts": [{"host": "a.example", "listas": None, "en_linea": None, "motivo": None}], "recortado": False}
+            resultado_din["informe"] = informe_con_hosts
+            with mock.patch.object(analisis, "indicadores", lambda hosts, sin_red: pedidos.append((hosts, sin_red)) or indicadores_falsos):
+                for sin_red in (True, False):
+                    assert correr4("", sin_red, True, 30) == {"ok": True}
+                    final = w4.mensajes()[-1]
+                    assert final["fase"] == "fin" and final["indicadores"] == indicadores_falsos, final
+                assert pedidos == [(["a.example", "10.0.0.1"], True), (["a.example", "10.0.0.1"], False)], pedidos
+                resultado_din["informe"] = None
+                assert correr4("", False, True, 30) == {"ok": True} and w4.mensajes()[-1]["indicadores"] is None and len(pedidos) == 2  # sin informe no hay hosts que mirar
+            errores.lineas.clear()
+
+            def indicadores_rotos(hosts, sin_red):
+                raise OSError("lista-local-rota-secreta")
+
+            resultado_din["informe"] = informe_con_hosts
+            with mock.patch.object(analisis, "indicadores", indicadores_rotos):
+                assert correr4("", False, True, 30) == {"ok": True}
+                final = w4.mensajes()[-1]
+                assert final["fase"] == "fin" and final["indicadores"] is None and final["informe"] == informe_con_hosts and "secreta" not in json.dumps(final), final  # el informe se queda
+                assert len(errores.lineas) == 1 and "lista-local-rota-secreta" in errores.lineas[0] and "Traceback" in errores.lineas[0], errores.lineas  # la traza, al registro
+                assert not p4._ocupado
+            errores.lineas.clear()
             resultado_din["informe"] = informe_falso
             # mientras dura el Espacio aislado el puente sigue ocupado: ni otro análisis ni una actualización
             hay_que_soltar.clear()
@@ -1083,9 +1110,20 @@ try:
                 "informe": "Noriben_t.txt",
                 "procesos": [{"pid": "6056", "padre": HOSTIL, "orden": HOSTIL}], "ficheros": [{"operacion": "CreateFile", "proceso": HOSTIL, "ruta": HOSTIL}],
                 "registro": [{"operacion": "RegSetValue", "proceso": "reg.exe", "ruta": HOSTIL, "dato": HOSTIL}, {"operacion": "RegCreateKey", "proceso": "reg.exe", "ruta": "HKCU\\x", "dato": ""}],
-                "red": [{"protocolo": "TCP", "direccion": "Send", "proceso": HOSTIL, "servidor": HOSTIL}], "hosts": [HOSTIL],
+                "red": [{"protocolo": "TCP", "direccion": "Send", "proceso": HOSTIL, "servidor": HOSTIL}], "hosts": [HOSTIL], "hosts_muestra": [HOSTIL, "visto.example", "10.0.0.1"],
                 "totales": {"procesos": 9, "ficheros": 8, "registro": 7, "red": 6}, "de_la_muestra": {"procesos": 1, "ficheros": 1, "registro": 2, "red": 1}, "recortado": True,
             }
+            # Lo que devolvería analisis.indicadores: un host hostil que un servicio da por malware (con todo lo que viene de fuera hostil), otro «visto antes» (sin alarma) y una IP que no se consulta
+            sin_figurar = {"estado": "no figura", "detalle": "no figura"}
+            indicadores_hostiles = {"hosts": [
+                {"host": HOSTIL, "motivo": None,
+                 "listas": [[{"lista": "URLhaus", "coincide": "host", "tipo": HOSTIL, "amenaza": HOSTIL, "familia": HOSTIL, "fecha": HOSTIL, "cuantas": 3},
+                             {"lista": "ThreatFox", "coincide": "exacta", "tipo": "dominio", "amenaza": "", "familia": "", "fecha": "", "cuantas": 1}], {"URLhaus": HOSTIL, "ThreatFox": "2026-10-22"}],
+                 "en_linea": {"URLhaus": {"estado": "malware", "detalle": HOSTIL}, "ThreatFox": sin_figurar, "VirusTotal": {"estado": "error", "detalle": HOSTIL}}},
+                {"host": "visto.example", "motivo": None, "listas": [[], {"URLhaus": "2026-10-22"}],
+                 "en_linea": {"URLhaus": {"estado": "visto antes", "detalle": "estuvo en URLhaus: 4 URL, ninguna activa"}, "ThreatFox": sin_figurar, "VirusTotal": sin_figurar}},
+                {"host": "10.0.0.1", "motivo": HOSTIL, "listas": None, "en_linea": None},
+            ], "recortado": True}
 
             def analizar_dinamico_falso(fichero, clave, tiempo, maximo=None, aviso=None):
                 din_args.append([fichero, clave, tiempo])
@@ -1103,7 +1141,7 @@ try:
                 yield notepad_falso()
 
             with mock.patch.object(analisis, "informes", motor_uno_ventana), mock.patch.object(dinamico, "analizar", analizar_dinamico_falso), \
-                    mock.patch.object(dinamico, "informe", lambda carpeta: informe_hostil):
+                    mock.patch.object(dinamico, "informe", lambda carpeta: informe_hostil), mock.patch.object(analisis, "indicadores", lambda hosts, sin_red: indicadores_hostiles):
                 w.evaluate_js("document.getElementById('analizar').click(); null")
                 assert din_dentro.wait(30)
                 esperar(w, "document.getElementById('actividad').textContent.includes('ejecutando la muestra')")
@@ -1126,6 +1164,12 @@ try:
                 [...document.querySelectorAll('.dinamico .etq')].map(e => e.textContent),
                 [...document.querySelectorAll('.dinamico details')].map(d => [d.querySelector('summary').textContent, d.open]),
                 document.querySelector('.dinamico .nota').textContent]""")
+            # Los indicadores: por host, [¿su nombre en rojo?, cuántos elementos en rojo lleva, sus líneas]; y lo que dice el resumen del bloque
+            resultado["din_indicadores"] = w.evaluate_js("""[
+                [...document.querySelectorAll('.dinamico .indicador')].map(i => [i.querySelector('strong').classList.contains('alarma'), i.querySelectorAll('.alarma').length,
+                                                                                [...i.children].map(c => c.textContent)]),
+                [...document.querySelectorAll('.dinamico .fila')].find(f => f.querySelector('.etq').textContent === 'Indicadores de la muestra').querySelector('summary').textContent,
+                document.querySelectorAll('.dinamico .indicador img, .dinamico .indicador a, .dinamico .indicador script').length]""")
             resultado["din_despues"] = w.evaluate_js(f"[{todos_los_controles}, document.getElementById('resumen').textContent, document.getElementById('avance').hidden, "
                                                      "document.getElementById('actividad').textContent]")
             puente._hilo.join(10)
@@ -1352,12 +1396,20 @@ try:
     for trozo in ("1 de la muestra (de 9 en total)", "1 de la muestra (de 8 en total)", "2 de la muestra (de 7 en total)", "1 de la muestra (de 6 en total)", "6056", "RegSetValue", "TCP Send",
                   "recortado", "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables"):
         assert trozo in seccion, (trozo, seccion)
-    assert seccion.count(HOSTIL) == 10, seccion.count(HOSTIL)  # motivo, orden y padre, proceso y ruta de ficheros, ruta y dato del registro, proceso y servidor de red, y el host: todo como TEXTO
+    assert seccion.count(HOSTIL) == 19, seccion.count(HOSTIL)  # motivo, orden y padre, proceso y ruta de ficheros, ruta y dato del registro, proceso y servidor de red, el host de los indicadores y sus datos: todo como TEXTO
+    indicadores = resultado["din_indicadores"]
+    assert len(indicadores[0]) == 3 and [i[0] for i in indicadores[0]] == [True, False, False], indicadores  # en rojo solo el host con malware según un servicio; «visto antes» no
+    assert [i[1] for i in indicadores[0]] == [2, 0, 0], indicadores  # el nombre y la línea de URLhaus en rojo; el resto, no
+    assert indicadores[0][0][2][0] == HOSTIL and "EL HOST FIGURA en 3 entradas" in indicadores[0][0][2][1], indicadores  # el host y sus listas, como texto
+    assert "estuvo en URLhaus" in indicadores[0][1][2][3] and "no disponible" in indicadores[0][1][2][2], indicadores  # «visto antes» sin alarma, y la lista que falta
+    assert "no se consulta" in indicadores[0][2][2][1] and HOSTIL in indicadores[0][2][2][1], indicadores  # la IP privada, sin consultar y con su motivo
+    assert indicadores[1] == "3 hosts — 1 con malware según algún servicio", indicadores
+    assert indicadores[2] == 0, indicadores  # dentro de los indicadores, ni imágenes, ni enlaces, ni scripts
     (enlaces, imagenes, scripts, xss, huella, dentro_de_enlace, etiquetas, plegables, pie) = resultado["din_estructura"]
     assert enlaces == 0 and imagenes == 0 and scripts == 1 and xss is None, resultado["din_estructura"]  # ni enlaces, botones, campos ni imágenes ni scripts: solo el de la página
     assert huella == str(tmp / "res-din-real") and dentro_de_enlace is None, resultado["din_estructura"]  # la carpeta es un texto, no se puede abrir desde aquí
-    assert etiquetas == ["Estado", "Carpeta de resultados", "Informe completo", "Procesos", "Ficheros", "Registro", "Red", "Hosts (todo el sistema)", "Recortado"], etiquetas
-    assert [p[1] for p in plegables] == [True] * 5, plegables  # con pocas entradas (la de cada sección y los hosts), abiertos
+    assert etiquetas == ["Estado", "Carpeta de resultados", "Informe completo", "Procesos", "Ficheros", "Registro", "Red", "Hosts (todo el sistema)", "Indicadores de la muestra", "Recortado"], etiquetas
+    assert [p[1] for p in plegables] == [True] * 6, plegables  # con pocas entradas (la de cada sección, los hosts y los indicadores), abiertos
     assert pie == "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables", pie
     despues = resultado["din_despues"]
     assert despues[0] == [False] * 8 and despues[1].endswith("; análisis dinámico: tiempo agotado") and despues[2] is False and despues[3] == "", despues  # libre otra vez, con los segundos activos y el recuadro como «Análisis terminado»

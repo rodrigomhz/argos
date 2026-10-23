@@ -151,7 +151,10 @@ def _ip(host):
 
 
 def urlhaus(indicador, clave):
-    """URLhaus por host. indicador es lo que da listas.analizar: (tipo, normalizado, host); solo se envía el host."""
+    """URLhaus por host. indicador es lo que da listas.analizar: (tipo, normalizado, host); solo se envía el host.
+
+    «malware» solo si alguna de las URL que detalla el servicio sigue en línea (decisión del 23-10). Un host que URLhaus tiene pero con todas sus URL fuera de línea es
+    «visto antes»: un dato, sin alarma (medido: example.com sale por un honeypot, con las etiquetas cowrie y honeypot y ninguna URL en línea)."""
     codigo, datos = _pedir(URL_URLHAUS, {"Auth-Key": clave}, urllib.parse.urlencode({"host": indicador[2]}).encode())
     if codigo != 200 or not isinstance(datos, dict):
         return _fallo(codigo)
@@ -165,11 +168,20 @@ def urlhaus(indicador, clave):
         raise ValueError("ok sin URL")
     total = str(datos.get("url_count"))
     etiquetas = sorted({t for u in urls for t in _lista(u.get("tags")) if isinstance(t, str)})
+    etiquetas = etiquetas and "etiquetas: " + ", ".join(_limpio(t, 30) for t in etiquetas[:5])
+    en_linea = sum(u.get("url_status") == "online" for u in urls)
+    if not en_linea:
+        # El servicio puede detallar menos URL de las que cuenta (example.com: url_count 4, una en la lista): si es así, se dice, y no se afirma lo que no se vio
+        detalle = "ninguna activa" + (f" (el servicio detalla {len(urls)} de ellas)" if total.isdecimal() and int(total) > len(urls) else "")
+        # date_added es cuándo se añadió la URL: la API de host no trae cuándo estuvo en línea por última vez
+        ultima = max((u["date_added"] for u in urls if isinstance(u.get("date_added"), str)), default=None)
+        partes = (f"{total if total.isdigit() else len(urls)} URL", detalle, ultima and f"última añadida el {_limpio(ultima)}", etiquetas)
+        return {"estado": "visto antes", "detalle": "estuvo en URLhaus: " + ", ".join(p for p in partes if p)}
     detalle = _con("HOST CON MALWARE CONOCIDO", [
         f"{total if total.isdigit() else len(urls)} URL en URLhaus",
-        f"{sum(u.get('url_status') == 'online' for u in urls)} en línea",
+        f"{en_linea} en línea",
         datos.get("firstseen") and f"vista por primera vez el {_limpio(datos['firstseen'])}",
-        etiquetas and "etiquetas: " + ", ".join(_limpio(t, 30) for t in etiquetas[:5]),
+        etiquetas,
     ])
     return {"estado": "malware", "detalle": detalle}
 
@@ -239,20 +251,23 @@ def consultar(sha256):
     return _preguntar(SERVICIOS, sha256)
 
 
+def no_sale(valor):
+    """Por qué un indicador de red no sale del equipo (no está bien formado, o es una IP privada o reservada), o None si puede salir."""
+    try:
+        privada = (ip := _ip(listas.analizar(valor)[2])) is not None and not ip.is_global
+    except (ValueError, AttributeError):  # AttributeError: no es ni un texto
+        return "no es un dominio, una IP, ip:puerto ni una URL bien formados: no sale del equipo"
+    return "es una IP privada o reservada: no sale del equipo" if privada else None
+
+
 def reputacion(valor):
     """Lo mismo que consultar() para un indicador de red (dominio, IP, ip:puerto o URL), en el orden de SERVICIOS_RED.
 
     Solo sale el HOST: de una URL, sin su ruta ni su consulta (pueden llevar un identificador o una clave); de un ip:puerto, la IP. Lo que no sea un indicador
-    bien formado, o sea una IP privada o reservada, no sale del equipo: cada servicio queda en «error» con el motivo y sin petición."""
-    try:
-        indicador = listas.analizar(valor)
-        privada = (ip := _ip(indicador[2])) is not None and not ip.is_global
-        error = "es una IP privada o reservada: no sale del equipo" if privada else None
-    except (ValueError, AttributeError):  # AttributeError: no es ni un texto
-        error = "no es un dominio, una IP, ip:puerto ni una URL bien formados: no sale del equipo"
-    if error:
+    bien formado, o sea una IP privada o reservada (no_sale), no sale del equipo: cada servicio queda en «error» con el motivo y sin petición."""
+    if error := no_sale(valor):
         return {nombre: {"estado": "error", "detalle": error} for nombre, *_ in SERVICIOS_RED}
-    return _preguntar(SERVICIOS_RED, indicador)
+    return _preguntar(SERVICIOS_RED, listas.analizar(valor))
 
 
 def _preguntar(servicios, indicador):
