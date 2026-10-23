@@ -29,7 +29,7 @@ import webview
 from webview.dom import _dnd_state
 from webview.event import Event
 
-from argos import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, ventana
+from argos import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, limpieza, ventana
 
 # La CSP de la página, literal tal como estaba en bb0825e (con Windows 95): el estilo XP va con degradados CSS y no necesita nada más
 CSP = "default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'nonce-__NONCE__'; connect-src 'none'; base-uri 'none'; form-action 'none'"
@@ -421,6 +421,7 @@ try:
     del estados[:]
     informe_falso = {"informe": "Noriben_t.txt", "procesos": [{"pid": "1", "padre": HOSTIL, "orden": HOSTIL}], "ficheros": [], "registro": [], "red": [], "hosts": [HOSTIL],
                      "totales": {"procesos": 5, "ficheros": 4, "registro": 3, "red": 2}, "de_la_muestra": {"procesos": 1, "ficheros": 0, "registro": 0, "red": 0}, "recortado": False}
+    guia_falsa = [{"tecnica": "T1547.001 Registry Run Keys / Startup Folder", "que": "Valor de prueba", "como": "Bórralo a mano."}]
     lanzadas, hay_que_soltar, en_el_dinamico, resultado_din = [], threading.Event(), threading.Event(), {"informe": informe_falso}
 
     def analizar_falso(fichero, clave, tiempo, maximo=None, aviso=None):
@@ -448,7 +449,8 @@ try:
             assert not p4._hilo.is_alive()
         return r
 
-    with mock.patch.object(dinamico, "analizar", analizar_falso), mock.patch.object(dinamico, "informe", lambda carpeta: resultado_din["informe"]):
+    with mock.patch.object(dinamico, "analizar", analizar_falso), mock.patch.object(dinamico, "informe", lambda carpeta: resultado_din["informe"]), \
+            mock.patch.object(limpieza, "guia", lambda informe: guia_falsa):
         hay_que_soltar.set()
         with mock.patch.object(analisis, "informes", motor_falso):
             # fichero suelto (clave vacía = None): se lanza, con la ruta elegida, la clave None y los segundos de la página
@@ -457,7 +459,7 @@ try:
             assert recibidos[0] == {"tipo": "inicio", "partes": PARTES} and recibidos[-5:] == [
                 {"tipo": "terminado", "ficheros": 2, "dinamico": True}, fase("arrancando"), fase("ejecutando"), fase("apagando"),
                 {"tipo": "dinamico", "fase": "fin", "estado": "ok", "motivo": HOSTIL, "carpeta": str(tmp / "res-din"), "informe": informe_falso,
-                 "indicadores": {"hosts": [], "recortado": False}}], recibidos[-5:]  # sin "hosts_muestra" en el informe, los indicadores salen vacíos (y sin tocar la red)
+                 "indicadores": {"hosts": [], "recortado": False}, "limpieza": guia_falsa}], recibidos[-5:]  # sin "hosts_muestra" en el informe, los indicadores salen vacíos (y sin tocar la red)
             assert lanzadas[-1] == (otro, None, 45) and not p4._ocupado
             assert all(estados[:-1]) and estados[-1] is False, estados  # ocupado durante todo, también al mandar «terminado»; el «fin» sale ya con el puente libre
             del estados[:]
@@ -495,7 +497,21 @@ try:
                     assert final["fase"] == "fin" and final["indicadores"] == indicadores_falsos, final
                 assert pedidos == [(["a.example", "10.0.0.1"], True), (["a.example", "10.0.0.1"], False)], pedidos
                 resultado_din["informe"] = None
-                assert correr4("", False, True, 30) == {"ok": True} and w4.mensajes()[-1]["indicadores"] is None and len(pedidos) == 2  # sin informe no hay hosts que mirar
+                assert correr4("", False, True, 30) == {"ok": True}
+                final = w4.mensajes()[-1]
+                assert final["indicadores"] is None and final["limpieza"] is None and len(pedidos) == 2  # sin informe, ni hosts ni guía
+            errores.lineas.clear()
+
+            def guia_rota(informe):
+                raise OSError("guia-rota-secreta")
+
+            resultado_din["informe"] = informe_falso
+            with mock.patch.object(limpieza, "guia", guia_rota):
+                assert correr4("", False, True, 30) == {"ok": True}
+                final = w4.mensajes()[-1]
+                assert final["fase"] == "fin" and final["limpieza"] is None and final["informe"] == informe_falso and "secreta" not in json.dumps(final), final  # el informe se queda
+                assert len(errores.lineas) == 1 and "guia-rota-secreta" in errores.lineas[0] and "Traceback" in errores.lineas[0], errores.lineas  # la traza, al registro
+                assert not p4._ocupado
             errores.lineas.clear()
 
             def indicadores_rotos(hosts, sin_red):
@@ -1124,6 +1140,7 @@ try:
                  "en_linea": {"URLhaus": {"estado": "visto antes", "detalle": "estuvo en URLhaus: 4 URL, ninguna activa"}, "ThreatFox": sin_figurar, "VirusTotal": sin_figurar}},
                 {"host": "10.0.0.1", "motivo": HOSTIL, "listas": None, "en_linea": None},
             ], "recortado": True}
+            guia_hostil = [{"tecnica": HOSTIL, "que": HOSTIL, "como": HOSTIL}]
 
             def analizar_dinamico_falso(fichero, clave, tiempo, maximo=None, aviso=None):
                 din_args.append([fichero, clave, tiempo])
@@ -1141,7 +1158,8 @@ try:
                 yield notepad_falso()
 
             with mock.patch.object(analisis, "informes", motor_uno_ventana), mock.patch.object(dinamico, "analizar", analizar_dinamico_falso), \
-                    mock.patch.object(dinamico, "informe", lambda carpeta: informe_hostil), mock.patch.object(analisis, "indicadores", lambda hosts, sin_red: indicadores_hostiles):
+                    mock.patch.object(dinamico, "informe", lambda carpeta: informe_hostil), mock.patch.object(analisis, "indicadores", lambda hosts, sin_red: indicadores_hostiles), \
+                    mock.patch.object(limpieza, "guia", lambda informe: guia_hostil):
                 w.evaluate_js("document.getElementById('analizar').click(); null")
                 assert din_dentro.wait(30)
                 esperar(w, "document.getElementById('actividad').textContent.includes('ejecutando la muestra')")
@@ -1170,6 +1188,11 @@ try:
                                                                                 [...i.children].map(c => c.textContent)]),
                 [...document.querySelectorAll('.dinamico .fila')].find(f => f.querySelector('.etq').textContent === 'Indicadores de la muestra').querySelector('summary').textContent,
                 document.querySelectorAll('.dinamico .indicador img, .dinamico .indicador a, .dinamico .indicador script').length]""")
+            # La guía de limpieza: sus pasos como texto (qué, técnica y cómo), el resumen y que no hay nada ejecutable dentro
+            resultado["din_guia"] = w.evaluate_js("""[
+                [...document.querySelectorAll('.dinamico .guia')].map(g => [...g.children].map(c => c.textContent)),
+                [...document.querySelectorAll('.dinamico .fila')].find(f => f.querySelector('.etq').textContent === 'Guía de limpieza').querySelector('summary').textContent,
+                document.querySelectorAll('.dinamico .guia img, .dinamico .guia a, .dinamico .guia script').length]""")
             resultado["din_despues"] = w.evaluate_js(f"[{todos_los_controles}, document.getElementById('resumen').textContent, document.getElementById('avance').hidden, "
                                                      "document.getElementById('actividad').textContent]")
             puente._hilo.join(10)
@@ -1396,7 +1419,7 @@ try:
     for trozo in ("1 de la muestra (de 9 en total)", "1 de la muestra (de 8 en total)", "2 de la muestra (de 7 en total)", "1 de la muestra (de 6 en total)", "6056", "RegSetValue", "TCP Send",
                   "recortado", "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables"):
         assert trozo in seccion, (trozo, seccion)
-    assert seccion.count(HOSTIL) == 19, seccion.count(HOSTIL)  # motivo, orden y padre, proceso y ruta de ficheros, ruta y dato del registro, proceso y servidor de red, el host de los indicadores y sus datos: todo como TEXTO
+    assert seccion.count(HOSTIL) == 22, seccion.count(HOSTIL)  # motivo, orden y padre, proceso y ruta de ficheros, ruta y dato del registro, proceso y servidor de red, el host de los indicadores y sus datos, y la guía: todo como TEXTO (22 tras la guía)
     indicadores = resultado["din_indicadores"]
     assert len(indicadores[0]) == 3 and [i[0] for i in indicadores[0]] == [True, False, False], indicadores  # en rojo solo el host con malware según un servicio; «visto antes» no
     assert [i[1] for i in indicadores[0]] == [2, 0, 0], indicadores  # el nombre y la línea de URLhaus en rojo; el resto, no
@@ -1405,11 +1428,12 @@ try:
     assert "no se consulta" in indicadores[0][2][2][1] and HOSTIL in indicadores[0][2][2][1], indicadores  # la IP privada, sin consultar y con su motivo
     assert indicadores[1] == "3 hosts — 1 con malware según algún servicio", indicadores
     assert indicadores[2] == 0, indicadores  # dentro de los indicadores, ni imágenes, ni enlaces, ni scripts
+    assert resultado["din_guia"] == [[[HOSTIL, HOSTIL, HOSTIL]], "1 paso", 0], resultado  # qué, técnica y cómo como texto; ni imágenes, enlaces ni scripts
     (enlaces, imagenes, scripts, xss, huella, dentro_de_enlace, etiquetas, plegables, pie) = resultado["din_estructura"]
     assert enlaces == 0 and imagenes == 0 and scripts == 1 and xss is None, resultado["din_estructura"]  # ni enlaces, botones, campos ni imágenes ni scripts: solo el de la página
     assert huella == str(tmp / "res-din-real") and dentro_de_enlace is None, resultado["din_estructura"]  # la carpeta es un texto, no se puede abrir desde aquí
-    assert etiquetas == ["Estado", "Carpeta de resultados", "Informe completo", "Procesos", "Ficheros", "Registro", "Red", "Hosts (todo el sistema)", "Indicadores de la muestra", "Recortado"], etiquetas
-    assert [p[1] for p in plegables] == [True] * 6, plegables  # con pocas entradas (la de cada sección, los hosts y los indicadores), abiertos
+    assert etiquetas == ["Estado", "Carpeta de resultados", "Informe completo", "Procesos", "Ficheros", "Registro", "Red", "Hosts (todo el sistema)", "Indicadores de la muestra", "Guía de limpieza", "Recortado"], etiquetas
+    assert [p[1] for p in plegables] == [True] * 7, plegables  # con pocas entradas (la de cada sección, los hosts, los indicadores y la guía), abiertos
     assert pie == "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables", pie
     despues = resultado["din_despues"]
     assert despues[0] == [False] * 8 and despues[1].endswith("; análisis dinámico: tiempo agotado") and despues[2] is False and despues[3] == "", despues  # libre otra vez, con los segundos activos y el recuadro como «Análisis terminado»

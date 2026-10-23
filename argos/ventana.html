@@ -156,7 +156,7 @@
   .fila { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 0 8px; }
   .etq { color: #333; overflow-wrap: anywhere; }
   .val { min-width: 0; overflow-wrap: anywhere; }
-  .indicador { margin-top: 4px; } .indicador > div { margin-left: 17px; } /* un host de «Indicadores de la muestra» y, sangradas, sus líneas */
+  .indicador, .guia { margin-top: 4px; } .indicador > div, .guia > div { margin-left: 17px; } /* un host de «Indicadores de la muestra» o un paso de la guía, y sus líneas sangradas */
   .huella { font: 11px/1.4 var(--fija); user-select: all; } /* un clic selecciona la huella entera: navigator.clipboard no existe en esta página (ver el script) */
 
   /* El resumen de señales: un aviso amarillo con un icono redondo. El icono es un ::before (así no entra en el texto de la caja) y su forma depende del titular de dentro:
@@ -895,6 +895,17 @@
     return d;
   }
 
+  // La guía de limpieza (limpieza.guia en Python): qué dejaría la muestra en un equipo real y cómo quitarlo a mano. Es solo texto: Argos no ejecuta nada, y las órdenes
+  // que traiga, si las trae, son para que las revise una persona. Cada paso es {tecnica, que, como}; todo entra como texto.
+  function guiaDeLimpieza(pasos) {
+    if (!pasos) return apagado("no se pudo preparar (la traza está en el registro de Argos)");
+    if (!pasos.length) return apagado("sin pasos");
+    const filasPasos = pasos.map((p) => el("div", "guia", el("strong", null, p.que), el("div", "apagado", p.tecnica || "sin técnica"), el("div", null, p.como)));
+    const d = el("details", null, el("summary", null, plural(pasos.length, "paso", "pasos")), ...filasPasos);
+    d.open = pasos.length <= 5;
+    return d;
+  }
+
   function filasDinamico(m) {
     const filas = [fila("Estado", m.estado + (m.motivo ? ` (${m.motivo})` : "")), fila("Carpeta de resultados", el("span", "huella", m.carpeta))];
     const informe = m.informe;
@@ -906,6 +917,7 @@
       // unique_hosts no lleva proceso: son los de todo el sistema, no solo los de la muestra
       filas.push(fila("Hosts (todo el sistema)", informe.hosts.length ? plegable(plural(informe.hosts.length, "host", "hosts"), informe.hosts.map((h) => el("li", null, h))) : "ninguno"));
       filas.push(fila("Indicadores de la muestra", indicadoresDeLaMuestra(m.indicadores)));
+      filas.push(fila("Guía de limpieza", guiaDeLimpieza(m.limpieza)));
       if (informe.recortado === true) filas.push(fila("Recortado", apagado("alguna lista o algún texto se ha recortado: el informe completo sigue en la carpeta de resultados")));
     }
     return filas;

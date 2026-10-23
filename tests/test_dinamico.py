@@ -660,6 +660,7 @@ for cabecera in ("Procesos:    3 de la muestra (de 6 en total)", "Ficheros:    3
     assert cabecera in impreso, (cabecera, impreso)
 assert f"  5460  {ORDEN_RAIZ}  (padre: cmd.exe)\n" in impreso and "  RegSetValue  reg.exe  HKCU\\Software\\ArgosPrueba\\Valor  =  argos\n" in impreso, impreso
 assert "  RegCreateKey  reg.exe  HKCU\\Software\\ArgosPrueba\n" in impreso and "  TCP Send  conhost.exe  203.0.113.5:80\n" in impreso, impreso
+assert "Guía:        qué dejaría la muestra en un equipo real" in impreso and "Lo que esta guía no cubre" in impreso, impreso  # la guía de limpieza, solo texto
 assert not any(ruido in impreso for ruido in ("msedgewebview2", "svchost", "ruido", "lanza-muestra", "10.0.0.1")), impreso
 assert "no fiables" in impreso
 
@@ -834,7 +835,7 @@ for trozo in ("ETW:         grabado en todo el sistema: 4 procesos", "Procesos: 
               "  DNS intento  python.exe  argos.example (A) (sin respuesta)\n", "  TCP intento  python.exe  203.0.113.5:443 (red inalcanzable)\n",
               "  UDP intento  python.exe  203.0.113.5:53 (red inalcanzable)\n", "  3300  INDICIO: abrió winlogon.exe (pid 3300) con permiso de crear hilos"):
     assert trozo in impreso, (trozo, impreso)
-assert not any(ruido in impreso for ruido in ("ruido", "10.0.0.9", "antes", "4401", "9100", "sin-hora", "1152")), impreso
+assert not any(ruido in impreso for ruido in ("ruido", "10.0.0.9", "antes.tmp", "4401", "9100", "sin-hora", "1152")), impreso
 
 # Lo que escribió el invitado es dato no fiable: etw.json que dice {"error"}, ilegible, enorme o hostil no tumba nada y deja el informe como si no existiera
 carpeta_h = noriben_json(tmp / "inf-etw-hostil", procesos, ficheros, registro, red, hosts=["10.0.0.1"])

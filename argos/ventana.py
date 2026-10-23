@@ -25,7 +25,7 @@ import webview
 import webview.util
 from webview.dom import _dnd_state
 
-from argos import __version__, actualiza, analisis, enlinea, herramientas
+from argos import __version__, actualiza, analisis, enlinea, herramientas, limpieza
 from argos import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 
 registro = logging.getLogger("argos")
@@ -394,7 +394,7 @@ class Puente:
             informe = modulo_dinamico.informe(carpeta)
             # estado es nuestro; motivo, carpeta e informe vienen de la carpeta de resultados, que la ha podido escribir la muestra: la página los trata como texto no fiable
             return {"tipo": "dinamico", "fase": "fin", "estado": resultado["estado"], "motivo": resultado["motivo"], "carpeta": str(carpeta),
-                    "informe": informe, "indicadores": self._indicadores(informe, sin_red)}
+                    "informe": informe, "indicadores": self._indicadores(informe, sin_red), "limpieza": self._guia(informe)}
         except modulo_dinamico.ErrorDinamico as error:  # su texto es para el usuario
             return {"tipo": "dinamico", "fase": "error", "texto": str(error)}
         except Exception:  # la traza al registro; a la página, un error genérico
@@ -410,6 +410,16 @@ class Puente:
             return analisis.indicadores(informe.get("hosts_muestra", []), sin_red)
         except Exception:
             registro.exception("fallaron los indicadores de la muestra")
+            return None
+
+    def _guia(self, informe):
+        """limpieza.guia(informe); None sin informe o si falla. Un fallo de la guía no puede costarle a la página el informe dinámico entero."""
+        if informe is None:
+            return None
+        try:
+            return limpieza.guia(informe)
+        except Exception:
+            registro.exception("falló la guía de limpieza")
             return None
 
     def _avisar_dinamico(self, fase):

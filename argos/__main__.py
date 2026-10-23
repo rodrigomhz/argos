@@ -3,7 +3,7 @@ import sys
 from http.client import HTTPException
 from pathlib import Path
 
-from argos import __version__, analisis, dinamico, enlinea, listas
+from argos import __version__, analisis, dinamico, enlinea, limpieza, listas
 from argos.actualiza import actualizar, avisar
 from argos.estatico import ENTROPIA_ALTA, nombre_firmante
 
@@ -244,10 +244,21 @@ def mostrar_indicadores(hosts, sin_red):
         print(f"  … y más hosts: solo se consultan los primeros {analisis.TOPE_INDICADORES}")
 
 
+def mostrar_guia(informe):
+    """La «Guía de limpieza» del dinámico: qué dejaría la muestra en un equipo real y cómo quitarlo a mano. Solo texto: Argos no ejecuta nada de esto."""
+    pasos = limpieza.guia(informe)
+    print(f"{'Guía:':<13}qué dejaría la muestra en un equipo real y cómo quitarlo a mano (Argos no ejecuta nada)")
+    for paso in pasos:
+        tecnica = f" [{paso['tecnica']}]" if paso["tecnica"] else ""
+        print(visible(f"  {paso['que']}{tecnica}"))
+        print(visible(f"    {paso['como']}"))
+
+
 def mostrar_dinamico(resultado, sin_red=True):
     """Dónde quedaron los resultados, cómo acabó y qué hizo la muestra según Noriben. Todo lo que vuelve del Espacio aislado es dato no fiable: se imprime escapado.
 
-    Tras «Red», «Indicadores»: los hosts de la muestra contra las listas locales y, salvo con sin_red, en línea. Por defecto sin red: quien no lo diga no saca ningún host."""
+    Tras «Red», «Indicadores» (los hosts de la muestra contra las listas locales y, salvo con sin_red, en línea) y «Guía de limpieza» (solo texto: Argos no ejecuta nada).
+    Por defecto sin red: quien no lo diga no saca ningún host."""
     motivo = f" ({visible(resultado['motivo'])})" if resultado["motivo"] else ""
     print(f"Resultados:  {resultado['resultados']}")
     print(f"Estado:      {resultado['estado']}{motivo}")
@@ -266,6 +277,7 @@ def mostrar_dinamico(resultado, sin_red=True):
             if propios > MOSTRAR_LINEAS:
                 print(f"  … y {propios - MOSTRAR_LINEAS} más (todo en {nombre})")
         mostrar_indicadores(informe.get("hosts_muestra", []), sin_red)
+        mostrar_guia(informe)
     print("Los resultados los ha escrito el Espacio aislado, que ejecutó la muestra: son datos no fiables. Léelos como texto y no los abras con nada que los interprete.")
 
 
