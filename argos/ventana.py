@@ -13,7 +13,9 @@ import os
 import secrets
 import sys
 import threading
+import time
 import urllib.parse
+import winsound
 from http.client import HTTPException
 from importlib.resources import files
 from pathlib import Path
@@ -34,6 +36,11 @@ URL_WEBVIEW2 = "https://developer.microsoft.com/microsoft-edge/webview2/"
 LIMITE_CLAVE = 256  # caracteres de la contraseña de un zip; la página no es de fiar y no hay motivo para aceptar más
 # Las partes que el motor avisa por cada fichero, en orden (la página pinta la lista antes de que llegue la primera)
 PARTES = ("identificacion", "en_linea", *analisis.PARTES_ESTATICAS)
+# El título de la ventana: el de siempre y los que se ponen al acabar un análisis (Calvo no se enteraba de que había terminado)
+TITULO = "Argos"
+TITULO_FIN = "Argos — análisis terminado"
+TITULO_ERROR = "Argos — error"
+SEGUNDOS_PARA_SONAR = 20  # el pitido solo suena si el análisis duró más: uno más corto acaba mientras el usuario aún mira la ventana
 
 # Las rutas que WebView2 ha entregado de verdad en un soltar. La página NO puede dar una ruta a Python, pero pywebview 6.2.1 no lo garantiza por sí solo (medido):
 # - edgechromium.py:229-241: al soltar, el JS de pywebview manda 'FilesDropped' con los ficheros reales (CoreWebView2File, que la página no puede fabricar) y pywebview
@@ -166,6 +173,26 @@ def donde_esta_la_traza():
 def aviso_nativo(titulo, texto):
     """Un cuadro de mensaje nativo de Windows, sin pywebview: para cuando la ventana no puede abrirse. Espera a que se pulse Aceptar."""
     ctypes.windll.user32.MessageBoxW(None, texto, titulo, 0x10)  # MB_OK | MB_ICONERROR
+
+
+class _FLASHWINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint), ("hwnd", ctypes.c_void_p), ("dwFlags", ctypes.c_uint), ("uCount", ctypes.c_uint), ("dwTimeout", ctypes.c_uint)]
+
+
+FLASHW_ALL = 0x3  # FLASHW_CAPTION | FLASHW_TRAY: la barra de título y el botón de la barra de tareas
+FLASHW_TIMERNOFG = 0xC  # sigue parpadeando hasta que la ventana pasa a primer plano (y si ya está en primer plano, no parpadea)
+
+
+def parpadear(ventana):
+    """Hace parpadear el botón de la ventana en la barra de tareas hasta que el usuario la activa (FlashWindowEx). Lanza si no consigue el HWND.
+
+    El HWND, medido en pywebview 6.2.1: winforms.py:195 deja en window.native el formulario de WinForms (BrowserForm, un System.Windows.Forms.Form) y su .Handle es el HWND
+    (winforms.py:204 lo usa así, con ToInt32; aquí ToInt64, que no desborda; test_ventana.py comprueba en la ventana real que es una ventana de este proceso). Leer .Handle desde otro hilo que el de la interfaz solo lanza con un depurador de .NET enganchado
+    (CheckForIllegalCrossThreadCalls): en ese caso Puente._avisar_fin lo registra y sigue.
+    """
+    hwnd = ventana.native.Handle.ToInt64()
+    info = _FLASHWINFO(ctypes.sizeof(_FLASHWINFO), hwnd, FLASHW_ALL | FLASHW_TIMERNOFG, 0, 0)  # uCount 0 y dwTimeout 0: el ritmo por defecto de Windows
+    ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))  # su valor de retorno es el estado anterior del parpadeo, no un éxito: no se mira
 
 
 TEXTO_SIN_WEBVIEW2 = (
@@ -302,8 +329,11 @@ class Puente:
         """El hilo del análisis: avisa de cada parte según el motor la termina, y al final de 'terminado' o del error.
 
         Con dinamico, el 'terminado' del estático lleva "dinamico": True y no libera nada: el puente sigue ocupado y la página, bloqueada, hasta el último mensaje
-        «dinamico» (fase fin o error), que se manda ya con el puente libre.
+        «dinamico» (fase fin o error), que se manda ya con el puente libre. Con ese último mensaje (el final, sea cual sea) salen también el título, el parpadeo y el
+        pitido de _avisar_fin.
         """
+        comienzo = time.monotonic()
+        self._titular(TITULO)  # empieza otro análisis: fuera el «terminado» del anterior
         try:
             self._enviar({"tipo": "inicio", "partes": list(PARTES)})
             ficheros = sum(1 for _ in analisis.informes(ruta, clave, sin_red, avisar=self._avisar))
@@ -319,7 +349,33 @@ class Puente:
         finally:
             with self._cerrojo:  # antes de avisar del final, para que la página pueda volver a analizar en cuanto lo vea
                 self._ocupado = False
+        # Antes de mandar el final a la página: en cuanto lo vea puede empezar otro análisis, y su _titular(TITULO) no puede pisarse con el «terminado» de este
+        self._avisar_fin(final, time.monotonic() - comienzo)
         self._enviar(final)
+
+    def _titular(self, titulo):
+        """Pone el título de la ventana. Un fallo se registra y sigue: el título no puede estropear el análisis."""
+        try:
+            self._ventana.set_title(titulo)
+        except Exception:
+            registro.exception("no se pudo cambiar el título de la ventana")
+
+    def _avisar_fin(self, final, segundos):
+        """Al acabar el análisis (estático o dinámico; final es su último mensaje), lo que se nota desde fuera de la página: el título, el parpadeo del botón de la barra de tareas
+        si la ventana no está en primer plano y, si duró más de SEGUNDOS_PARA_SONAR, un pitido. Cada cosa por separado y sin lanzar: un fallo se registra y sigue."""
+        if self._ventana.events.closed.is_set():
+            return
+        fallo = final["tipo"] == "error" or final.get("fase") == "error"  # el error del estático o la fase «error» del dinámico
+        self._titular(TITULO_ERROR if fallo else TITULO_FIN)
+        try:
+            parpadear(self._ventana)
+        except Exception:
+            registro.exception("no se pudo hacer parpadear la barra de tareas")
+        if segundos > SEGUNDOS_PARA_SONAR:
+            try:
+                winsound.MessageBeep()
+            except Exception:
+                registro.exception("no se pudo hacer sonar el aviso")
 
     def _avisar(self, indice, parte, valor):
         self._enviar({"tipo": "parte", "indice": indice, "parte": parte, "valor": valor})
@@ -381,7 +437,7 @@ def main(func=None, **opciones):
     registro.info("Argos %s: arranca la ventana", __version__)
     # text_select=True: si no, pywebview mete un <style> sin nonce para impedir seleccionar texto y la CSP lo bloquea; además hay que poder copiar una huella
     # background_color: el beige de la app, para que al abrir (o al cambiar de tamaño) no se vea un destello blanco antes de pintarla
-    ventana = webview.create_window("Argos", html=pagina(), width=900, height=640, min_size=(560, 420), text_select=True, background_color="#ece9d8", **opciones)
+    ventana = webview.create_window(TITULO, html=pagina(), width=900, height=640, min_size=(560, 420), text_select=True, background_color="#ece9d8", **opciones)
     puente = Puente(ventana)
     vigilar_soltados()
     ventana.events.loaded += puente._registrar_soltar
