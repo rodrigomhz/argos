@@ -1,3 +1,4 @@
+import csv
 import functools
 import hashlib
 import importlib.util
@@ -55,6 +56,11 @@ FIRMANTE_PROCMON = "Microsoft Corporation"
 # Desde octubre de 2026 el export viejo (bazaar.abuse.ch/export/txt/...) da 410. El nuevo lleva la Auth-Key de abuse.ch EN LA RUTA ({} = la clave, ya escapada):
 # es el volcado completo en CSV (un zip con full.csv, ~226 MB) y se regenera cada hora
 URL_MALWAREBAZAAR = "https://mb-api.abuse.ch/v2/files/exports/{}/full.csv.zip"
+# URLhaus y ThreatFox (abuse.ch) movieron sus exports igual (las rutas viejas, urlhaus.abuse.ch/downloads/csv/ y threatfox.abuse.ch/export/..., dan 410): misma
+# Auth-Key EN LA RUTA ({} = la clave, ya escapada), un zip con el CSV completo y sin Content-Length. El de URLhaus (csv.txt, ~2,7 MB comprimido) trae las URL activas o
+# añadidas en los últimos 90 días (~75.000); el de ThreatFox (full.csv, ~4 MB), todos sus IOC (~119.000, de ellos ~76.000 de red). Los dos se regeneran cada hora o menos
+URL_URLHAUS = "https://urlhaus-api.abuse.ch/v2/files/exports/{}/full.csv.zip"
+URL_THREATFOX = "https://threatfox-api.abuse.ch/v2/files/exports/{}/full.csv.zip"
 URL_CIRCL = "https://cra.circl.lu/hashlookup/hashlookup-full.bloom"
 ESPERA = 30  # segundos sin recibir nada antes de rendirse (no es el tiempo total de la descarga)
 # ponytail: ESPERA_AVISO también es por operación, no total (4 peticiones: con un servidor lento podrían sumar más). Mejorar: un plazo total con un hilo
@@ -234,17 +240,22 @@ def clave_abusech():
 def comprobar(sin_circl, espera=ESPERA):
     """Lista de Pendiente: lo que falta o está desactualizado. No descarga nada."""
     pendientes = [pendiente_reglas(espera)]
-    if clave := clave_abusech():  # sin clave no se pregunta a MalwareBazaar: actualizar() lo dice
+    if clave := clave_abusech():  # sin clave no se pregunta a las listas de abuse.ch: actualizar() lo dice
         # quote(safe=""): un carácter raro de la clave no cambia la ruta ni mete caracteres de control (http.client pondría la URL entera, clave incluida, en su error)
-        url = URL_MALWAREBAZAAR.format(urllib.parse.quote(clave, safe=""))
-        # ponytail: el volcado se regenera cada hora, así que una copia de más de una hora ya sale como desactualizada y se vuelven a bajar 226 MB. Mejorar: dar por buena una copia de menos de 24 h
-        try:
-            pendientes.append(pendiente_lista("MalwareBazaar", listas.MALWAREBAZAAR, url, espera, instalar_malwarebazaar))
-        except urllib.error.HTTPError as error:
-            if error.code not in (401, 403):
-                raise
-            # sin url ni clave en el texto, y sin encadenar el error (que lleva la url)
-            raise OSError(f"MalwareBazaar no acepta la clave de ARGOS_ABUSECH_KEY (HTTP {error.code}): revísala en https://auth.abuse.ch/") from None
+        escapada = urllib.parse.quote(clave, safe="")
+        # ponytail: el volcado de MalwareBazaar se regenera cada hora, así que una copia de más de una hora ya sale como desactualizada y se vuelven a bajar 226 MB. Mejorar: dar por buena una copia de menos de 24 h
+        # (a URLhaus y ThreatFox, de 3 y 4 MB, les da igual)
+        for nombre, fichero, url, instalador in (
+                ("MalwareBazaar", listas.MALWAREBAZAAR, URL_MALWAREBAZAAR, instalar_malwarebazaar),
+                ("URLhaus", listas.URLHAUS, URL_URLHAUS, functools.partial(instalar_indicadores, formato=FORMATO_URLHAUS)),
+                ("ThreatFox", listas.THREATFOX, URL_THREATFOX, functools.partial(instalar_indicadores, formato=FORMATO_THREATFOX))):
+            try:
+                pendientes.append(pendiente_lista(nombre, fichero, url.format(escapada), espera, instalador))
+            except urllib.error.HTTPError as error:
+                if error.code not in (401, 403):
+                    raise
+                # sin url ni clave en el texto, y sin encadenar el error (que lleva la url)
+                raise OSError(f"{nombre} no acepta la clave de ARGOS_ABUSECH_KEY (HTTP {error.code}): revísala en https://auth.abuse.ch/") from None
     if not sin_circl:
         pendientes.append(pendiente_lista("CIRCL", listas.CIRCL, URL_CIRCL, espera))
     # Las herramientas, al final: si una falla (p. ej. Defender bloquea la descarga), lo demás ya está al día
@@ -401,6 +412,82 @@ def instalar_malwarebazaar(p, progreso=None):
         nuevo.unlink(missing_ok=True)  # tras el replace ya no existe; si algo falló, no deja el temporal
 
 
+def campo(texto, largo=60):
+    """Un texto de una lista de abuse.ch listo para el TSV: sin tabuladores ni saltos de línea (lo escribe quien alimenta la lista) y recortado. «None» es el nulo del volcado."""
+    texto = "".join(c for c in texto.strip() if c.isprintable())[:largo]
+    return "" if texto in ("None", "n/a") else texto
+
+
+def fila_urlhaus(f):
+    """(fecha, indicador, amenaza, familia) de una fila de URLhaus: id, dateadded, url, url_status, last_online, threat, tags, urlhaus_link, reporter. Sus «tags» hacen de familia."""
+    return f[1], f[2], f[5], f[6]
+
+
+def fila_threatfox(f):
+    """Lo mismo de una fila de ThreatFox, o None si no es un indicador de red (sus hashes ya los cubre MalwareBazaar): first_seen_utc, ioc_id, ioc_value, ioc_type, threat_type, fk_malware, malware_alias, malware_printable..."""
+    return (f[0], f[2], f[4], f[7]) if f[3] in ("domain", "url", "ip:port") else None
+
+
+# (miembro del zip, el principio de la línea # que declara las columnas, cómo se lee una fila): lo que distingue un volcado de otro
+FORMATO_URLHAUS = ("csv.txt", "# id,dateadded,url,url_status,last_online,threat,tags", fila_urlhaus)
+FORMATO_THREATFOX = ("full.csv", '# "first_seen_utc","ioc_id","ioc_value","ioc_type","threat_type","fk_malware","malware_alias","malware_printable"', fila_threatfox)
+
+
+def instalar_indicadores(p, progreso=None, formato=None):
+    """Baja el volcado CSV de URLhaus o de ThreatFox (formato dice cuál) y lo deja en el formato local de listas.indicador: un zip con indicadores.tsv, ordenado,
+    una línea por (clave, coincide, tipo, amenaza, familia) con su fecha más antigua y cuántas filas son. De cada dominio, ip:puerto o URL guarda su clave («e»: él mismo)
+    y, si es una URL o un ip:puerto, también la de su host («h»). Una fila rara (valor mal formado, comillas rotas...) se salta, no tira el volcado; si no queda ninguna,
+    es que cambió de formato y falla. Solo al final sustituye a la copia que hubiera; si algo falla, esa copia sigue intacta."""
+    # ponytail: lee y convierte en memoria (~85.000 indicadores de URLhaus y ~76.000 de ThreatFox: descarga + conversión ~6-7 s cada uno, medido; 1,8 y 1,1 MB en disco).
+    # Si el volcado crece mucho, escribir el TSV por trozos en vez de juntarlo todo antes
+    miembro, columnas, leer = formato
+    descargado = p.destino.with_name(p.destino.name + ".csv.zip")
+    nuevo = p.destino.with_name(p.destino.name + ".nuevo")
+    entradas = {}  # (clave, coincide, tipo, amenaza, familia) → [cuántas, fecha más antigua]
+    actualizada, leidas, con_columnas = "# Last updated: ?", 0, False
+    try:
+        descargar(p.url, descargado, p.tamano, progreso=progreso)
+        try:
+            with zipfile.ZipFile(descargado) as origen, origen.open(miembro) as volcado:
+                for linea in volcado:  # en streaming, como el de MalwareBazaar
+                    linea = linea.decode("utf-8", "replace").rstrip("\r\n")
+                    if linea.startswith("#"):
+                        con_columnas = con_columnas or linea.startswith(columnas)
+                        if linea.startswith("# Last updated:"):
+                            actualizada = campo(linea, 80)
+                    elif linea.strip():
+                        # Mejor fallar que guardar una lista que nunca encuentra nada: sin la línea de columnas no se sabe cuál es cada columna
+                        if not con_columnas:
+                            raise OSError(f"el volcado de {p.nombre} cambió de formato (una fila antes de la línea de columnas): Argos no sabe leerlo")
+                        try:
+                            # csv fila a fila: unas comillas rotas en una fila no se tragan las siguientes. skipinitialspace: ThreatFox separa con «", "»
+                            fila = leer(next(csv.reader([linea], skipinitialspace=True), []))
+                            if fila is None:
+                                continue
+                            fecha, valor, amenaza, familia = fila
+                            tipo, normal, host = listas.analizar(valor)
+                        except (csv.Error, IndexError, ValueError):  # una fila rota u hostil: no vale como indicador, pero no tira el volcado
+                            continue
+                        leidas += 1
+                        fecha, amenaza, familia = campo(fecha[:10], 10), campo(amenaza), campo(familia)
+                        for clave, coincide in [(normal, "e")] + ([(host, "h")] if tipo in ("url", "ip:puerto") else []):
+                            cuantas, desde = entradas.get((clave, coincide, tipo, amenaza, familia), (0, fecha))
+                            entradas[clave, coincide, tipo, amenaza, familia] = (cuantas + 1, min(desde, fecha) if fecha else desde)
+            if not leidas:  # una lista vacía sustituiría a una buena
+                raise OSError(f"el volcado de {p.nombre} no trae ningún dominio, IP ni URL que Argos sepa leer (¿cambió de formato?)")
+            with zipfile.ZipFile(nuevo, "w", zipfile.ZIP_DEFLATED) as salida, salida.open(listas.INDICADORES, "w") as tsv:
+                tsv.write(f"{actualizada}\n# Indicadores de red leídos: {leidas}\n# clave, coincide (e: él mismo; h: su host), tipo, amenaza, familia, fecha, cuántas\n".encode())
+                for (clave, coincide, tipo, amenaza, familia), (cuantas, fecha) in sorted(entradas.items()):
+                    tsv.write(f"{clave}\t{coincide}\t{tipo}\t{amenaza}\t{familia}\t{fecha}\t{cuantas}\n".encode())
+        except (zipfile.BadZipFile, KeyError, EOFError, zlib.error) as error:
+            # Un zip cortado no tiene directorio central (está al final) y uno corrupto falla el CRC al leerlo: es lo que da la integridad, porque la descarga no anuncia su tamaño
+            raise OSError(f"el volcado de {p.nombre} está cortado, corrupto o sin {miembro}: {error}") from error
+        os.replace(nuevo, p.destino)
+    finally:
+        descargado.unlink(missing_ok=True)
+        nuevo.unlink(missing_ok=True)  # tras el replace ya no existe; si algo falló, no deja el temporal
+
+
 def actualizar(sin_circl=False, pendientes=None, evento=None):
     """Descarga lo pendiente; si el aviso ya lo comprobó, se lo pasa en pendientes y no se vuelve a comprobar.
 
@@ -411,8 +498,8 @@ def actualizar(sin_circl=False, pendientes=None, evento=None):
         evento({"estado": "mensaje", "texto": "CIRCL: omitido (sin CIRCL)"})
     elif sin_circl:
         print("CIRCL: omitido (--sin-circl)")
-    if not clave_abusech():  # comprobar() no pregunta a MalwareBazaar sin clave
-        omitida = ("MalwareBazaar: omitido (falta la clave gratuita de abuse.ch: consíguela en https://auth.abuse.ch/ "
+    if not clave_abusech():  # comprobar() no pregunta a las listas de abuse.ch sin clave
+        omitida = ("MalwareBazaar, URLhaus y ThreatFox: omitidas (falta la clave gratuita de abuse.ch: consíguela en https://auth.abuse.ch/ "
                    "y ponla con setx ARGOS_ABUSECH_KEY tu-clave, en una terminal nueva)")
         if evento:
             evento({"estado": "mensaje", "texto": omitida})
