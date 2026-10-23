@@ -185,6 +185,7 @@ def mostrar_dinamico(resultado):
     else:
         nombre = visible(informe["informe"] or "ninguno")
         print(f"Noriben:     informe completo en {nombre}; abajo, solo lo que hizo el árbol de procesos de la muestra")
+        print(f"ETW:         {visible(informe['etw'])}")  # la red va apagada: lo que intentó conectar solo lo ve ETW. Sin esta línea, una grabación que falló parecería «no hizo nada»
         for titulo, clave, linea in LINEAS_DINAMICO:
             propios = informe["de_la_muestra"][clave]
             print(f"{titulo + ':':<13}{propios} de la muestra (de {informe['totales'][clave]} en total)")

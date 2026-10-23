@@ -3,6 +3,9 @@
 El anfitrión NUNCA descomprime la muestra: al Espacio aislado entra tal cual (el zip cifrado, o sin contraseña el fichero suelto), en una carpeta de solo lectura,
 y se abre DENTRO (argos/invitado/analiza.py). Lo que vuelve por la carpeta de resultados lo ha podido escribir la propia muestra: es dato NO fiable, solo se lee como texto.
 
+Con la red apagada Process Monitor no ve las consultas DNS ni las conexiones que fallan; ETW (el seguimiento de eventos de Windows) sí. El invitado graba una sesión
+ETW mientras corre la muestra y deja un etw.json compacto: informe() lo une a lo de Noriben (intentos de red) y sigue a la muestra cuando se inyecta en otro proceso.
+
 Por qué la CLI wsb.exe y no un fichero .wsb con WindowsSandbox.exe:
 - `wsb start -c <xml>` devuelve el Id de la instancia, y con él `wsb list` dice si sigue viva y `wsb stop --id` para esa y no otra. Con
   un .wsb habría que descubrir cuál es la nuestra comparando la lista de antes y la de después, y dejar la configuración en un fichero.
@@ -10,6 +13,7 @@ Por qué la CLI wsb.exe y no un fichero .wsb con WindowsSandbox.exe:
   con ExistingLogin falla con «una sesión de inicio especificada no existe» y el LogonCommand no corre).
 - Se paga con depender de Windows 11 24H2 o posterior (la CLI viene con ese Windows).
 """
+import itertools
 import json
 import os
 import re
@@ -37,6 +41,24 @@ TOPE_LECTURA = 64 * 1024 * 1024  # un registro de Noriben mayor que esto no se l
 TOPE_MOTIVO = 300  # caracteres del motivo que escribió el invitado
 TOPE_CADENA = 500  # caracteres que se conservan de cada texto del informe de Noriben (lo ha podido escribir la muestra)
 TOPE_ENTRADAS = 200  # entradas que se conservan de cada lista del informe de Noriben
+TOPE_ETW = 2000  # entradas que se leen de cada lista de etw.json (lo escribe el invitado, o sea la muestra, si quiere)
+HORA = re.compile(r"([0-9]{1,2}):([0-9]{2}):([0-9]{2})[,.]([0-9]{1,9})")  # «H:MM:SS,fffffff»: la hora local, como la escriben Noriben y el invitado
+# Los campos de texto de cada lista de etw.json (además de «hora»), tal como los deja argos/invitado/analiza.py
+CAMPOS_ETW = {
+    "procesos": ("pid", "padre", "imagen"),
+    "dns": ("pid", "nombre", "tipo", "estado"),
+    "red": ("pid", "protocolo", "direccion", "estado"),
+    "accesos": ("pid", "destino", "permisos"),
+    "hilos_remotos": ("pid", "destino", "hilo", "inicio"),
+}
+# Los permisos de OpenProcess que bastan para inyectar código en otro proceso
+PERMISOS_INYECCION = ((0x2, "crear hilos"), (0x8, "operar en la memoria"), (0x20, "escribir en la memoria"))
+# Estados de ETW en palabras: NTSTATUS de Winsock-AFD (medidos los dos primeros) y códigos de DNS-Client (el 9701 es lo que da una consulta sin red); los demás salen tal cual
+ESTADOS = {
+    0: "éxito", 0xC000023C: "red inalcanzable", 0xC0000236: "conexión rechazada", 0xC000023D: "host inalcanzable", 0xC00000B5: "tiempo agotado",
+    9701: "sin respuesta", 9501: "sin respuesta", 9003: "el nombre no existe", 1460: "tiempo agotado",
+}
+TIPOS_DNS = {"1": "A", "2": "NS", "5": "CNAME", "12": "PTR", "15": "MX", "16": "TXT", "28": "AAAA", "33": "SRV"}
 # Lo que se enseña de cada tipo de evento: (nombre en el informe de Argos, clave en el JSON de Noriben, {campo de Argos: campo de Noriben})
 SECCIONES = (
     ("procesos", "processes", {"pid": "child_pid", "padre": "process", "orden": "cmdline"}),
@@ -296,15 +318,92 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
     return {"resultados": resultados, "estado": estado, "motivo": motivo}
 
 
+def _segundos(hora):
+    """Los segundos desde medianoche de una hora «H:MM:SS,fffffff» (la local, de Noriben o de etw.json); None si no es una hora."""
+    # ponytail: solo la hora del día, sin fecha: un análisis que cruce la medianoche mezcla el orden. Mejorar con la fecha en etw.json y la del nombre del informe
+    m = HORA.fullmatch(hora) if isinstance(hora, str) else None
+    return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) + int(m[4]) / 10 ** len(m[4]) if m else None
+
+
+def _estado(valor):
+    """Un estado de ETW (decimal «9701» o hexadecimal «0xC000023C») en palabras si es de los conocidos; si no, tal cual."""
+    try:
+        return ESTADOS.get(int(valor, 0), valor)
+    except ValueError:
+        return valor
+
+
+def _ip(direccion):
+    """La IP de «ip:puerto» o «[ipv6]:puerto»."""
+    return direccion[1:direccion.index("]")] if direccion.startswith("[") and "]" in direccion else direccion.rsplit(":", 1)[0]
+
+
+def _pertenece(arbol, pid, hora):
+    """¿Lo que hizo `pid` a esa hora (segundos desde medianoche, o None) es de la muestra? Un proceso al que se inyectó cuenta solo desde que se le inyectó."""
+    if pid not in arbol:
+        return False
+    desde = arbol[pid]
+    return desde is None or (hora is not None and hora >= desde)
+
+
+def _leer_etw(resultados):
+    """(etw, estado) de etw.json, que escribió el invitado y es dato NO fiable: se valida su forma y se descarta lo que no encaje.
+
+    etw es None si no hay nada que usar (falta, es ilegible o dice {"error": ...}); si no, un dict con las listas de CAMPOS_ETW (cada entrada con sus textos
+    recortados y «seg», su hora en segundos; en accesos, «permisos» es un entero) y "recortado". estado es la frase que se le enseña al usuario.
+    """
+    try:
+        datos = json.loads(_leer(resultados / "etw.json"))
+    except FileNotFoundError:
+        return None, "sin etw.json: no se grabaron los intentos de red ni las inyecciones"
+    except (OSError, ValueError, RecursionError):  # RecursionError: un JSON anidado a propósito
+        return None, "etw.json ilegible"
+    if not isinstance(datos, dict):
+        return None, "etw.json ilegible"
+    if "error" in datos:
+        error = datos["error"]
+        return None, "no se pudo grabar: " + (error[:TOPE_CADENA] if isinstance(error, str) else "etw.json con un error que no se esperaba")
+    etw = {"recortado": datos.get("recortado") is True}
+    for nombre, campos in CAMPOS_ETW.items():
+        lista = datos.get(nombre)
+        lista = lista if isinstance(lista, list) else []
+        etw["recortado"] |= len(lista) > TOPE_ETW
+        etw[nombre] = []
+        for entrada in lista[:TOPE_ETW]:
+            valores = {campo: entrada.get(campo) for campo in campos} if isinstance(entrada, dict) else None
+            seg = _segundos(entrada.get("hora")) if valores is not None else None
+            if seg is None or not all(isinstance(valor, str) for valor in valores.values()):
+                continue
+            valores = {campo: valor[:TOPE_CADENA] for campo, valor in valores.items()}
+            if nombre == "accesos":
+                try:
+                    valores["permisos"] = int(valores["permisos"])
+                except ValueError:
+                    continue
+            etw[nombre].append({**valores, "seg": seg})
+    n = {nombre: len(etw[nombre]) for nombre in CAMPOS_ETW}
+    estado = (f"grabado en todo el sistema: {n['procesos']} procesos, {n['dns']} consultas DNS, {n['red']} intentos de conexión, "
+              f"{n['hilos_remotos']} hilos remotos y {n['accesos']} aperturas de procesos con permiso para inyectar")
+    if isinstance(datos.get("aviso"), str):
+        estado += ". AVISO: " + datos["aviso"][:TOPE_CADENA]
+    return etw, estado
+
+
 def informe(resultados):
-    """Lo que hizo la muestra según Noriben, leído como texto: None si no hay un JSON legible; si no, un dict solo de dicts, listas, str, int y bool
+    """Lo que hizo la muestra según Noriben y ETW, leído como texto: None si no hay un JSON de Noriben legible; si no, un dict solo de dicts, listas, str, int y bool
     (apto para mandarse tal cual a la ventana):
 
     {"informe": nombre del .txt o None, "procesos": [{pid, padre, orden}], "ficheros": [{operacion, proceso, ruta}],
      "registro": [{operacion, proceso, ruta, dato}], "red": [{protocolo, direccion, proceso, servidor}], "hosts": [str],
-     "totales": eventos de cada tipo que traía el JSON (todos), "de_la_muestra": cuántos eran del árbol de la muestra, "recortado": bool}
+     "totales": eventos de cada tipo que traía el JSON (todos), "de_la_muestra": cuántos eran del árbol de la muestra, "recortado": bool,
+     "etw": frase sobre lo que grabó ETW (o por qué no hay nada)}
 
     Las listas llevan solo lo de la muestra y como mucho TOPE_ENTRADAS entradas; "recortado" dice si se recortó algún texto o alguna lista.
+    Con etw.json, la muestra se sigue también por las inyecciones y se suman sus intentos de red:
+    - procesos: una entrada por inyección ("INYECCIÓN: hilo remoto en…": un hilo creado por un proceso del árbol en otro) y por apertura sospechosa
+      ("INDICIO: abrió…": OpenProcess con permiso para inyectar, a un proceso de fuera del árbol y sin hilo remoto). Van las primeras.
+    - red: {"protocolo": TCP, UDP o DNS, "direccion": "intento", "proceso": nombre, "servidor": "203.0.113.5:443 (red inalcanzable)"}.
+    - hosts: los nombres DNS y las IP de esos intentos, tras los de Noriben (que son de todo el sistema).
     """
     # Los informes los ha podido escribir la muestra: una entrada que no es un dict, o con un campo que no es un str, se descarta; no se interpreta ni se abre nada
     try:
@@ -314,14 +413,16 @@ def informe(resultados):
             return None
     except (StopIteration, OSError, ValueError, KeyError, TypeError, RecursionError):  # RecursionError: un JSON anidado a propósito
         return None
+    etw, estado_etw = _leer_etw(resultados)
 
     def texto(evento, clave):  # el str de ese campo, o None si el evento no es un dict o el campo no es un str
         valor = evento.get(clave) if isinstance(evento, dict) else None
         return valor if isinstance(valor, str) else None
 
-    # El árbol de la muestra: sus raíces son los procesos cuya orden lleva su carpeta (la crea lanza-muestra.cmd), y de ahí todo lo que crearon
-    # ponytail: se sigue por pid. Una muestra que se inyecta en otro proceso (explorer.exe...) o un pid que Windows reutilice se escapan de este filtro;
-    # el informe completo de Noriben sigue teniéndolo todo. Mejorar: seguir también las inyecciones con los eventos de Process Monitor
+    # El árbol de la muestra: sus raíces son los procesos cuya orden lleva su carpeta (la crea lanza-muestra.cmd), y de ahí todo lo que crearon, según Noriben y según
+    # ETW (a Procmon se le escapan procesos). Es un dict pid → None, o desde cuándo (segundos) si el proceso entró por una inyección
+    # ponytail: se sigue por pid. Uno que Windows reutilice se cuela en el árbol (ETW trae el arranque y el fin de cada proceso: se podría acotar por hora), y los
+    # procesos que cree uno inyectado no entran (se podrían seguir desde su hora de inyección). El informe completo de Noriben sigue teniéndolo todo
     marca = (INVITADO_TRABAJO + "\\muestra\\").lower()
     hijos, raices = {}, set()
     for evento in eventos["procesos"]:
@@ -330,37 +431,98 @@ def informe(resultados):
             hijos.setdefault(padre, []).append(hijo)
             if marca in orden.lower():
                 raices.add(hijo)
-    arbol, pendientes = set(raices), list(raices)
+    for proceso in etw["procesos"] if etw else ():
+        hijos.setdefault(proceso["padre"], []).append(proceso["pid"])
+    arbol, pendientes = dict.fromkeys(raices), list(raices)
     while pendientes:  # recorrido desde las raíces; «repetir hasta que no cambie» sería cuadrático con un informe hecho a propósito
         for hijo in hijos.get(pendientes.pop(), ()):
             if hijo not in arbol:
-                arbol.add(hijo)
+                arbol[hijo] = None
                 pendientes.append(hijo)
 
-    salida = {"informe": None, "totales": {}, "de_la_muestra": {}, "recortado": False}
-    for nombre, _, campos in SECCIONES:
-        entradas, cuenta = [], 0
+    # Lo de ETW. nombres: pid → ejecutable (ETW solo trae pids; los nombres, de su arranque de procesos y de lo que Noriben vio hacer a cada pid)
+    hallazgos, intentos, hosts_etw, adicionales = [], [], [], {}
+    if etw:
+        nombres = {proceso["pid"]: proceso["imagen"] for proceso in etw["procesos"]}
+        for lista in eventos.values():
+            for evento in lista:
+                pid, proceso = texto(evento, "pid"), texto(evento, "process")
+                if pid is not None and proceso is not None:
+                    nombres.setdefault(pid, proceso)
+
+        def quien(pid):
+            return nombres.get(pid, "desconocido")
+
+        # Inyecciones: cada hilo remoto de un proceso del árbol (a la hora en que ya lo era) en otro. Si el destino no estaba en el árbol, entra desde esa hora y,
+        # como puede inyectar a su vez, se mira por hora: quien inyecta ya estaba en el árbol cuando lo hace, así que un encadenamiento (A a B, B a C) se resuelve en
+        # una sola vuelta y sin «repetir hasta que no cambie», que con un etw.json hecho a propósito sería cuadrático
+        vistos = set()
+        for hilo in sorted(etw["hilos_remotos"], key=lambda h: h["seg"]):
+            creador, destino = hilo["pid"], hilo["destino"]
+            if creador == destino or not _pertenece(arbol, creador, hilo["seg"]):
+                continue
+            if (creador, destino) not in vistos:  # una entrada por pareja, aunque sea contra un hijo de la muestra (lo típico: crear el proceso e inyectarle)
+                vistos.add((creador, destino))
+                hallazgos.append({"pid": destino, "padre": quien(creador), "orden": (
+                    f"INYECCIÓN: hilo remoto en {quien(destino)} (pid {destino}) desde {quien(creador)} (pid {creador}), inicio {hilo['inicio']}")})
+            if destino not in arbol:
+                arbol[destino] = hilo["seg"]
+        # Indicios: abrir un proceso de fuera del árbol con permiso para inyectar y no llegar a crearle un hilo (y no entra en el árbol)
+        abiertos = {}
+        for acceso in etw["accesos"]:
+            origen, destino = acceso["pid"], acceso["destino"]
+            if origen != destino and destino not in arbol and any(acceso["permisos"] & bit for bit, _ in PERMISOS_INYECCION) and _pertenece(arbol, origen, acceso["seg"]):
+                abiertos[(origen, destino)] = abiertos.get((origen, destino), 0) | acceso["permisos"]
+        for (origen, destino), permisos in abiertos.items():
+            permiso = ", ".join(palabras for bit, palabras in PERMISOS_INYECCION if permisos & bit)
+            hallazgos.append({"pid": destino, "padre": quien(origen), "orden": f"INDICIO: abrió {quien(destino)} (pid {destino}) con permiso de {permiso} ({permisos:#x})"})
+        # Los intentos de red del árbol, por hora
+        for conexion in etw["red"]:
+            if _pertenece(arbol, conexion["pid"], conexion["seg"]):
+                resultado = f" ({_estado(conexion['estado'])})" if conexion["estado"] else ""
+                intentos.append((conexion["seg"], {"protocolo": conexion["protocolo"], "direccion": "intento", "proceso": nombres.get(conexion["pid"], f"pid {conexion['pid']}"),
+                                                   "servidor": conexion["direccion"] + resultado}))
+                hosts_etw.append(_ip(conexion["direccion"]))
+        for consulta in etw["dns"]:
+            if _pertenece(arbol, consulta["pid"], consulta["seg"]):
+                resultado = f" ({_estado(consulta['estado'])})" if consulta["estado"] else ""
+                intentos.append((consulta["seg"], {"protocolo": "DNS", "direccion": "intento", "proceso": nombres.get(consulta["pid"], f"pid {consulta['pid']}"),
+                                                   "servidor": f"{consulta['nombre']} ({TIPOS_DNS.get(consulta['tipo'], 'tipo ' + consulta['tipo'])}){resultado}"}))
+                hosts_etw.append(consulta["nombre"])
+        intentos.sort(key=lambda intento: intento[0])
+        # En los totales entra todo lo que vio ETW de cada tipo (de todo el sistema), igual que todos los eventos de Noriben
+        adicionales = {"procesos": len(etw["hilos_remotos"]) + len(etw["accesos"]), "red": len(etw["red"]) + len(etw["dns"])}
+    extras = {"procesos": hallazgos, "red": [intento for _, intento in intentos]}  # lo que no viene de Noriben, con los campos de Argos
+
+    def propios(nombre, campos):  # los eventos de Noriben de la muestra, con los campos de Argos
         for evento in eventos[nombre]:
             pid = texto(evento, "pid")  # el de quien hizo el evento; en procesos, el padre: se quedan también los que crean las raíces
-            if pid is None or not (pid in arbol or (nombre == "procesos" and texto(evento, "child_pid") in raices)):
+            if pid is None or not (_pertenece(arbol, pid, _segundos(texto(evento, "timestamp"))) or (nombre == "procesos" and texto(evento, "child_pid") in raices)):
                 continue
             valores = {campo: evento.get(origen, "" if campo == "dato" else None) for campo, origen in campos.items()}  # data solo lo trae RegSetValue
             if nombre == "ficheros" and "path" not in evento and texto(evento, "from") is not None and texto(evento, "to") is not None:
                 valores["ruta"] = f"{evento['from']} => {evento['to']}"  # RenameFile trae from y to, no path
-            if not all(isinstance(valor, str) for valor in valores.values()):
-                continue
+            if all(isinstance(valor, str) for valor in valores.values()):
+                yield valores
+
+    salida = {"informe": None, "totales": {}, "de_la_muestra": {}, "recortado": bool(etw and etw["recortado"]), "etw": estado_etw}
+    for nombre, _, campos in SECCIONES:
+        entradas, cuenta = [], 0
+        for valores in itertools.chain(extras.get(nombre, ()), propios(nombre, campos)):
             cuenta += 1
             if len(entradas) < TOPE_ENTRADAS:
                 entradas.append({campo: valor[:TOPE_CADENA] for campo, valor in valores.items()})
                 salida["recortado"] |= entradas[-1] != valores
         salida[nombre] = entradas
-        salida["totales"][nombre] = len(eventos[nombre])
+        salida["totales"][nombre] = len(eventos[nombre]) + adicionales.get(nombre, 0)
         salida["de_la_muestra"][nombre] = cuenta
         salida["recortado"] |= cuenta > len(entradas)
 
-    # unique_hosts no lleva pid: son los de todo el sistema, no solo los de la muestra
+    # unique_hosts no lleva pid: son los de todo el sistema, no solo los de la muestra. Detrás, los nombres e IP de los intentos de la muestra que vio ETW
     hosts = datos.get("unique_hosts")
     hosts = [host for host in hosts if isinstance(host, str)] if isinstance(hosts, list) else []
+    conocidos = set(hosts)
+    hosts += [host for host in dict.fromkeys(hosts_etw) if host and host not in conocidos]
     salida["hosts"] = [host[:TOPE_CADENA] for host in hosts[:TOPE_ENTRADAS]]
     salida["recortado"] |= len(hosts) > TOPE_ENTRADAS or salida["hosts"] != hosts[:TOPE_ENTRADAS]
     informe_txt = next(iter(sorted(resultados.glob("Noriben_*.txt"))), None)

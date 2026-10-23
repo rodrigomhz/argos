@@ -1,20 +1,25 @@
 """Corre DENTRO del Espacio aislado de Windows (o de una VM): descomprime la muestra (o, sin contraseña, la copia tal cual), la ejecuta con Noriben y Process Monitor
-y deja en la carpeta de resultados los registros de Noriben y un fin.json con el estado.
+y deja en la carpeta de resultados los registros de Noriben, un etw.json con lo que vio ETW (intentos de red e inyecciones) y un fin.json con el estado.
 
 Uso: python analiza.py <carpeta de entrada> <carpeta de resultados>
 
 Lo lanza argos/dinamico.py desde el anfitrión, pero no depende de él ni de ningún otro módulo de Argos: solo la biblioteca estándar y
 pyzipper, que viene en la carpeta de herramientas. Por eso vale igual para el Espacio aislado que para la VM de VMware (otro lanzador,
 mismo script). La carpeta de entrada lleva config.json y el zip CIFRADO (solo lectura); la de resultados es lo único que sale hacia fuera.
+
+ETW (el seguimiento de eventos que trae Windows) graba lo que Process Monitor no ve con la red apagada: las consultas DNS y los intentos de conexión
+(medido: solo ETW los ve, aunque fallen al instante), y los hilos remotos y las aperturas de procesos que delatan una inyección.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
-# Lo único que se copia a resultados: los registros de texto de Noriben. Nunca el .pml (el binario de Procmon), ni la muestra, ni nada que ella suelte
+# Lo único que se copia a resultados: los registros de texto de Noriben (y etw.json, que se escribe aparte). Nunca el .pml (el binario de Procmon), ni el .etl, ni la muestra, ni nada que ella suelte
 # ponytail: el CSV de Procmon pesó 6,6 MB en 50 s de una máquina sin hacer nada; con una muestra ruidosa serán cientos. Sin tope: mejorar con uno de tamaño al copiar
 REGISTROS = ("Noriben_*.txt", "Noriben_*.csv", "Noriben_*.json", "Noriben_*.log")
 ARRANQUE_PROCMON = 20  # s que se suman a la cuenta de Noriben: Procmon tarda en empezar a grabar (medido ~6 s en el Espacio aislado)
@@ -22,6 +27,24 @@ MARGEN_NORIBEN = 240  # s por encima de esa cuenta: pararlo, convertir el PML a 
 # Lo que se hace con cada clave de config.json (si falta o no es de ese tipo, se dice antes de empezar y no a mitad de la ejecución).
 # clave puede ser null: la muestra no es un zip con contraseña y se copia tal cual en vez de descomprimirse
 CLAVES = {"muestra": str, "clave": (str, type(None)), "tiempo": int, "herramientas": str, "trabajo": str, "desechable": bool}
+
+# ETW: sesión de logman con estos 4 proveedores (fichero -pf: «logman create trace» solo admite un -p) y palabra clave 0x30 en Kernel-Process (proceso e hilo)
+PROVEEDORES_ETW = (
+    '"Microsoft-Windows-DNS-Client" 0xFFFFFFFFFFFFFFFF 0xFF',
+    '"Microsoft-Windows-Winsock-AFD" 0xFFFFFFFFFFFFFFFF 0xFF',
+    '"Microsoft-Windows-Kernel-Audit-API-Calls" 0xFFFFFFFFFFFFFFFF 0xFF',
+    '"Microsoft-Windows-Kernel-Process" 0x30 0xFF',
+)
+SESION_ETW = "argos"
+SISTEMA32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"  # con ruta completa: el logman que corre no es uno que alguien dejara en la carpeta de trabajo
+ETW_ESPERA = 60  # s para logman (medido: instantáneo)
+ETW_ESPERA_TRACERPT = 120  # s para convertir el .etl a XML (medido: 0,23 s con 0,9 MB y <0,5 s con 9 MB)
+ETW_TOPE_LISTA = 2000  # entradas de cada lista de etw.json; pasado esto, "recortado": true
+ETW_TOPE_CADENA = 500  # caracteres de cada texto de etw.json: lo ha podido escribir la muestra (vía un proveedor falso)
+ETW_TOPE_XML = 256 * 1024 * 1024  # un XML mayor que esto no se lee (ponytail: tampoco hay tope para el tamaño del .etl; mejorar con «logman -max»)
+ETW_ACCESO = 0x2 | 0x8 | 0x20  # permisos de OpenProcess que sirven para inyectar: crear hilos, operar en la memoria y escribir en ella
+NS_ETW = "{http://schemas.microsoft.com/win/2004/08/events/event}"
+HORA_ETW = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T([0-9]{2}:[0-9]{2}:[0-9]{2})\.([0-9]{7})")  # SystemTime de tracerpt: la hora local es buena (el desfase «+01:59» no)
 
 
 class Fallo(Exception):
@@ -103,6 +126,149 @@ def ejecutar_noriben(herramientas, muestra, tiempo, trabajo, salida):
             raise Fallo(f"Noriben no terminó en {espera + MARGEN_NORIBEN} s") from None
 
 
+def ejecutar_etw(orden, espera=ETW_ESPERA, cwd=None):
+    """Corre logman o tracerpt y devuelve lo que escribió (en una línea). Fallo, con lo que dijo, si no arranca, tarda más de `espera` s o termina con un código distinto de 0."""
+    programa = Path(orden[0]).stem
+    try:
+        r = subprocess.run(orden, capture_output=True, stdin=subprocess.DEVNULL, timeout=espera, cwd=cwd)
+    except subprocess.TimeoutExpired:
+        raise Fallo(f"{programa} no terminó en {espera} s") from None
+    except OSError as error:
+        raise Fallo(f"no se pudo lanzar {programa}: {error}") from error
+    salida = " ".join((r.stdout + r.stderr).decode("oem", errors="replace").split())  # la consola de Windows escribe en la página de códigos OEM
+    if r.returncode != 0:
+        raise Fallo(f"{programa} terminó con código {r.returncode}: {salida[-ETW_TOPE_CADENA:]}")
+    return salida
+
+
+def iniciar_etw(trabajo):
+    """Deja grabando la sesión ETW (en trabajo\\argos_000001.etl) antes de que corra la muestra. Devuelve None, o lo que falló: sin ETW el análisis sigue."""
+    try:
+        proveedores = trabajo / "proveedores-etw.txt"
+        proveedores.write_text("\n".join(PROVEEDORES_ETW) + "\n", encoding="ascii")
+        logman = str(SISTEMA32 / "logman.exe")
+        ejecutar_etw([logman, "create", "trace", SESION_ETW, "-ow", "-o", str(trabajo / "argos.etl"), "-nb", "16", "256", "-bs", "1024", "-pf", str(proveedores)])
+        ejecutar_etw([logman, "start", SESION_ETW])
+    except (Fallo, OSError) as error:
+        return str(error)
+    return None
+
+
+def leer_etw(xml):
+    """El contenido de etw.json a partir del XML de tracerpt: procesos, DNS, red, accesos entre procesos e hilos remotos de TODO el sistema (no sabe cuál es la
+    muestra: el anfitrión se queda con el árbol de la muestra). Las horas son las locales, «HH:MM:SS,fffffff» como las de Noriben. Todo texto sale recortado.
+
+    {"procesos": [{pid, padre, imagen, hora}], "dns": [{pid, nombre, tipo, estado, hora}], "red": [{pid, protocolo, direccion, estado, hora}],
+     "accesos": [{pid, destino, permisos, hora}], "hilos_remotos": [{pid, destino, hilo, inicio, hora}], "recortado": bool}; pid es siempre el de quien lo hizo.
+    """
+    tamano = xml.stat().st_size
+    if tamano > ETW_TOPE_XML:
+        raise Fallo(f"el XML de tracerpt es demasiado grande ({tamano} bytes)")
+    datos = {"procesos": [], "dns": [], "red": [], "accesos": [], "hilos_remotos": [], "recortado": False}
+    arrancados, con_hilo = set(), set()  # pids que se vieron arrancar, y los que ya tuvieron un hilo: el primero lo crea el padre y no es remoto
+    esperando = {}  # consultas DNS y conexiones TCP a la espera de su resultado (otro evento)
+
+    def poner(lista, entrada, espera=None):
+        """La entrada (con sus textos recortados) en su lista y, si se da `espera`, a la espera de su resultado; None si la lista está llena."""
+        if len(datos[lista]) >= ETW_TOPE_LISTA:
+            datos["recortado"] = True
+            return None
+        entrada = {k: v[:ETW_TOPE_CADENA] for k, v in entrada.items()}
+        datos[lista].append(entrada)
+        if espera:
+            esperando[espera] = entrada
+        return entrada
+
+    for _, evento in ET.iterparse(xml, events=("end",)):
+        if evento.tag != NS_ETW + "Event":
+            continue
+        try:
+            sistema = evento.find(NS_ETW + "System")
+            proveedor = sistema.find(NS_ETW + "Provider").get("Name")
+            if proveedor is None:  # la cabecera de la traza, que solo lleva el GUID
+                continue
+            clave = (proveedor.removeprefix("Microsoft-Windows-"), int(sistema.findtext(NS_ETW + "EventID")))
+            pid = sistema.find(NS_ETW + "Execution").get("ProcessID")  # el que ejecuta; en DNS-Client es el de Dnscache y el de la consulta va en ClientPID
+            m = HORA_ETW.match(sistema.find(NS_ETW + "TimeCreated").get("SystemTime"))
+            hora = f"{m[1]},{m[2]}"
+            d = {x.get("Name"): (x.text or "").strip() for x in evento.iter(NS_ETW + "Data")}
+            if clave == ("Kernel-Process", 1):  # arranca un proceso
+                arrancados.add(d["ProcessID"])
+                con_hilo.discard(d["ProcessID"])  # un pid reutilizado vuelve a tener un primer hilo
+                poner("procesos", {"pid": d["ProcessID"], "padre": d["ParentProcessID"], "imagen": d["ImageName"].rsplit("\\", 1)[-1], "hora": hora})
+            elif clave == ("Kernel-Process", 3):  # arranca un hilo
+                destino = d["ProcessID"]
+                if destino in arrancados and destino not in con_hilo:
+                    con_hilo.add(destino)
+                elif pid not in (destino, "4"):  # ni el propio proceso ni System (pid 4)
+                    poner("hilos_remotos", {"pid": pid, "destino": destino, "hilo": d["ThreadID"], "inicio": d["Win32StartAddr"], "hora": hora})
+            elif clave == ("DNS-Client", 3016):  # consulta
+                poner("dns", {"pid": d["ClientPID"], "nombre": d["QueryName"], "tipo": d["QueryType"], "estado": "", "hora": hora}, ("dns", d["ClientPID"], d["QueryName"], d["QueryType"]))
+            elif clave == ("DNS-Client", 3018):  # su resultado
+                consulta = esperando.pop(("dns", d["ClientPID"], d["QueryName"], d["QueryType"]), None)
+                if consulta is None:  # la consulta empezó antes de la traza
+                    consulta = poner("dns", {"pid": d["ClientPID"], "nombre": d["QueryName"], "tipo": d["QueryType"], "estado": "", "hora": hora})
+                if consulta is not None:
+                    consulta["estado"] = d["Status"][:ETW_TOPE_CADENA]
+            elif clave == ("Winsock-AFD", 1018):  # connect; la dirección es ip:puerto
+                poner("red", {"pid": pid, "protocolo": "TCP", "direccion": d["Address"], "estado": "", "hora": hora}, ("tcp", pid, d["Endpoint"]))
+            elif clave == ("Winsock-AFD", 1017):  # lo que devolvió ese connect
+                conexion = esperando.pop(("tcp", pid, d["Endpoint"]), None)
+                if conexion is not None:
+                    conexion["estado"] = d["Status"][:ETW_TOPE_CADENA]
+            elif clave == ("Winsock-AFD", 1007) and d["EnterExit"] == "1":  # UDP: lo que devolvió el envío
+                nuevo = {"pid": pid, "protocolo": "UDP", "direccion": d["Address"], "estado": d["Status"], "hora": hora}
+                # un envío deja dos eventos de salida seguidos y casi iguales (medido): el repetido no se apunta
+                # ponytail: tampoco se cuentan los reintentos iguales y seguidos; mejorar con un contador
+                if not (datos["red"] and all(datos["red"][-1][k] == nuevo[k][:ETW_TOPE_CADENA] for k in ("pid", "protocolo", "direccion", "estado"))):
+                    poner("red", nuevo)
+            elif clave == ("Kernel-Audit-API-Calls", 5):  # OpenProcess
+                if int(d["DesiredAccess"]) & ETW_ACCESO and d["TargetProcessId"] != pid:
+                    poner("accesos", {"pid": pid, "destino": d["TargetProcessId"], "permisos": d["DesiredAccess"], "hora": hora})
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass  # ponytail: un evento que no tiene la forma que se espera se salta; mejorar contándolos si alguna vez falta algo importante
+        finally:
+            evento.clear()
+    return datos
+
+
+def parar_etw(trabajo, resultados, error):
+    """Para la sesión ETW, la convierte a XML y deja en resultados SOLO etw.json (ni el .etl ni el XML). `error` es lo que falló al iniciarla, o None.
+    Nunca lanza por ETW: va en un finally y sin ella el análisis vale igual. Lo que salga mal queda en consola.txt y como {"error": ...} en etw.json."""
+    aviso = None
+    try:
+        if error is None:
+            try:
+                ejecutar_etw([str(SISTEMA32 / "logman.exe"), "stop", SESION_ETW])
+            except Fallo as fallo:
+                # con permisos de administrador la muestra puede haber parado la sesión (como puede matar Procmon): el .etl solo tiene lo de antes
+                aviso = f"no se pudo parar la sesión ETW (¿la paró la muestra?): faltarán eventos. {fallo}"
+            etl = sorted(trabajo.glob("argos_*.etl"))
+            if not etl:
+                raise Fallo("logman no dejó el .etl")
+            xml = trabajo / "argos.xml"
+            ejecutar_etw([str(SISTEMA32 / "tracerpt.exe"), str(etl[-1]), "-o", str(xml), "-of", "XML", "-y"], ETW_ESPERA_TRACERPT, trabajo)  # cwd: tracerpt deja un summary.txt
+            datos = leer_etw(xml)
+            if aviso:
+                datos["aviso"] = aviso[:ETW_TOPE_CADENA]
+        else:
+            datos = {"error": error}
+    except Exception as fallo:  # noqa: BLE001 - ver el docstring
+        datos = {"error": (str(fallo) if isinstance(fallo, Fallo) else f"{type(fallo).__name__}: {fallo}")[:ETW_TOPE_CADENA]}
+    nota = datos.get("error") or datos.get("aviso")
+    if nota:
+        with (trabajo / "consola.txt").open("a", encoding="utf-8") as consola:
+            consola.write(f"\n[argos] ETW: {nota}\n")
+    (resultados / "etw.json").write_text(json.dumps(datos), encoding="utf-8")
+
+
+def ultima_linea(fichero):
+    """La última línea de un registro de texto, o «» si no existe."""
+    if not fichero.is_file():
+        return ""
+    return " ".join(fichero.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1:])
+
+
 def analizar(config, entrada, resultados):
     herramientas, trabajo = Path(config["herramientas"]), Path(config["trabajo"])
     sys.path.insert(0, str(herramientas / "python" / "Lib" / "site-packages"))  # pyzipper y Cryptodome, copiados ahí por «argos actualiza»
@@ -114,12 +280,15 @@ def analizar(config, entrada, resultados):
     else:
         muestra = descomprimir(entrada / config["muestra"], config["clave"], trabajo / "muestra")
     salida = trabajo / "salida"
+    # Como el EULA de Procmon y el apagado, la sesión ETW (de toda la máquina) solo se abre en una máquina desechable: a mano en el anfitrión no se toca
+    error_etw = iniciar_etw(trabajo) if config["desechable"] else "no se graba ETW fuera de una máquina desechable"
     try:
         codigo = ejecutar_noriben(herramientas, muestra, config["tiempo"], trabajo, salida)
     finally:  # también si Noriben falla o se cuelga: lo que haya llegado a escribir ayuda a ver qué pasó
+        ultima = ultima_linea(trabajo / "consola.txt")  # antes de que ETW anote nada ahí: es el motivo si Noriben falló
+        parar_etw(trabajo, resultados, error_etw)
         copiar_registros(salida, trabajo / "consola.txt", resultados)
     if codigo != 0:
-        ultima = " ".join((trabajo / "consola.txt").read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1:])
         raise Fallo(f"Noriben terminó con código {codigo}: {ultima}")
     if not list(resultados.glob("Noriben_*.txt")):
         raise Fallo("Noriben terminó sin dejar su informe de texto")

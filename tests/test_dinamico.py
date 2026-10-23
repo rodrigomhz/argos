@@ -589,6 +589,166 @@ assert "x.exe\\nFicheros:    0 de la muestra (de 0 en total)\\x1b[31mROJO" in im
 assert [linea for linea in impreso.splitlines() if linea.startswith("Ficheros:")] == ["Ficheros:    1 de la muestra (de 1 en total)"]  # la cabecera falsa solo sale escapada
 assert [linea for linea in impreso.splitlines() if linea.startswith("Registro:")] == ["Registro:    1 de la muestra (de 1 en total)"]
 
+# 5f. etw.json: con la red apagada, lo que la muestra intentó conectar y las inyecciones solo las ve ETW. informe() las une a lo de Noriben y sigue a la muestra por ellas
+def etw_json(carpeta, **listas):
+    """Escribe en la carpeta un etw.json con esas listas (las que falten, vacías)."""
+    datos = {"procesos": [], "dns": [], "red": [], "accesos": [], "hilos_remotos": [], "recortado": False, **listas}
+    (carpeta / "etw.json").write_text(json.dumps(datos), encoding="utf-8")
+    return carpeta
+
+
+def con_hora(evento_noriben, hora):
+    return {**evento_noriben, "timestamp": hora}
+
+
+# La raíz (cmd.exe 5460) lanza python.exe (6960), que consulta un nombre, conecta a una IP sin ruta, crea un hilo remoto en explorer.exe (2200, que ya estaba) a las 19:40:00,
+# lo hace también en su hijo ping.exe (7100), y explorer, ya inyectado, inyecta a su vez en el 4400. Todo lo demás (1152, 9000...) es el ruido de Windows
+procesos = [
+    evento_proceso("python.exe", "4000", r"C:\argos-trabajo\lanza-muestra.cmd", "6056"),  # el lanzador: no es la muestra
+    evento_proceso("cmd.exe", "6056", ORDEN_RAIZ, "5460"),
+    evento_proceso("cmd.exe", "5460", "python.exe -I x.py", "6960"),
+    evento_proceso("svchost.exe", "1152", "wmiadap.exe /R /T", "7760"),
+]
+ficheros = [
+    evento("CreateFile", "python.exe", "6960", path="C:\\suelto.exe", hash_type="", hash=""),
+    con_hora(evento("CreateFile", "explorer.exe", "2200", path="C:\\antes.tmp", hash_type="", hash=""), "19:39:30,0000000"),  # explorer ANTES de la inyección: no es la muestra
+    con_hora(evento("CreateFile", "explorer.exe", "2200", path="C:\\despues.tmp", hash_type="", hash=""), "19:40:30,5000000"),  # y después, sí
+    con_hora(evento("CreateFile", "explorer.exe", "2200", path="C:\\sin-hora.tmp", hash_type="", hash=""), "ayer"),  # sin hora que se entienda no se puede atribuir
+    evento("DeleteFile", "svchost.exe", "1152", path="C:\\ruido"),
+]
+registro = [evento("RegSetValue", "winlogon.exe", "3300", path="HKLM\\ruido", data="1")]  # solo sirve para saber cómo se llama el 3300
+red = [{"timestamp": "t", "protocol": "TCP", "direction": "Send", "process": "ping.exe", "pid": "7100", "server": "127.0.0.1:9"}]
+HILO = "0x7FFD21C20E50"
+etw_procesos = [
+    {"pid": "5460", "padre": "6056", "imagen": "cmd.exe", "hora": "19:39:40,0000000"},
+    {"pid": "6960", "padre": "5460", "imagen": "python.exe", "hora": "19:39:45,0000000"},
+    {"pid": "7100", "padre": "6960", "imagen": "ping.exe", "hora": "19:39:50,0000000"},  # un hijo que Noriben no vio
+    {"pid": "9000", "padre": "1152", "imagen": "ruido.exe", "hora": "19:39:50,0000000"},
+]
+etw_dns = [
+    {"pid": "6960", "nombre": "argos.example", "tipo": "1", "estado": "9701", "hora": "19:39:55,0000000"},  # el pid es el de ClientPID
+    {"pid": "1152", "nombre": "ruido.example", "tipo": "1", "estado": "9701", "hora": "19:39:56,0000000"},
+    {"pid": "2200", "nombre": "antes.example", "tipo": "28", "estado": "9701", "hora": "19:39:59,9999999"},
+    {"pid": "2200", "nombre": "despues.example", "tipo": "28", "estado": "9701", "hora": "19:40:20,0000000"},
+]
+etw_red = [
+    {"pid": "6960", "protocolo": "TCP", "direccion": "203.0.113.5:443", "estado": "0xC000023C", "hora": "19:39:57,0000000"},
+    {"pid": "6960", "protocolo": "UDP", "direccion": "203.0.113.5:53", "estado": "0xC000023C", "hora": "19:39:58,0000000"},
+    {"pid": "1152", "protocolo": "TCP", "direccion": "10.0.0.9:80", "estado": "0x0", "hora": "19:39:58,0000000"},
+    {"pid": "2200", "protocolo": "TCP", "direccion": "198.51.100.7:8080", "estado": "0xC0000236", "hora": "19:39:59,0000000"},  # explorer antes
+    {"pid": "2200", "protocolo": "TCP", "direccion": "198.51.100.8:8080", "estado": "0xC0000236", "hora": "19:40:10,0000000"},  # explorer después
+    {"pid": "6960", "protocolo": "TCP", "direccion": "[2001:db8::1]:443", "estado": "0x80070005", "hora": "19:40:11,0000000"},  # IPv6; un estado que no se traduce sale tal cual
+]
+etw_accesos = [
+    {"pid": "6960", "destino": "3300", "permisos": "1066", "hora": "19:39:58,5000000"},  # 0x42a, sin hilo remoto después: indicio
+    {"pid": "6960", "destino": "2200", "permisos": "1066", "hora": "19:39:59,9000000"},  # a explorer, al que sí le crea un hilo: es una inyección, no un indicio
+    {"pid": "6960", "destino": "7100", "permisos": "42", "hora": "19:39:51,0000000"},  # a su propio hijo, que está en el árbol: nada
+    {"pid": "1152", "destino": "3300", "permisos": "1066", "hora": "19:39:58,0000000"},  # lo hace el ruido
+    {"pid": "6960", "destino": "3300", "permisos": "1024", "hora": "19:39:58,7000000"},  # solo consultar: no sirve para inyectar
+]
+etw_hilos = [
+    {"pid": "6960", "destino": "2200", "hilo": "3960", "inicio": HILO, "hora": "19:40:00,0000000"},
+    {"pid": "6960", "destino": "7100", "hilo": "3961", "inicio": HILO, "hora": "19:40:05,0000000"},  # contra su propio hijo (lo típico: crear el proceso e inyectarle)
+    {"pid": "2200", "destino": "4400", "hilo": "3962", "inicio": "0x1", "hora": "19:41:00,0000000"},  # explorer, ya inyectado, inyecta en otro: entra también
+    {"pid": "2200", "destino": "4401", "hilo": "3963", "inicio": "0x2", "hora": "19:39:00,0000000"},  # explorer ANTES de ser inyectado: no es la muestra
+    {"pid": "1152", "destino": "9100", "hilo": "1", "inicio": "0x3", "hora": "19:40:00,0000000"},  # lo hace el ruido
+    {"pid": "6960", "destino": "6960", "hilo": "2", "inicio": "0x4", "hora": "19:40:01,0000000"},  # en sí mismo: no es remoto
+]
+carpeta_etw = noriben_json(tmp / "inf-etw", procesos, ficheros, registro, red, hosts=["10.0.0.1"])
+etw_json(carpeta_etw, procesos=etw_procesos, dns=etw_dns, red=etw_red, accesos=etw_accesos, hilos_remotos=etw_hilos)
+sin_etw = dinamico.informe(noriben_json(tmp / "inf-sin-etw", procesos, ficheros, registro, red, hosts=["10.0.0.1"]))
+assert sin_etw["etw"].startswith("sin etw.json"), sin_etw["etw"]  # sin etw.json todo sale como antes, y lo dice
+r = dinamico.informe(carpeta_etw)
+assert r["etw"].startswith("grabado en todo el sistema: 4 procesos, 4 consultas DNS, 6 intentos de conexión, 6 hilos remotos y 5 aperturas"), r["etw"]
+# procesos: primero las inyecciones (por hora) y los indicios, luego lo de Noriben. Del 4400 no se sabe qué es; una pareja creador-destino sale una sola vez
+assert r["procesos"][:4] == [
+    {"pid": "2200", "padre": "python.exe", "orden": f"INYECCIÓN: hilo remoto en explorer.exe (pid 2200) desde python.exe (pid 6960), inicio {HILO}"},
+    {"pid": "7100", "padre": "python.exe", "orden": f"INYECCIÓN: hilo remoto en ping.exe (pid 7100) desde python.exe (pid 6960), inicio {HILO}"},
+    {"pid": "4400", "padre": "explorer.exe", "orden": "INYECCIÓN: hilo remoto en desconocido (pid 4400) desde explorer.exe (pid 2200), inicio 0x1"},
+    {"pid": "3300", "padre": "python.exe", "orden": "INDICIO: abrió winlogon.exe (pid 3300) con permiso de crear hilos, operar en la memoria, escribir en la memoria (0x42a)"},
+], r["procesos"]
+assert [p["pid"] for p in r["procesos"][4:]] == ["5460", "6960"] and len(r["procesos"]) == 6  # lo de Noriben: la raíz y su hijo; ni el lanzador ni el ruido
+# ficheros: lo de explorer solo desde que se le inyectó (19:40:00); el que no tiene hora entendible, fuera
+assert [f["ruta"] for f in r["ficheros"]] == ["C:\\suelto.exe", "C:\\despues.tmp"], r["ficheros"]
+assert r["registro"] == []  # el 3300 no es de la muestra: solo se le abrió
+# red: primero, por hora, los intentos de ETW del árbol (ni el ruido ni explorer antes de la inyección), con el estado en palabras; luego lo de Noriben
+assert r["red"][-1] == {"protocolo": "TCP", "direccion": "Send", "proceso": "ping.exe", "servidor": "127.0.0.1:9"}
+assert r["red"][:-1] == [
+    {"protocolo": "DNS", "direccion": "intento", "proceso": "python.exe", "servidor": "argos.example (A) (sin respuesta)"},
+    {"protocolo": "TCP", "direccion": "intento", "proceso": "python.exe", "servidor": "203.0.113.5:443 (red inalcanzable)"},
+    {"protocolo": "UDP", "direccion": "intento", "proceso": "python.exe", "servidor": "203.0.113.5:53 (red inalcanzable)"},
+    {"protocolo": "TCP", "direccion": "intento", "proceso": "explorer.exe", "servidor": "198.51.100.8:8080 (conexión rechazada)"},
+    {"protocolo": "TCP", "direccion": "intento", "proceso": "python.exe", "servidor": "[2001:db8::1]:443 (0x80070005)"},
+    {"protocolo": "DNS", "direccion": "intento", "proceso": "explorer.exe", "servidor": "despues.example (AAAA) (sin respuesta)"},
+], r["red"]
+assert r["hosts"] == ["10.0.0.1", "203.0.113.5", "198.51.100.8", "2001:db8::1", "argos.example", "despues.example"], r["hosts"]
+# totales: todo lo que vio cada fuente; de la muestra: lo que se le atribuye. Procesos = Noriben + hilos remotos + accesos; red = Noriben + conexiones + consultas DNS
+assert r["totales"] == {"procesos": 4 + 6 + 5, "ficheros": 5, "registro": 1, "red": 1 + 6 + 4}, r["totales"]
+assert r["de_la_muestra"] == {"procesos": 2 + 4, "ficheros": 2, "registro": 0, "red": 1 + 6}, r["de_la_muestra"]
+assert r["recortado"] is False and json.loads(json.dumps(r)) == r
+impreso = pantalla(carpeta_etw)
+for trozo in ("ETW:         grabado en todo el sistema: 4 procesos", "Procesos:    6 de la muestra (de 15 en total)", "Red:         7 de la muestra (de 11 en total)",
+              f"  2200  INYECCIÓN: hilo remoto en explorer.exe (pid 2200) desde python.exe (pid 6960), inicio {HILO}  (padre: python.exe)\n",
+              "  DNS intento  python.exe  argos.example (A) (sin respuesta)\n", "  TCP intento  python.exe  203.0.113.5:443 (red inalcanzable)\n",
+              "  UDP intento  python.exe  203.0.113.5:53 (red inalcanzable)\n", "  3300  INDICIO: abrió winlogon.exe (pid 3300) con permiso de crear hilos"):
+    assert trozo in impreso, (trozo, impreso)
+assert not any(ruido in impreso for ruido in ("ruido", "10.0.0.9", "antes", "4401", "9100", "sin-hora", "1152")), impreso
+
+# Lo que escribió el invitado es dato no fiable: etw.json que dice {"error"}, ilegible, enorme o hostil no tumba nada y deja el informe como si no existiera
+carpeta_h = noriben_json(tmp / "inf-etw-hostil", procesos, ficheros, registro, red, hosts=["10.0.0.1"])
+
+
+def sin_clave_etw(informe_):
+    return {clave: valor for clave, valor in informe_.items() if clave != "etw"}
+
+
+for contenido, estado in (
+    (json.dumps({"error": "logman terminó con código 5: Acceso denegado"}), "no se pudo grabar: logman terminó con código 5: Acceso denegado"),
+    (json.dumps({"error": ["no", "str"]}), "no se pudo grabar: etw.json con un error que no se esperaba"),
+    (json.dumps({"error": "E" * 100_000}), "no se pudo grabar: " + "E" * TOPE_C),
+    (json.dumps({"error": "falla", **{"dns": [{"pid": "6960", "nombre": "x", "tipo": "1", "estado": "", "hora": "19:39:55,0"}]}}), "no se pudo grabar: falla"),  # con error no se usa nada más
+    ("esto no es json", "etw.json ilegible"), ("[1, 2]", "etw.json ilegible"), ('"texto"', "etw.json ilegible"), ("[" * 200_000 + "]" * 200_000, "etw.json ilegible"),
+):
+    (carpeta_h / "etw.json").write_text(contenido, encoding="utf-8")
+    hostil = dinamico.informe(carpeta_h)
+    assert hostil["etw"] == estado, (hostil["etw"], estado)
+    assert sin_clave_etw(hostil) == sin_clave_etw(sin_etw) and "INYECCIÓN" not in str(hostil), contenido[:40]
+(carpeta_h / "etw.json").unlink()
+(carpeta_h / "etw.json").mkdir()  # una carpeta con ese nombre
+assert dinamico.informe(carpeta_h)["etw"] == "etw.json ilegible"
+(carpeta_h / "etw.json").rmdir()
+tope_real = dinamico.TOPE_LECTURA
+dinamico.TOPE_LECTURA = (carpeta_h / "Noriben_t.json").stat().st_size  # lo justo para leer el de Noriben
+etw_json(carpeta_h, procesos=[{"pid": "1", "padre": "2", "imagen": "x" * dinamico.TOPE_LECTURA, "hora": "19:39:50,0"}])
+assert dinamico.informe(carpeta_h)["etw"] == "etw.json ilegible"  # demasiado grande para leerlo
+dinamico.TOPE_LECTURA = tope_real
+# Listas que no son listas, entradas que no son diccionarios, campos que no son texto, horas que no lo son, permisos que no son números: se descartan una a una
+basura = {"pid": ["6960"], "destino": {"a": 1}, "hilo": 3, "inicio": None, "hora": "19:40:00,0000000"}
+etw_json(carpeta_h, procesos="no es una lista", dns=5, red={"a": 1}, accesos=None, hilos_remotos=[1, "x", None, [], {}, basura,
+         {"pid": 6960, "destino": "2200", "hilo": "1", "inicio": "0x1", "hora": "19:40:00,0000000"},  # el pid es un número
+         {"pid": "6960", "destino": "2200", "hilo": "1", "inicio": "0x1", "hora": "ayer"},  # la hora no se entiende
+         {"pid": "6960", "destino": "2200", "hilo": "1", "inicio": "0x1", "hora": 5},
+         {"pid": "6960", "destino": "2200", "hilo": "1", "inicio": "0x1"}])  # sin hora
+hostil = dinamico.informe(carpeta_h)
+assert sin_clave_etw(hostil) == sin_clave_etw(sin_etw) and hostil["etw"].startswith("grabado en todo el sistema: 0 procesos, 0 consultas DNS, 0 intentos de conexión, 0 hilos"), hostil["etw"]
+etw_json(carpeta_h, accesos=[{"pid": "6960", "destino": "3300", "permisos": "abc", "hora": "19:40:00,0"}, {"pid": "6960", "destino": "3300", "permisos": 42, "hora": "19:40:00,0"},
+                             {"pid": "6960", "destino": "3300", "permisos": "1_0x", "hora": "19:40:00,0"}])
+assert sin_clave_etw(dinamico.informe(carpeta_h)) == sin_clave_etw(sin_etw)
+# Textos largos y listas largos: se recortan (y se dice); solo se leen TOPE_ETW entradas de cada lista y el informe no pasa de TOPE_ENTRADAS
+largo = "A" * 1000
+inicio = time.monotonic()
+etw_json(carpeta_h, procesos=[{"pid": str(7000 + i), "padre": "6960", "imagen": largo, "hora": "19:39:50,0"} for i in range(5000)],
+         dns=[{"pid": "6960", "nombre": largo, "tipo": largo, "estado": largo, "hora": "19:39:55,0"}] * 5000,
+         red=[{"pid": "6960", "protocolo": largo, "direccion": largo, "estado": largo, "hora": "19:39:55,0"}] * 3,
+         hilos_remotos=[{"pid": "6960", "destino": str(8000 + i), "hilo": "1", "inicio": largo, "hora": f"19:40:{i % 60:02d},{i:07d}"} for i in range(5000)])
+hostil = dinamico.informe(carpeta_h)
+assert time.monotonic() - inicio < 10 and hostil["recortado"] is True
+assert len(hostil["procesos"]) == TOPE_E == len(hostil["red"]) and hostil["de_la_muestra"]["procesos"] == 2 + 2000 and hostil["de_la_muestra"]["red"] == 1 + 2000 + 3, hostil["de_la_muestra"]  # el 1: el ping 7100 de Noriben, que ahora sí cuelga de 6960
+assert hostil["totales"]["procesos"] == 4 + 2000 and hostil["totales"]["red"] == 1 + 3 + 2000  # de las listas de etw.json solo se leen 2000 entradas
+assert all(len(valor) <= TOPE_C for seccion in ("procesos", "ficheros", "registro", "red") for e in hostil[seccion] for valor in e.values()) and json.loads(json.dumps(hostil)) == hostil
+assert len(hostil["etw"]) < 400  # el estado es una frase corta, no se vuelca lo que trae
+(carpeta_h / "etw.json").unlink()
+
 # 5d. La orden de terminal: el tiempo se valida (Noriben con 0 esperaría para siempre) y se imprime dónde quedaron los resultados y el resumen
 res_ok = tmp / "res-ok"
 res_ok.mkdir()
@@ -719,6 +879,410 @@ def herramientas_falsas(base, codigo_salida=0, con_noriben=True):
     return base
 
 
+# Un trozo REAL de la salida de tracerpt (XML) de una prueba en el Espacio aislado (Windows 11 26100, 2026-10-22): python.exe (pid 3856) hace una consulta DNS que no
+# se resuelve, conecta por TCP y envía por UDP a una IP sin ruta (203.0.113.5), abre y crea un hilo remoto en ping.exe (pid 8, hijo suyo). Va entero, pero solo con los 25
+# eventos que importan, sin Level/Task/Opcode/Keywords/Correlation/Channel/Computer ni RenderingInfo, y con los campos de EventData que lee el invitado. La hora local
+# es la buena; el desfase «+01:59» que escribe tracerpt es falso
+XML_ETW = r'''<Events>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Guid="{9e814aad-3204-11d2-9a82-006008a86939}" />
+<EventID>0</EventID>
+<Version>2</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:26.849913700+01:59" />
+<Execution ProcessID="3236" ThreadID="3876" ProcessorID="0" KernelTime="0" UserTime="0" />
+</System>
+<EventData>
+<Data Name="SessionNameString">argosmin</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Winsock-AFD" Guid="{e53c6823-7bb8-44bb-90dc-3f86090d48a6}" />
+<EventID>1007</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:34.667978200+01:59" />
+<Execution ProcessID="1920" ThreadID="2940" ProcessorID="1" KernelTime="15" UserTime="15" />
+</System>
+<EventData>
+<Data Name="EnterExit">       1</Data>
+<Data Name="Endpoint">0xFFFFD30A8D281DE0</Data>
+<Data Name="BufferLength">      38</Data>
+<Data Name="Status">0x0</Data>
+<Data Name="Address">[::ffff:127.0.0.1]:53</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Process" Guid="{22fb2cd6-0e7b-422b-a0c7-2fad1fd0e716}" />
+<EventID>1</EventID>
+<Version>4</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:35.858111000+01:59" />
+<Execution ProcessID="1428" ThreadID="3416" ProcessorID="0" KernelTime="765" UserTime="2340" />
+</System>
+<EventData>
+<Data Name="ProcessID">    3856</Data>
+<Data Name="ParentProcessID">    1428</Data>
+<Data Name="ImageName">\Device\HarddiskVolume2\argos\herramientas\python\python.exe</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Process" Guid="{22fb2cd6-0e7b-422b-a0c7-2fad1fd0e716}" />
+<EventID>3</EventID>
+<Version>1</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:35.859369400+01:59" />
+<Execution ProcessID="1428" ThreadID="3416" ProcessorID="0" KernelTime="765" UserTime="2340" />
+</System>
+<EventData>
+<Data Name="ProcessID">    3856</Data>
+<Data Name="ThreadID">    3740</Data>
+<Data Name="Win32StartAddr">0x7FF660EE12A0</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Process" Guid="{22fb2cd6-0e7b-422b-a0c7-2fad1fd0e716}" />
+<EventID>3</EventID>
+<Version>1</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:35.883267500+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="0" UserTime="0" />
+</System>
+<EventData>
+<Data Name="ProcessID">    3856</Data>
+<Data Name="ThreadID">    1584</Data>
+<Data Name="Win32StartAddr">0x7FFD234A4990</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-DNS-Client" Guid="{1c95126e-7eea-49a9-a3fe-a378b03ddb4d}" />
+<EventID>3016</EventID>
+<Version>2</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:36.474196600+01:59" />
+<Execution ProcessID="1920" ThreadID="1628" ProcessorID="6" KernelTime="0" UserTime="0" />
+</System>
+<EventData>
+<Data Name="QueryName">argos-prueba2.example</Data>
+<Data Name="QueryType">       1</Data>
+<Data Name="ClientPID">    3856</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-DNS-Client" Guid="{1c95126e-7eea-49a9-a3fe-a378b03ddb4d}" />
+<EventID>3018</EventID>
+<Version>2</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:36.474200200+01:59" />
+<Execution ProcessID="1920" ThreadID="1628" ProcessorID="6" KernelTime="0" UserTime="0" />
+</System>
+<EventData>
+<Data Name="QueryName">argos-prueba2.example</Data>
+<Data Name="QueryType">       1</Data>
+<Data Name="Status">    9701</Data>
+<Data Name="ClientPID">    3856</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-DNS-Client" Guid="{1c95126e-7eea-49a9-a3fe-a378b03ddb4d}" />
+<EventID>3016</EventID>
+<Version>2</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:36.474202600+01:59" />
+<Execution ProcessID="1920" ThreadID="1628" ProcessorID="6" KernelTime="0" UserTime="0" />
+</System>
+<EventData>
+<Data Name="QueryName">argos-prueba2.example</Data>
+<Data Name="QueryType">      28</Data>
+<Data Name="ClientPID">    3856</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-DNS-Client" Guid="{1c95126e-7eea-49a9-a3fe-a378b03ddb4d}" />
+<EventID>3018</EventID>
+<Version>2</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:36.474203600+01:59" />
+<Execution ProcessID="1920" ThreadID="1628" ProcessorID="6" KernelTime="0" UserTime="0" />
+</System>
+<EventData>
+<Data Name="QueryName">argos-prueba2.example</Data>
+<Data Name="QueryType">      28</Data>
+<Data Name="Status">    9701</Data>
+<Data Name="ClientPID">    3856</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Winsock-AFD" Guid="{e53c6823-7bb8-44bb-90dc-3f86090d48a6}" />
+<EventID>1018</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:37.475910900+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="105" UserTime="105" />
+</System>
+<EventData>
+<Data Name="EnterExit">       0</Data>
+<Data Name="Endpoint">0xFFFFD30A8D14BB50</Data>
+<Data Name="BufferLength">       0</Data>
+<Data Name="Status">0x0</Data>
+<Data Name="Address">203.0.113.5:443</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Winsock-AFD" Guid="{e53c6823-7bb8-44bb-90dc-3f86090d48a6}" />
+<EventID>1017</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:37.475952500+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="105" UserTime="105" />
+</System>
+<EventData>
+<Data Name="EnterExit">       1</Data>
+<Data Name="Endpoint">0xFFFFD30A8D14BB50</Data>
+<Data Name="Status">0xC000023C</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Winsock-AFD" Guid="{e53c6823-7bb8-44bb-90dc-3f86090d48a6}" />
+<EventID>1007</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:37.476745300+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="105" UserTime="105" />
+</System>
+<EventData>
+<Data Name="EnterExit">       0</Data>
+<Data Name="Endpoint">0xFFFFD30A8C4E0DE0</Data>
+<Data Name="BufferLength">       5</Data>
+<Data Name="Status">0x0</Data>
+<Data Name="Address">203.0.113.5:53</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Winsock-AFD" Guid="{e53c6823-7bb8-44bb-90dc-3f86090d48a6}" />
+<EventID>1007</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:37.476754400+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="105" UserTime="105" />
+</System>
+<EventData>
+<Data Name="EnterExit">       1</Data>
+<Data Name="Endpoint">0xFFFFD30A8C4E0DE0</Data>
+<Data Name="BufferLength">       5</Data>
+<Data Name="Status">0xC000023C</Data>
+<Data Name="Address">203.0.113.5:53</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Winsock-AFD" Guid="{e53c6823-7bb8-44bb-90dc-3f86090d48a6}" />
+<EventID>1007</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:37.476761800+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="105" UserTime="105" />
+</System>
+<EventData>
+<Data Name="EnterExit">       0</Data>
+<Data Name="Endpoint">0xFFFFD30A8C4E0DE0</Data>
+<Data Name="BufferLength">       5</Data>
+<Data Name="Status">0x0</Data>
+<Data Name="Address">203.0.113.5:53</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Winsock-AFD" Guid="{e53c6823-7bb8-44bb-90dc-3f86090d48a6}" />
+<EventID>1007</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:37.476763700+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="105" UserTime="105" />
+</System>
+<EventData>
+<Data Name="EnterExit">       1</Data>
+<Data Name="Endpoint">0xFFFFD30A8C4E0DE0</Data>
+<Data Name="BufferLength">       0</Data>
+<Data Name="Status">0xC000023C</Data>
+<Data Name="Address">203.0.113.5:53</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Winsock-AFD" Guid="{e53c6823-7bb8-44bb-90dc-3f86090d48a6}" />
+<EventID>1018</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:37.477224800+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="105" UserTime="105" />
+</System>
+<EventData>
+<Data Name="EnterExit">       0</Data>
+<Data Name="Endpoint">0xFFFFD30A8789A910</Data>
+<Data Name="BufferLength">       0</Data>
+<Data Name="Status">0x0</Data>
+<Data Name="Address">127.0.0.1:9</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Winsock-AFD" Guid="{e53c6823-7bb8-44bb-90dc-3f86090d48a6}" />
+<EventID>1017</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:39.513310200+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="105" UserTime="105" />
+</System>
+<EventData>
+<Data Name="EnterExit">       1</Data>
+<Data Name="Endpoint">0xFFFFD30A8789A910</Data>
+<Data Name="Status">0xC0000236</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Process" Guid="{22fb2cd6-0e7b-422b-a0c7-2fad1fd0e716}" />
+<EventID>1</EventID>
+<Version>4</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:40.540720600+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="120" UserTime="105" />
+</System>
+<EventData>
+<Data Name="ProcessID">       8</Data>
+<Data Name="ParentProcessID">    3856</Data>
+<Data Name="ImageName">\Device\HarddiskVolume2\Windows\System32\PING.EXE</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Audit-API-Calls" Guid="{e02a841c-75a3-4fa7-afc8-ae09cf9b7f23}" />
+<EventID>5</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:40.541055200+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="120" UserTime="105" />
+</System>
+<EventData>
+<Data Name="TargetProcessId">    3856</Data>
+<Data Name="DesiredAccess">    1024</Data>
+<Data Name="ReturnCode">       0</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Process" Guid="{22fb2cd6-0e7b-422b-a0c7-2fad1fd0e716}" />
+<EventID>3</EventID>
+<Version>1</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:40.542181700+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="120" UserTime="105" />
+</System>
+<EventData>
+<Data Name="ProcessID">       8</Data>
+<Data Name="ThreadID">    2216</Data>
+<Data Name="Win32StartAddr">0x7FF694851300</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Audit-API-Calls" Guid="{e02a841c-75a3-4fa7-afc8-ae09cf9b7f23}" />
+<EventID>5</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:40.542193400+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="120" UserTime="105" />
+</System>
+<EventData>
+<Data Name="TargetProcessId">       8</Data>
+<Data Name="DesiredAccess">       0</Data>
+<Data Name="ReturnCode">       0</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Audit-API-Calls" Guid="{e02a841c-75a3-4fa7-afc8-ae09cf9b7f23}" />
+<EventID>5</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:40.548358200+01:59" />
+<Execution ProcessID="2696" ThreadID="3800" ProcessorID="2" KernelTime="45" UserTime="15" />
+</System>
+<EventData>
+<Data Name="TargetProcessId">       8</Data>
+<Data Name="DesiredAccess">       2</Data>
+<Data Name="ReturnCode">       0</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Process" Guid="{22fb2cd6-0e7b-422b-a0c7-2fad1fd0e716}" />
+<EventID>3</EventID>
+<Version>1</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:40.559068100+01:59" />
+<Execution ProcessID="4" ThreadID="104" ProcessorID="4" KernelTime="120" UserTime="0" />
+</System>
+<EventData>
+<Data Name="ProcessID">       8</Data>
+<Data Name="ThreadID">    1312</Data>
+<Data Name="Win32StartAddr">0x7FFD234A4990</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Audit-API-Calls" Guid="{e02a841c-75a3-4fa7-afc8-ae09cf9b7f23}" />
+<EventID>5</EventID>
+<Version>0</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:42.047004300+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="120" UserTime="105" />
+</System>
+<EventData>
+<Data Name="TargetProcessId">       8</Data>
+<Data Name="DesiredAccess">    1066</Data>
+<Data Name="ReturnCode">       0</Data>
+</EventData>
+</Event>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-Kernel-Process" Guid="{22fb2cd6-0e7b-422b-a0c7-2fad1fd0e716}" />
+<EventID>3</EventID>
+<Version>1</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:42.047578700+01:59" />
+<Execution ProcessID="3856" ThreadID="3740" ProcessorID="2" KernelTime="120" UserTime="105" />
+</System>
+<EventData>
+<Data Name="ProcessID">       8</Data>
+<Data Name="ThreadID">    3960</Data>
+<Data Name="Win32StartAddr">0x7FFD21C20E50</Data>
+</EventData>
+</Event>
+</Events>
+'''
+PROVEEDORES_ESPERADOS = [
+    '"Microsoft-Windows-DNS-Client" 0xFFFFFFFFFFFFFFFF 0xFF', '"Microsoft-Windows-Winsock-AFD" 0xFFFFFFFFFFFFFFFF 0xFF',
+    '"Microsoft-Windows-Kernel-Audit-API-Calls" 0xFFFFFFFFFFFFFFFF 0xFF', '"Microsoft-Windows-Kernel-Process" 0x30 0xFF',
+]
+
+
+def etw_falso(xml=XML_ETW, fallo=None):
+    """Hace de logman y de tracerpt (analiza.ejecutar_etw) SIN tocar el equipo: .llamadas dice qué se pidió y en qué orden. `fallo` es la acción que falla:
+    create, start, stop o tracerpt. Como en el de verdad, el .etl nace al parar y el XML al convertir."""
+    llamadas = []
+
+    def ejecutar(orden, espera=60, cwd=None):
+        assert Path(orden[0]).parent == analiza.SISTEMA32, orden  # con ruta completa: no se busca en la carpeta de trabajo
+        programa = Path(orden[0]).stem.lower()
+        accion = orden[1] if programa == "logman" else programa
+        llamadas.append(accion)
+        if accion == "stop":  # si parar falla porque la muestra ya paró la sesión, el .etl está igualmente
+            ejecutar.etl.write_bytes(b"ETL binario: el invitado no lo copia")
+        if fallo == accion:
+            raise analiza.Fallo(f"{programa} terminó con código 5: Acceso denegado")
+        if accion == "create":
+            assert orden[2:5] == ["trace", "argos", "-ow"] and orden[orden.index("-nb") + 1:orden.index("-nb") + 3] == ["16", "256"], orden
+            assert Path(orden[orden.index("-o") + 1]).name == "argos.etl"
+            assert Path(orden[orden.index("-pf") + 1]).read_text(encoding="ascii").splitlines() == PROVEEDORES_ESPERADOS
+            ejecutar.etl = Path(orden[orden.index("-o") + 1]).with_name("argos_000001.etl")
+        elif accion == "tracerpt":
+            assert Path(orden[1]) == ejecutar.etl and orden[orden.index("-of") + 1] == "XML" and cwd == ejecutar.etl.parent
+            Path(orden[orden.index("-o") + 1]).write_text(xml, encoding="utf-8")
+        return ""
+
+    ejecutar.llamadas = llamadas
+    return ejecutar
+
 def zip_aes(ruta, miembros, clave="prueba"):
     with pyzipper.AESZipFile(ruta, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as z:
         z.setpassword(clave.encode())
@@ -726,9 +1290,12 @@ def zip_aes(ruta, miembros, clave="prueba"):
             z.writestr(nombre, contenido)
 
 
-def invitado(nombre, miembros, clave="prueba", desechable=False, trabajo_nombre="trabajo", suelto=None, **kw):
-    """Prepara una entrada con su zip y config y corre analiza.main; devuelve (fin.json, resultados, trabajo, llamadas a apagar/eula).
-    suelto=(nombre, bytes): en vez del zip, ese fichero suelto (con clave None)."""
+noriben_real, etw_real = analiza.ejecutar_noriben, analiza.ejecutar_etw  # los de verdad: invitado() pone en su lugar el de mentira
+
+
+def invitado(nombre, miembros, clave="prueba", desechable=False, trabajo_nombre="trabajo", suelto=None, etw=None, **kw):
+    """Prepara una entrada con su zip y config y corre analiza.main; devuelve (fin.json, código, resultados, trabajo, llamadas a apagar/eula).
+    suelto=(nombre, bytes): en vez del zip, ese fichero suelto (con clave None). etw: el logman/tracerpt de mentira (etw_falso()); además de lo suyo, apunta cuándo corre Noriben."""
     base = tmp / nombre
     entrada, resultados, trabajo = base / "entrada", base / "resultados", base / trabajo_nombre
     entrada.mkdir(parents=True)
@@ -742,6 +1309,9 @@ def invitado(nombre, miembros, clave="prueba", desechable=False, trabajo_nombre=
     (entrada / "config.json").write_text(json.dumps(config))
     llamadas = []
     analiza.apagar, analiza.aceptar_eula = lambda: llamadas.append("apagar"), lambda: llamadas.append("eula")  # JAMÁS el de verdad: apagaría ESTE equipo
+    etw = etw or etw_falso()
+    analiza.ejecutar_etw = etw  # ni el de verdad: abriría una sesión de seguimiento en ESTE equipo
+    analiza.ejecutar_noriben = lambda *a, **k: etw.llamadas.append("noriben") or noriben_real(*a, **k)
     codigo = analiza.main(entrada, resultados)
     fin = json.loads((resultados / "fin.json").read_text(encoding="utf-8"))
     return fin, codigo, resultados, trabajo, llamadas
@@ -750,8 +1320,8 @@ def invitado(nombre, miembros, clave="prueba", desechable=False, trabajo_nombre=
 fin, codigo, resultados, trabajo, llamadas = invitado("ok", {"prueba.cmd": "@echo hola"})
 assert fin == {"estado": "ok", "motivo": ""} and codigo == 0 and llamadas == [], (fin, llamadas)
 copiados = sorted(f.name for f in resultados.iterdir())
-# Solo los registros de texto de Noriben (+ su consola y fin.json): ni el .pml binario ni lo que soltó la muestra ni la muestra
-assert copiados == ["Noriben_t.csv", "Noriben_t.json", "Noriben_t.txt", "consola.txt", "fin.json"], copiados
+# Solo los registros de texto de Noriben (+ su consola, etw.json y fin.json): ni el .pml binario ni lo que soltó la muestra ni la muestra
+assert copiados == ["Noriben_t.csv", "Noriben_t.json", "Noriben_t.txt", "consola.txt", "etw.json", "fin.json"], copiados
 informe = (resultados / "Noriben_t.txt").read_bytes().decode("utf-8")
 # Noriben recibe en --cmd el lanzador (no la muestra), con la cuenta alargada lo que tarda Procmon en grabar (10 + 20 s)
 assert f"cmd={trabajo / 'lanza-muestra.cmd'} existe=True timeout=30" in informe, informe
@@ -833,6 +1403,136 @@ herr_cli = herramientas_falsas(base / "herramientas")
 r = subprocess.run([sys.executable, "-I", str(dinamico.SCRIPT_INVITADO), str(base / "entrada"), str(base / "resultados")], capture_output=True, text=True)
 assert r.returncode == 0, r.stderr
 assert json.loads((base / "resultados" / "fin.json").read_text())["estado"] == "ok" and (base / "trabajo" / "muestra" / "calc.exe").read_bytes() == b"MZ"
+
+# 6c. ETW dentro del Espacio aislado: del XML de tracerpt al etw.json. Con el trozo real de arriba: solo sale lo que importa, de todo el sistema, con la hora local
+xml_etw = tmp / "tracerpt.xml"
+xml_etw.write_text(XML_ETW, encoding="utf-8")
+leido = analiza.leer_etw(xml_etw)
+assert leido["procesos"] == [
+    {"pid": "3856", "padre": "1428", "imagen": "python.exe", "hora": "00:10:35,8581110"},  # la imagen sin la ruta de dispositivo
+    {"pid": "8", "padre": "3856", "imagen": "PING.EXE", "hora": "00:10:40,5407206"},
+], leido["procesos"]
+# De los hilos: ni el primero de un proceso nuevo (lo crea su padre: 1428 a 3856, 3856 a 8), ni uno propio (3856 a 3856), ni los de System (pid 4); queda el remoto
+assert leido["hilos_remotos"] == [{"pid": "3856", "destino": "8", "hilo": "3960", "inicio": "0x7FFD21C20E50", "hora": "00:10:42,0475787"}], leido["hilos_remotos"]
+# DNS: el pid es el de ClientPID (3856), no el de la cabecera (1920, Dnscache); la consulta y su resultado son un solo evento con su estado
+assert leido["dns"] == [
+    {"pid": "3856", "nombre": "argos-prueba2.example", "tipo": "1", "estado": "9701", "hora": "00:10:36,4741966"},
+    {"pid": "3856", "nombre": "argos-prueba2.example", "tipo": "28", "estado": "9701", "hora": "00:10:36,4742026"},
+], leido["dns"]
+# Red: TCP con el estado del connect (el 1017 de su Endpoint); UDP con el del envío, y el segundo evento de salida del mismo envío (casi igual) no se repite; la entrada
+# del pid 1920 (un envío al DNS local) está porque aquí no se sabe aún cuál es la muestra
+assert leido["red"] == [
+    {"pid": "1920", "protocolo": "UDP", "direccion": "[::ffff:127.0.0.1]:53", "estado": "0x0", "hora": "00:10:34,6679782"},
+    {"pid": "3856", "protocolo": "TCP", "direccion": "203.0.113.5:443", "estado": "0xC000023C", "hora": "00:10:37,4759109"},
+    {"pid": "3856", "protocolo": "UDP", "direccion": "203.0.113.5:53", "estado": "0xC000023C", "hora": "00:10:37,4767544"},
+    {"pid": "3856", "protocolo": "TCP", "direccion": "127.0.0.1:9", "estado": "0xC0000236", "hora": "00:10:37,4772248"},
+], leido["red"]
+# Accesos: solo con permiso de crear hilos, operar en memoria o escribir en ella (2, 8, 32), y no a uno mismo; de 3856 a 8 con 0 y de 3856 a 3856 no sale nada
+assert leido["accesos"] == [
+    {"pid": "2696", "destino": "8", "permisos": "2", "hora": "00:10:40,5483582"},
+    {"pid": "3856", "destino": "8", "permisos": "1066", "hora": "00:10:42,0470043"},
+], leido["accesos"]
+assert leido["recortado"] is False and sorted(leido) == ["accesos", "dns", "hilos_remotos", "procesos", "recortado", "red"]
+assert json.loads(json.dumps(leido)) == leido
+# Topes: pasadas ETW_TOPE_LISTA entradas se recorta y se dice; cada texto, a ETW_TOPE_CADENA
+tope_lista, tope_cadena = analiza.ETW_TOPE_LISTA, analiza.ETW_TOPE_CADENA
+analiza.ETW_TOPE_LISTA, analiza.ETW_TOPE_CADENA = 3, 10
+corto = analiza.leer_etw(xml_etw)
+assert corto["recortado"] is True and len(corto["red"]) == 3 and len(corto["procesos"]) == 2, corto
+assert all(len(valor) <= 10 for lista in ("procesos", "dns", "red", "accesos", "hilos_remotos") for e in corto[lista] for valor in e.values()), corto
+assert corto["dns"][0]["nombre"] == "argos-prue"
+analiza.ETW_TOPE_LISTA, analiza.ETW_TOPE_CADENA = tope_lista, tope_cadena
+# Un XML demasiado grande no se lee; uno roto da ParseError (y parar_etw lo anota); un evento con otra forma se salta sin tumbar el resto
+tope_xml = analiza.ETW_TOPE_XML
+analiza.ETW_TOPE_XML = 100
+try:
+    analiza.leer_etw(xml_etw)
+    raise AssertionError("un XML enorme debía rechazarse")
+except analiza.Fallo as error:
+    assert "demasiado grande" in str(error)
+analiza.ETW_TOPE_XML = tope_xml
+roto = tmp / "roto.xml"
+roto.write_text(XML_ETW[:3000], encoding="utf-8")
+try:
+    analiza.leer_etw(roto)
+    raise AssertionError("un XML cortado debía fallar")
+except ET.ParseError:
+    pass
+raro = XML_ETW.replace("</Events>", """<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-DNS-Client" />
+<EventID>3018</EventID><TimeCreated SystemTime="no es una hora" /><Execution ProcessID="1" /></System><EventData><Data Name="QueryName">x</Data></EventData></Event></Events>""")
+(tmp / "raro.xml").write_text(raro, encoding="utf-8")
+assert analiza.leer_etw(tmp / "raro.xml") == leido
+
+# ...y el flujo de analiza.main con ETW de mentira (JAMÁS el de verdad: abriría una sesión de seguimiento en ESTE equipo). Máquina desechable: se inicia ANTES de Noriben,
+# se para DESPUÉS y a resultados solo va etw.json (ni el .etl, ni el XML, ni el fichero de proveedores)
+etw = etw_falso()
+fin, codigo, resultados, trabajo, llamadas = invitado("etw-ok", {"prueba.cmd": "@echo hola"}, desechable=True, etw=etw)
+assert fin == {"estado": "ok", "motivo": ""} and llamadas == ["eula", "apagar"], (fin, llamadas)
+assert etw.llamadas == ["create", "start", "noriben", "stop", "tracerpt"], etw.llamadas
+assert sorted(f.name for f in resultados.iterdir()) == ["Noriben_t.csv", "Noriben_t.json", "Noriben_t.txt", "consola.txt", "etw.json", "fin.json"]
+assert json.loads((resultados / "etw.json").read_text(encoding="utf-8")) == leido
+assert "[argos]" not in (resultados / "consola.txt").read_text() and (trabajo / "argos_000001.etl").is_file()  # el .etl y el XML se quedan en la máquina desechable
+# Lo que falla se anota en consola.txt y en etw.json, y el análisis sigue: crear, iniciar, parar (la muestra pudo pararla: aun así hay .etl) o convertir
+for accion, esperado in (("create", ["create", "noriben"]), ("start", ["create", "start", "noriben"]), ("tracerpt", ["create", "start", "noriben", "stop", "tracerpt"])):
+    etw = etw_falso(fallo=accion)
+    fin, codigo, resultados, trabajo, llamadas = invitado(f"etw-falla-{accion}", {"prueba.cmd": "@echo hola"}, desechable=True, etw=etw)
+    assert fin == {"estado": "ok", "motivo": ""} and etw.llamadas == esperado, (accion, fin, etw.llamadas)
+    assert json.loads((resultados / "etw.json").read_text(encoding="utf-8")) == {"error": f"{'tracerpt' if accion == 'tracerpt' else 'logman'} terminó con código 5: Acceso denegado"}
+    assert "[argos] ETW: " in (resultados / "consola.txt").read_text() and (resultados / "Noriben_t.txt").is_file()
+    assert not any(f.suffix == ".etl" for f in resultados.iterdir()) and not (resultados / "argos.xml").exists()
+etw = etw_falso(fallo="stop")
+fin, codigo, resultados, trabajo, llamadas = invitado("etw-parada", {"prueba.cmd": "@echo hola"}, desechable=True, etw=etw)
+guardado = json.loads((resultados / "etw.json").read_text(encoding="utf-8"))
+assert fin["estado"] == "ok" and etw.llamadas[-2:] == ["stop", "tracerpt"] and guardado["red"] == leido["red"], etw.llamadas  # los eventos de antes se aprovechan...
+assert "¿la paró la muestra?" in guardado["aviso"] and guardado["aviso"] in (resultados / "consola.txt").read_text()  # ...y se avisa de que faltarán
+# XML que tracerpt dejó roto: {"error"} con el tipo del fallo
+fin, codigo, resultados, trabajo, llamadas = invitado("etw-xml-roto", {"prueba.cmd": "@echo hola"}, desechable=True, etw=etw_falso(xml=XML_ETW[:3000]))
+assert fin["estado"] == "ok" and json.loads((resultados / "etw.json").read_text(encoding="utf-8"))["error"].startswith("ParseError: "), fin
+# Si Noriben falla, ETW se para igualmente y el motivo sigue siendo la última línea de Noriben, no la nota de ETW
+etw = etw_falso(fallo="start")
+fin, codigo, resultados, trabajo, llamadas = invitado("etw-noriben-falla", {"prueba.cmd": "x"}, desechable=True, etw=etw, codigo_salida=2)
+assert fin["estado"] == "error" and "código 2" in fin["motivo"] and "Noriben falso" in fin["motivo"] and "ETW" not in fin["motivo"], fin
+etw = etw_falso()
+fin, codigo, resultados, trabajo, llamadas = invitado("etw-noriben-falla2", {"prueba.cmd": "x"}, desechable=True, etw=etw, codigo_salida=2)
+assert fin["estado"] == "error" and etw.llamadas == ["create", "start", "noriben", "stop", "tracerpt"] and (resultados / "etw.json").is_file(), (fin, etw.llamadas)
+# Sin Noriben ni Procmon: también se para
+etw = etw_falso()
+fin = invitado("etw-sin-noriben", {"prueba.cmd": "x"}, desechable=True, etw=etw, con_noriben=False)[0]
+assert fin["estado"] == "error" and etw.llamadas == ["create", "start", "noriben", "stop", "tracerpt"], (fin, etw.llamadas)
+# Una contraseña mala falla antes de Noriben: ETW ni se inicia
+etw = etw_falso()
+fin = invitado("etw-clave", {"prueba.cmd": "x"}, clave="otra", desechable=True, etw=etw)[0]
+assert fin["motivo"] == "contraseña incorrecta" and etw.llamadas == [], etw.llamadas
+# En una máquina que NO es desechable (a mano en el anfitrión) no se toca ETW: etw.json lo dice
+etw = etw_falso()
+fin, codigo, resultados, trabajo, llamadas = invitado("etw-no-desechable", {"prueba.cmd": "@echo hola"}, etw=etw)
+assert fin["estado"] == "ok" and etw.llamadas == ["noriben"], etw.llamadas
+assert json.loads((resultados / "etw.json").read_text(encoding="utf-8")) == {"error": "no se graba ETW fuera de una máquina desechable"}
+
+# ejecutar_etw de verdad (con cmd.exe en vez de logman): la salida, el código de salida, el tiempo y un programa que no existe
+cmd_exe = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe")
+assert etw_real([cmd_exe, "/c", "echo hola   mundo"]) == "hola mundo"
+for orden, trozo in (([cmd_exe, "/c", "echo roto & exit 3"], "terminó con código 3: roto"), ([sys.executable, "-c", "import time; time.sleep(20)"], "no terminó en 1 s"),
+                     ([str(tmp / "no-existe.exe")], "no se pudo lanzar no-existe")):
+    try:
+        etw_real(orden, 1)
+        raise AssertionError(f"{orden} debía fallar")
+    except analiza.Fallo as error:
+        assert trozo in str(error), (trozo, error)
+# ...y el etw.json de esa prueba, de punta a punta con informe(): ver 6d
+carpeta_etw_real = tmp / "inf-etw-real"
+noriben_json(carpeta_etw_real, [evento_proceso("lanza", "1", "C:\\argos-trabajo\\muestra\\x.exe", "1428")], red=[])
+(carpeta_etw_real / "etw.json").write_text(json.dumps(leido), encoding="utf-8")
+r = dinamico.informe(carpeta_etw_real)
+# python.exe (3856, nieto de la raíz por ETW) crea un hilo remoto en ping.exe (8), que ES hijo suyo: sale como inyección aunque ya estuviera en el árbol
+assert r["procesos"][0] == {"pid": "8", "padre": "python.exe", "orden": "INYECCIÓN: hilo remoto en PING.EXE (pid 8) desde python.exe (pid 3856), inicio 0x7FFD21C20E50"}, r["procesos"]
+assert r["de_la_muestra"]["procesos"] == 2 and r["totales"]["procesos"] == 1 + 1 + 2, (r["de_la_muestra"], r["totales"])  # + el evento de Noriben de la raíz; totales: 1 + hilos + accesos
+assert [(i["protocolo"], i["proceso"], i["servidor"]) for i in r["red"]] == [
+    ("DNS", "python.exe", "argos-prueba2.example (A) (sin respuesta)"), ("DNS", "python.exe", "argos-prueba2.example (AAAA) (sin respuesta)"),
+    ("TCP", "python.exe", "203.0.113.5:443 (red inalcanzable)"), ("UDP", "python.exe", "203.0.113.5:53 (red inalcanzable)"), ("TCP", "python.exe", "127.0.0.1:9 (conexión rechazada)"),
+], r["red"]
+assert all(i["direccion"] == "intento" for i in r["red"]) and r["hosts"] == ["203.0.113.5", "127.0.0.1", "argos-prueba2.example"], r["hosts"]
+assert r["de_la_muestra"]["red"] == 5 and r["totales"]["red"] == 0 + 4 + 2 and r["recortado"] is False
 
 # 7. argos actualiza: lo nuevo del análisis dinámico, con la misma forma que lo que ya había (pendientes, huella, firma) y sin red
 herramientas.INVITADO = tmp / "descargas-invitado"
