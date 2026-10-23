@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 
 from argos import __main__ as principal
-from argos import __version__, actualiza, enlinea, listas
+from argos import __version__, actualiza, analisis, enlinea, listas
 from argos.actualiza import Pendiente
 
 CLAVE_AB, CLAVE_VT = "clave-secreta-ab-1234", "clave-secreta-vt-5678"
@@ -377,6 +377,14 @@ with tempfile.TemporaryDirectory(prefix="argos-test-indicadores-") as nombre_tmp
         r = estado("URLhaus", uh=(200, ok | {"url_count": "x\x1b[31m", "firstseen": "\x1b[31mayer" + "z" * 200, "urls": [{"url_status": "online", "tags": ["\x1b[31mrojo", 7, "a" * 100]}]}))
         assert r["estado"] == "malware" and "1 URL en URLhaus" in r["detalle"] and "\x1b" not in r["detalle"] and "…" in r["detalle"] and "7" not in r["detalle"], r
         assert estado("URLhaus") == {"estado": "no figura", "detalle": "no figura"}
+        # Calvo, 23-10: un host que URLhaus tuvo sale en rojo solo si alguna de sus URL sigue en línea; si no, «visto antes», sin alarma
+        visto = {"query_status": "ok", "url_count": "2", "urls": [{"url_status": "offline", "date_added": "2026-10-20", "tags": ["cowrie", "honeypot"]},
+                                                                 {"url_status": "offline", "date_added": "2026-10-21", "tags": None}]}
+        assert estado("URLhaus", uh=(200, visto)) == {
+            "estado": "visto antes", "detalle": "estuvo en URLhaus: 2 URL, ninguna activa, última añadida el 2026-10-21, etiquetas: cowrie, honeypot"}
+        r = estado("URLhaus", uh=(200, visto | {"url_count": "4"}))  # el servicio detalla menos de las que cuenta: no se afirma lo que no se vio
+        assert r["estado"] == "visto antes" and "ninguna activa (el servicio detalla 2 de ellas)" in r["detalle"], r
+        assert estado("URLhaus", uh=(200, visto | {"urls": [{"url_status": "online"}]}))["estado"] == "malware"  # una sola activa ya es alarma
         assert estado("URLhaus", uh=(200, {"query_status": "invalid_host"})) == {"estado": "error", "detalle": "respondió invalid_host"}
         for raro in ({"query_status": "ok"}, {"query_status": "ok", "urls": []}, {"query_status": "ok", "urls": "x"}, {"query_status": "ok", "urls": 5}, {"query_status": "ok", "urls": ["x"]}, {"nada": 1}, []):
             r = estado("URLhaus", uh=(200, raro))
@@ -463,6 +471,23 @@ with tempfile.TemporaryDirectory(prefix="argos-test-indicadores-") as nombre_tmp
                      "http://127.0.0.1/x", "169.254.169.254", "http://[::1]/x", "100.64.0.1"]:
             resultado = enlinea.reputacion(malo)
             assert list(resultado) == SERVICIOS and all(r["estado"] == "error" and "no sale del equipo" in r["detalle"] for r in resultado.values()), (malo, resultado)
+        # 7.9 analisis.indicadores(): los hosts de la muestra, sin repetir y con tope; las IP privadas y lo mal formado no se consultan; sin_red no pregunta en línea
+        consultados_local, consultados_red = [], []
+        listas_real, reputacion_real = listas.indicador, enlinea.reputacion
+        listas.indicador = lambda host: consultados_local.append(host) or ([], {"URLhaus": "2026-10-22"})
+        enlinea.reputacion = lambda host: consultados_red.append(host) or {"VirusTotal": {"estado": "no figura", "detalle": "no figura"}}
+        try:
+            r = analisis.indicadores(["h0.example", "H0.example.", "10.0.0.1", "no vale", *[f"h{i}.example" for i in range(1, 25)]], sin_red=True)
+            assert r["recortado"] is True and len(r["hosts"]) == 22, r  # 20 consultados + la IP privada y lo mal formado, que no cuentan para el tope
+            assert [f["host"] for f in r["hosts"][:3]] == ["h0.example", "10.0.0.1", "no vale"], r["hosts"][:3]
+            assert r["hosts"][1]["motivo"] and "privada o reservada" in r["hosts"][1]["motivo"] and "bien formados" in r["hosts"][2]["motivo"], r["hosts"][1:3]
+            assert all(f["en_linea"] is None for f in r["hosts"]) and consultados_red == []  # sin_red: no sale ningún host
+            assert len(consultados_local) == 20 and consultados_local[0] == "h0.example" and "no vale" not in consultados_local, consultados_local
+            r = analisis.indicadores(["h0.example", "h1.example"], sin_red=False)
+            assert consultados_red == ["h0.example", "h1.example"] and r["hosts"][0]["en_linea"]["VirusTotal"]["estado"] == "no figura", r
+            assert json.loads(json.dumps(r)) == r
+        finally:
+            listas.indicador, enlinea.reputacion = listas_real, reputacion_real
     finally:
         listas.CARPETA = carpeta_real
         enlinea.abrir = abrir_real

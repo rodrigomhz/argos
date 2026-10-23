@@ -87,9 +87,18 @@ def mostrar_indicador(valor, sin_red):
     except ValueError:
         sys.exit(f"error: «{visible(valor)}» no es un dominio, una IP, ip:puerto ni una URL bien formados")
     print(visible(f"Indicador: {normal} ({tipo})"))
-    local = listas.indicador(valor)
+    mostrar_listas(listas.indicador(valor))
+    if sin_red:
+        print("En línea: omitido (--sin-red)")
+        return
+    print("En línea (solo sale el host, nunca la ruta de una URL ni ningún fichero):")
+    mostrar_servicios(enlinea.reputacion(valor))
+
+
+def mostrar_listas(local, sangria=""):
+    """Lo que dicen las listas locales de indicadores (lo que da listas.indicador: None si no hay ninguna descargada), una lista por línea y con el resto de coincidencias debajo."""
     for i, (lista, fichero) in enumerate(listas.LISTAS_INDICADORES):
-        margen = "Listas:  " if i == 0 else "         "
+        margen = sangria + ("Listas:  " if i == 0 else "         ")
         if local is None or lista not in local[1]:
             print(f"{margen}{lista}: no disponible (falta {fichero}; ejecuta «argos actualiza»)")
             continue
@@ -99,13 +108,13 @@ def mostrar_indicador(valor, sin_red):
             textos[MOSTRAR_COINCIDENCIAS:] = [f"… y {resto} más"]
         print(visible(f"{margen}{lista} (lista del {local[1][lista]}): {textos[0]}"))
         for texto in textos[1:]:
-            print(visible(f"           {texto}"))
-    if sin_red:
-        print("En línea: omitido (--sin-red)")
-        return
-    print("En línea (solo sale el host, nunca la ruta de una URL ni ningún fichero):")
-    for servicio, resultado in enlinea.reputacion(valor).items():
-        print(visible(f"         {servicio}: {resultado['detalle']}"))
+            print(visible(f"{sangria}           {texto}"))
+
+
+def mostrar_servicios(servicios, sangria=""):
+    """Lo que dice cada servicio en línea de un indicador de red (enlinea.reputacion), una línea por servicio."""
+    for servicio, resultado in servicios.items():
+        print(visible(f"{sangria}         {servicio}: {resultado['detalle']}"))
 
 
 def mostrar_defender(antivirus):
@@ -213,8 +222,32 @@ def tiempo_valido(texto):
     return tiempo
 
 
-def mostrar_dinamico(resultado):
-    """Dónde quedaron los resultados, cómo acabó y qué hizo la muestra según Noriben. Todo lo que vuelve del Espacio aislado es dato no fiable: se imprime escapado."""
+def mostrar_indicadores(hosts, sin_red):
+    """La sección «Indicadores» del dinámico: cada host que tocó la muestra, con lo que dicen las listas locales y, salvo con sin_red, los servicios en línea.
+    Los hosts los eligió la muestra y lo que dicen los servicios es de un tercero: todo se imprime con visible()."""
+    resultado = analisis.indicadores(hosts, sin_red)
+    if not resultado["hosts"]:
+        print(f"{'Indicadores:':<13}la muestra no intentó contactar con ningún host")
+        return
+    en_linea = "omitido (--sin-red)" if sin_red else "URLhaus, ThreatFox y VirusTotal; solo sale el host"
+    print(f"{'Indicadores:':<13}{len(resultado['hosts'])} de la muestra contrastados con las listas locales de URLhaus y ThreatFox; en línea: {en_linea}")
+    for fila in resultado["hosts"]:
+        print("  " + visible(str(fila["host"])))
+        if fila["motivo"]:
+            print(visible(f"    no se consulta ({fila['motivo']})"))
+            continue
+        mostrar_listas(fila["listas"], "    ")
+        if fila["en_linea"] is not None:
+            print("    En línea:")
+            mostrar_servicios(fila["en_linea"], "    ")
+    if resultado["recortado"]:
+        print(f"  … y más hosts: solo se consultan los primeros {analisis.TOPE_INDICADORES}")
+
+
+def mostrar_dinamico(resultado, sin_red=True):
+    """Dónde quedaron los resultados, cómo acabó y qué hizo la muestra según Noriben. Todo lo que vuelve del Espacio aislado es dato no fiable: se imprime escapado.
+
+    Tras «Red», «Indicadores»: los hosts de la muestra contra las listas locales y, salvo con sin_red, en línea. Por defecto sin red: quien no lo diga no saca ningún host."""
     motivo = f" ({visible(resultado['motivo'])})" if resultado["motivo"] else ""
     print(f"Resultados:  {resultado['resultados']}")
     print(f"Estado:      {resultado['estado']}{motivo}")
@@ -232,6 +265,7 @@ def mostrar_dinamico(resultado):
                 print("  " + visible(linea(entrada)))
             if propios > MOSTRAR_LINEAS:
                 print(f"  … y {propios - MOSTRAR_LINEAS} más (todo en {nombre})")
+        mostrar_indicadores(informe.get("hosts_muestra", []), sin_red)
     print("Los resultados los ha escrito el Espacio aislado, que ejecutó la muestra: son datos no fiables. Léelos como texto y no los abras con nada que los interprete.")
 
 
@@ -245,6 +279,7 @@ def main():
     din.add_argument("fichero", help="la muestra: entra al Espacio aislado tal cual (con --clave, el zip cifrado, que se abre allí dentro; sin ella, el fichero suelto) y nunca se abre en este equipo")
     din.add_argument("--clave", help="contraseña del zip cifrado; sin ella, el fichero entra suelto y se ejecuta tal cual (un .exe, o un zip sin contraseña como un fichero más)")
     din.add_argument("--tiempo", type=tiempo_valido, default=dinamico.TIEMPO, help=f"segundos que Process Monitor graba la ejecución (por defecto {dinamico.TIEMPO})")
+    din.add_argument("--sin-red", action="store_true", help="no consulta en línea los hosts que tocó la muestra: solo las listas locales de URLhaus y ThreatFox")
     ind = ordenes.add_parser("indicador", help="mira un dominio, una IP o una URL en las listas locales de URLhaus y ThreatFox (abuse.ch) y, en línea, en esos servicios y VirusTotal")
     ind.add_argument("valor", help="un dominio, una IP, ip:puerto o una URL; en línea solo sale su host (de una URL, sin ruta ni consulta)")
     ind.add_argument("--sin-red", action="store_true", help="solo las listas locales: no consulta ningún servicio")
@@ -276,7 +311,7 @@ def main():
             resultado = dinamico.analizar(args.fichero, args.clave, args.tiempo)
         except dinamico.ErrorDinamico as error:
             sys.exit(f"error: {error}")
-        mostrar_dinamico(resultado)
+        mostrar_dinamico(resultado, args.sin_red)
         if resultado["estado"] != "ok":
             sys.exit(1)
         return
