@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import os
 import socket
@@ -5,13 +6,18 @@ import urllib.error
 import urllib.parse
 from http.client import HTTPException
 
-from argos import __version__
+from argos import __version__, listas
 from argos.actualiza import abrir
 
 # Consulta por huella a tres servicios. Solo sale la SHA-256: el fichero no se envía a ningún sitio
 URL_CIRCL = "https://hashlookup.circl.lu/lookup/sha256/{}"  # sin clave
 URL_MALWAREBAZAAR = "https://mb-api.abuse.ch/api/v1/"  # Auth-Key gratuita en https://auth.abuse.ch/
 URL_VIRUSTOTAL = "https://www.virustotal.com/api/v3/files/{}"  # clave gratuita: 4 consultas por minuto y 500 al día
+# Consulta por indicador de red (reputacion): a estos tres solo sale el host, nunca una URL entera
+URL_URLHAUS = "https://urlhaus-api.abuse.ch/v1/host/"  # la misma Auth-Key de MalwareBazaar
+URL_THREATFOX = "https://threatfox-api.abuse.ch/api/v1/"  # la misma Auth-Key
+URL_VIRUSTOTAL_DOMINIO = "https://www.virustotal.com/api/v3/domains/{}"
+URL_VIRUSTOTAL_IP = "https://www.virustotal.com/api/v3/ip_addresses/{}"
 
 # ponytail: 10 s es por operación del socket (conectar, cada lectura), no total; las tres consultas van una detrás de otra, así que en el peor caso
 # (todo caído) son 30 s por fichero. Lo normal es menos de 1 s por servicio. Mejorar: un hilo por servicio y un plazo total
@@ -104,7 +110,12 @@ def malwarebazaar(sha256, clave):
 
 
 def virustotal(sha256, clave):
-    codigo, datos = _pedir(URL_VIRUSTOTAL.format(sha256), {"x-apikey": clave})
+    return _virustotal(URL_VIRUSTOTAL.format(sha256), clave)
+
+
+def _virustotal(url, clave):
+    """Lo que dice VirusTotal de un fichero, un dominio o una IP: los tres traen last_analysis_stats."""
+    codigo, datos = _pedir(url, {"x-apikey": clave})
     if codigo == 404:
         return {"estado": "no figura", "detalle": "no figura"}
     if codigo != 200 or not isinstance(datos, dict):
@@ -126,25 +137,134 @@ def virustotal(sha256, clave):
     return {"estado": "malware" if malos else "conocido", "detalle": detalle}
 
 
+def _lista(valor):
+    """valor si es una lista; si no, una vacía: lo que devuelve un servicio es dato no fiable y un campo puede venir con otro tipo."""
+    return valor if isinstance(valor, list) else []
+
+
+def _ip(host):
+    """La IP (ipaddress) de un host, o None si es un nombre de dominio."""
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        return None
+
+
+def urlhaus(indicador, clave):
+    """URLhaus por host. indicador es lo que da listas.analizar: (tipo, normalizado, host); solo se envía el host."""
+    codigo, datos = _pedir(URL_URLHAUS, {"Auth-Key": clave}, urllib.parse.urlencode({"host": indicador[2]}).encode())
+    if codigo != 200 or not isinstance(datos, dict):
+        return _fallo(codigo)
+    estado = datos.get("query_status")
+    if estado == "no_results":
+        return {"estado": "no figura", "detalle": "no figura"}
+    if estado != "ok":
+        return {"estado": "error", "detalle": f"respondió {_limpio(estado)}"}
+    urls = [u for u in datos["urls"] if isinstance(u, dict)]
+    if not urls:  # «ok» sin una sola URL: o cambió la forma de la respuesta o no es un host de la lista; decir «no figura» sería arriesgado
+        raise ValueError("ok sin URL")
+    total = str(datos.get("url_count"))
+    etiquetas = sorted({t for u in urls for t in _lista(u.get("tags")) if isinstance(t, str)})
+    detalle = _con("HOST CON MALWARE CONOCIDO", [
+        f"{total if total.isdigit() else len(urls)} URL en URLhaus",
+        f"{sum(u.get('url_status') == 'online' for u in urls)} en línea",
+        datos.get("firstseen") and f"vista por primera vez el {_limpio(datos['firstseen'])}",
+        etiquetas and "etiquetas: " + ", ".join(_limpio(t, 30) for t in etiquetas[:5]),
+    ])
+    return {"estado": "malware", "detalle": detalle}
+
+
+def threatfox(indicador, clave):
+    """ThreatFox con search_ioc por el host. Sin coincidencia exacta (exact_match false): devuelve los IOC que lo contienen, y aquí se descartan los que solo
+    lo llevan dentro (11.2.3.4 contiene 1.2.3.4) comparando el host de cada uno."""
+    _tipo, normal, host = indicador
+    cuerpo = json.dumps({"query": "search_ioc", "search_term": host, "exact_match": False}).encode()
+    codigo, datos = _pedir(URL_THREATFOX, {"Auth-Key": clave, "Content-Type": "application/json"}, cuerpo)
+    if codigo != 200 or not isinstance(datos, dict):
+        return _fallo(codigo)
+    estado = datos.get("query_status")
+    if estado == "no_result":
+        return {"estado": "no figura", "detalle": "no figura"}
+    if estado != "ok":
+        return {"estado": "error", "detalle": f"respondió {_limpio(estado)}"}
+    if not isinstance(datos["data"], list):
+        raise ValueError("ok sin lista de IOC")
+    propios = []  # (¿es exactamente este indicador?, IOC)
+    for ioc in datos["data"]:
+        try:
+            _t, normal_ioc, host_ioc = listas.analizar(ioc["ioc"])
+        except (TypeError, KeyError, AttributeError, ValueError):  # no es un dict con un valor de red bien formado (un hash, por ejemplo)
+            continue
+        if host_ioc == host:
+            propios.append((normal_ioc == normal, ioc))
+    if not propios:
+        return {"estado": "no figura", "detalle": "no figura"}
+    valores = lambda campo: sorted({_limpio(i[campo], 30) for _, i in propios if isinstance(i.get(campo), str) and i[campo]})
+    primera = min((i["first_seen"] for _, i in propios if isinstance(i.get("first_seen"), str)), default=None)
+    familias, amenazas = valores("malware_printable"), valores("threat_type")
+    detalle = _con("IOC CONOCIDO" if any(exacto for exacto, _ in propios) else "HOST CONOCIDO", [
+        f"{len(propios)} IOC en ThreatFox",
+        familias and "familia " + ", ".join(familias[:3]),
+        amenazas and "tipo " + ", ".join(amenazas[:3]),
+        primera and f"visto por primera vez el {_limpio(primera)}",
+    ])
+    return {"estado": "malware", "detalle": detalle}
+
+
+def virustotal_red(indicador, clave):
+    """VirusTotal por dominio o por IP: el host del indicador, escapado para la ruta."""
+    host = indicador[2]
+    return _virustotal((URL_VIRUSTOTAL_IP if _ip(host) else URL_VIRUSTOTAL_DOMINIO).format(urllib.parse.quote(host, safe="")), clave)
+
+
+COMO_ABUSECH = "consíguela gratis en https://auth.abuse.ch/"
+COMO_VIRUSTOTAL = "cuenta gratuita en https://www.virustotal.com/, la clave está en tu perfil"
 # (nombre, función, variable de entorno de la clave, cómo conseguirla); el orden es el del informe
 SERVICIOS = (
     ("CIRCL", circl, None, None),
-    ("MalwareBazaar", malwarebazaar, "ARGOS_ABUSECH_KEY", "consíguela gratis en https://auth.abuse.ch/"),
-    ("VirusTotal", virustotal, "ARGOS_VT_KEY", "cuenta gratuita en https://www.virustotal.com/, la clave está en tu perfil"),
+    ("MalwareBazaar", malwarebazaar, "ARGOS_ABUSECH_KEY", COMO_ABUSECH),
+    ("VirusTotal", virustotal, "ARGOS_VT_KEY", COMO_VIRUSTOTAL),
+)
+# Lo mismo para un indicador de red: sus funciones reciben lo que da listas.analizar en vez de una huella
+SERVICIOS_RED = (
+    ("URLhaus", urlhaus, "ARGOS_ABUSECH_KEY", COMO_ABUSECH),
+    ("ThreatFox", threatfox, "ARGOS_ABUSECH_KEY", COMO_ABUSECH),
+    ("VirusTotal", virustotal_red, "ARGOS_VT_KEY", COMO_VIRUSTOTAL),
 )
 
 
 def consultar(sha256):
     """{servicio: {"estado": conocido | malware | no figura | sin clave | límite | error, "detalle": el texto para el informe}}, en el orden de SERVICIOS.
     Nunca lanza una excepción ni lleva una clave en ningún texto. Un servicio sin clave no recibe ninguna petición."""
+    return _preguntar(SERVICIOS, sha256)
+
+
+def reputacion(valor):
+    """Lo mismo que consultar() para un indicador de red (dominio, IP, ip:puerto o URL), en el orden de SERVICIOS_RED.
+
+    Solo sale el HOST: de una URL, sin su ruta ni su consulta (pueden llevar un identificador o una clave); de un ip:puerto, la IP. Lo que no sea un indicador
+    bien formado, o sea una IP privada o reservada, no sale del equipo: cada servicio queda en «error» con el motivo y sin petición."""
+    try:
+        indicador = listas.analizar(valor)
+        privada = (ip := _ip(indicador[2])) is not None and not ip.is_global
+        error = "es una IP privada o reservada: no sale del equipo" if privada else None
+    except (ValueError, AttributeError):  # AttributeError: no es ni un texto
+        error = "no es un dominio, una IP, ip:puerto ni una URL bien formados: no sale del equipo"
+    if error:
+        return {nombre: {"estado": "error", "detalle": error} for nombre, *_ in SERVICIOS_RED}
+    return _preguntar(SERVICIOS_RED, indicador)
+
+
+def _preguntar(servicios, indicador):
+    """consultar() y reputacion(): pregunta a cada servicio con lo que le toque (una huella, un indicador analizado). Nunca lanza ni lleva una clave en un texto."""
     resultados = {}
-    for nombre, consulta, variable, como in SERVICIOS:
+    for nombre, consulta, variable, como in servicios:
         clave = (os.environ.get(variable) or "").strip() if variable else None
         if variable and not clave:
             resultados[nombre] = {"estado": "sin clave", "detalle": f"sin clave ({como}; ponla con setx {variable} tu-clave, en una terminal nueva)"}
             continue
         try:
-            resultado = consulta(sha256, clave)
+            resultado = consulta(indicador, clave)
         except Exception as error:  # sin red, DNS, tiempo agotado, JSON raro...: la consulta nunca debe romper el análisis
             resultado = {"estado": "error", "detalle": _motivo(error)}
         if clave:  # por si un servicio devolviera la clave en un texto suyo

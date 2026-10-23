@@ -3,13 +3,14 @@ import sys
 from http.client import HTTPException
 from pathlib import Path
 
-from argos import __version__, analisis, dinamico, listas
+from argos import __version__, analisis, dinamico, enlinea, listas
 from argos.actualiza import actualizar, avisar
 from argos.estatico import ENTROPIA_ALTA, nombre_firmante
 
 
 MOSTRAR_CAPACIDADES = 3  # cuántas capacidades de capa se enseñan; el resto solo se cuenta
 MOSTRAR_LINEAS = 20  # cuántas líneas de cada sección del análisis dinámico se enseñan; el resto solo se cuenta
+MOSTRAR_COINCIDENCIAS = 5  # cuántas coincidencias de cada lista de indicadores se enseñan; el resto solo se cuenta
 # (cabecera, clave en dinamico.informe(), cómo se escribe una entrada). Todo lo que sale de aquí pasa luego por visible()
 LINEAS_DINAMICO = (
     ("Procesos", "procesos", lambda p: f"{p['pid']}  {p['orden']}  (padre: {p['padre']})"),
@@ -67,6 +68,44 @@ def mostrar_en_linea(consultas):
     print("En línea (solo sale la huella, nunca el fichero):")
     for servicio, resultado in consultas.items():
         print(f"         {servicio}: {resultado['detalle']}")
+
+
+def texto_coincidencia(c):
+    """«ESTE INDICADOR FIGURA (url, malware_download, etiquetas Mozi, desde 2026-10-22)» o «EL HOST FIGURA en 8 entradas (…)»: una coincidencia de listas.indicador."""
+    etiqueta = "etiquetas" if c["lista"] == "URLhaus" else "familia"  # la «familia» de URLhaus son sus etiquetas
+    datos = ", ".join(x for x in (c["tipo"], c["amenaza"], c["familia"] and f"{etiqueta} {c['familia']}", c["fecha"] and f"desde {c['fecha']}") if x)
+    if c["coincide"] == "exacta":
+        return f"ESTE INDICADOR FIGURA ({datos})"
+    return f"EL HOST FIGURA en {c['cuantas']} {'entrada' if c['cuantas'] == 1 else 'entradas'} ({datos})"
+
+
+def mostrar_indicador(valor, sin_red):
+    """Lo que dicen de un dominio, una IP o una URL las listas locales de URLhaus y ThreatFox y, salvo con sin_red, esos servicios y VirusTotal (solo sale el host).
+    Todo lo que viene de las listas o de los servicios es dato no fiable: se imprime con visible()."""
+    try:
+        tipo, normal, _host = listas.analizar(valor)
+    except ValueError:
+        sys.exit(f"error: «{visible(valor)}» no es un dominio, una IP, ip:puerto ni una URL bien formados")
+    print(visible(f"Indicador: {normal} ({tipo})"))
+    local = listas.indicador(valor)
+    for i, (lista, fichero) in enumerate(listas.LISTAS_INDICADORES):
+        margen = "Listas:  " if i == 0 else "         "
+        if local is None or lista not in local[1]:
+            print(f"{margen}{lista}: no disponible (falta {fichero}; ejecuta «argos actualiza»)")
+            continue
+        textos = [texto_coincidencia(c) for c in local[0] if c["lista"] == lista] or ["no figura"]
+        resto = len(textos) - MOSTRAR_COINCIDENCIAS
+        if resto > 0:
+            textos[MOSTRAR_COINCIDENCIAS:] = [f"… y {resto} más"]
+        print(visible(f"{margen}{lista} (lista del {local[1][lista]}): {textos[0]}"))
+        for texto in textos[1:]:
+            print(visible(f"           {texto}"))
+    if sin_red:
+        print("En línea: omitido (--sin-red)")
+        return
+    print("En línea (solo sale el host, nunca la ruta de una URL ni ningún fichero):")
+    for servicio, resultado in enlinea.reputacion(valor).items():
+        print(visible(f"         {servicio}: {resultado['detalle']}"))
 
 
 def mostrar_defender(antivirus):
@@ -206,6 +245,9 @@ def main():
     din.add_argument("fichero", help="la muestra: entra al Espacio aislado tal cual (con --clave, el zip cifrado, que se abre allí dentro; sin ella, el fichero suelto) y nunca se abre en este equipo")
     din.add_argument("--clave", help="contraseña del zip cifrado; sin ella, el fichero entra suelto y se ejecuta tal cual (un .exe, o un zip sin contraseña como un fichero más)")
     din.add_argument("--tiempo", type=tiempo_valido, default=dinamico.TIEMPO, help=f"segundos que Process Monitor graba la ejecución (por defecto {dinamico.TIEMPO})")
+    ind = ordenes.add_parser("indicador", help="mira un dominio, una IP o una URL en las listas locales de URLhaus y ThreatFox (abuse.ch) y, en línea, en esos servicios y VirusTotal")
+    ind.add_argument("valor", help="un dominio, una IP, ip:puerto o una URL; en línea solo sale su host (de una URL, sin ruta ni consulta)")
+    ind.add_argument("--sin-red", action="store_true", help="solo las listas locales: no consulta ningún servicio")
     for orden, ayuda in (("identifica", "huella, tipo y listas de un fichero"), ("estatico", "mira dentro de un ejecutable sin ejecutarlo")):
         sub = ordenes.add_parser(orden, help=ayuda)
         sub.add_argument("fichero")
@@ -222,6 +264,9 @@ def main():
             actualizar(args.sin_circl)
         except (OSError, HTTPException) as error:  # sin red, servidor caído, disco lleno...: un mensaje, sin traza
             sys.exit(f"error: no se pudo actualizar: {error}")
+        return
+    if args.orden == "indicador":
+        mostrar_indicador(args.valor, args.sin_red)
         return
     if not Path(args.fichero).is_file():
         parser.error(f"no existe el fichero: {args.fichero}")
