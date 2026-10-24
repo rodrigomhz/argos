@@ -1,0 +1,338 @@
+# Se lanza con: python tests/test_recomposicion.py (usa el python.exe base de Windows, que lleva firma incrustada; datos inofensivos
+# generados aquí, todo en carpetas temporales; no usa la red ni las listas ni las reglas YARA de tu argos-datos; capa, Detect It Easy
+# y EMBER2024 van falsos: el motor común las calcula siempre, tardan (capa, minutos por ejecutable) y la recomposición no decide con ellas)
+import contextlib
+import hashlib
+import io
+import json
+import struct
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+import pefile
+import pyzipper
+from magika import Magika
+
+from argos import __main__ as principal
+from argos import analisis, ember, enlinea, estatico, herramientas, listas, recomposicion
+from argos.estatico import verificar_firma
+
+listas.CARPETA = Path("carpeta-que-no-existe")  # sin listas: el test no depende de ellas
+estatico.yara = lambda datos: []  # sin reglas: ninguna coincidencia, salvo donde el test lo pida
+estatico.consentimiento_muestras = lambda: 2  # puerta abierta; con 1 se cierra
+herramientas.capa = herramientas.die = lambda fichero: {"estado": "no disponible", "detalle": ""}
+ember.puntuar = lambda datos: {"estado": "no disponible", "detalle": ""}
+magika = Magika()
+analisis.Magika = lambda: magika  # el motor crea un Magika por llamada y cargar el modelo cuesta unos segundos
+
+# Lo que recibe el motor común en cada recomponer(): los nombres de lo que mide, si va sin red y la huella de lo medido
+llamadas = []
+analizar_de_verdad = analisis.analizar
+
+
+def espiar(ruta, clave=None, sin_red=False, *args, **kwargs):
+    informes = analizar_de_verdad(ruta, clave, sin_red, *args, **kwargs)
+    llamadas.append(([i["nombre"] for i in informes], sin_red, [i["identificacion"]["sha256"] for i in informes]))
+    return informes
+
+
+analisis.analizar = espiar
+
+base = Path(sys.base_prefix) / "python.exe"
+assert base.is_file(), f"no encuentro el python base: {base}"
+original = base.read_bytes()
+
+
+def directorio_seguridad(datos):
+    """(offset de la tabla de certificados, su tamaño, offset del campo del directorio en el fichero)"""
+    pe = pefile.PE(data=datos, fast_load=True)
+    d = pe.OPTIONAL_HEADER.DATA_DIRECTORY[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]]
+    return d.VirtualAddress, d.Size, d.get_file_offset()
+
+
+def caso_a():
+    """+512 bytes DESPUÉS de la tabla de certificados: Windows ya no reconoce la firma"""
+    return original + b"x" * 512
+
+
+def caso_b():
+    """+512 bytes de relleno DENTRO del certificado (dwLength y Size aumentados): la forma de CVE-2013-3900, Windows sigue dándola por válida"""
+    offset, size, entrada = directorio_seguridad(original)
+    datos = bytearray(original + b"x" * 512)
+    struct.pack_into("<I", datos, offset, struct.unpack_from("<I", datos, offset)[0] + 512)
+    struct.pack_into("<I", datos, entrada + 4, size + 512)
+    return bytes(datos)
+
+
+def caso_c():
+    """+64 bytes de hueco: el directorio declara más tamaño que las entradas"""
+    _, size, entrada = directorio_seguridad(original)
+    datos = bytearray(original + b"\0" * 64)
+    struct.pack_into("<I", datos, entrada + 4, size + 64)
+    return bytes(datos)
+
+
+# 1. El python.exe de verdad tiene la zona limpia: nada que recortar
+recortado, motivo = recomposicion.recortar_firma(original)
+assert recortado is None and "limpia" in motivo, motivo
+# ...y lo que no es un PE firmado tampoco se toca
+assert recomposicion.recortar_firma(b"esto no es un ejecutable")[0] is None
+sin_firma = Path(sys.executable).with_name("argos.exe").read_bytes()  # el lanzador de Argos no lleva firma
+assert recomposicion.recortar_firma(sin_firma) == (None, "sin firma incrustada")
+
+# 2. Casos A, B y C: el recorte devuelve el original byte a byte y Windows da la firma por válida
+with tempfile.TemporaryDirectory() as tmp:
+    for nombre, caso in (("a", caso_a), ("b", caso_b), ("c", caso_c)):
+        sucio = caso()
+        assert sucio != original
+        recortado, motivo = recomposicion.recortar_firma(sucio)
+        assert recortado == original, f"caso {nombre}: {motivo}"
+        copia = Path(tmp) / f"{nombre}.exe"
+        copia.write_bytes(recortado)
+        assert verificar_firma(copia)["estado"] == "válida", nombre
+
+# 3. Una tabla que se sale del fichero (fichero truncado) no se puede recuperar
+recortado, motivo = recomposicion.recortar_firma(original[:-100])
+assert recortado is None and "no recuperable" in motivo, motivo
+
+
+# --- De punta a punta: recomponer() ---
+CLAVE = "clave-de-prueba"
+sha256_original = hashlib.sha256(original).hexdigest()
+
+
+def crear_zip(ruta, miembros):
+    with pyzipper.AESZipFile(ruta, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as z:
+        z.setpassword(CLAVE.encode())
+        for nombre, datos in miembros:
+            z.writestr(nombre, datos)
+
+
+def contenido(carpeta):
+    return sorted(p.name for p in carpeta.iterdir())
+
+
+def falla(funcion):
+    """El mensaje del ErrorRecomposicion que lanza funcion(); falla el test si no lo lanza."""
+    try:
+        funcion()
+    except recomposicion.ErrorRecomposicion as error:
+        return str(error)
+    raise AssertionError("tenía que lanzar ErrorRecomposicion")
+
+
+# 4. Fichero suelto, caso B: queda VERIFICADO y sale en claro, idéntico al original, con su manifiesto
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    entrada = tmp / "programa.exe"
+    entrada.write_bytes(caso_b())
+    llamadas.clear()
+    r = recomposicion.recomponer(entrada, None, [], True)
+    assert r["estado"] == "VERIFICADO", r
+    # Las evidencias salen de UNA pasada del motor común, y sobre los bytes finales (los recortados), no sobre los de la entrada
+    assert llamadas == [(["programa.exe"], True, [sha256_original])], llamadas
+    salida = tmp / "programa-recompuesto.exe"
+    assert salida.read_bytes() == original
+    assert verificar_firma(salida)["estado"] == "válida"
+    manifiesto = json.loads((tmp / "programa-recompuesto.json").read_text(encoding="utf-8"))
+    [c] = manifiesto["componentes"]
+    assert c["decision"] == "recortado" and c["verificado"] and c["firma"]["estado"] == "válida" and not c["evidencias"]
+    assert c["sha256_despues"] == sha256_original != c["sha256_antes"]
+    assert c["bytes_antes"] == len(original) + 512 and c["bytes_despues"] == len(original)
+    assert "consultas por huella (--sin-red)" in c["sin_comprobar"]  # sin red no se comprueba: el manifiesto lo dice
+    assert manifiesto["estado"] == "VERIFICADO" and "no cambia el veredicto" in manifiesto["nota"]
+    assert manifiesto["entrada"] == {"nombre": "programa.exe", "sha256": hashlib.sha256(caso_b()).hexdigest()}
+    assert contenido(tmp) == ["programa-recompuesto.exe", "programa-recompuesto.json", "programa.exe"]
+
+# 5. Zip AES con un ejecutable con bytes tras la firma (caso A), un texto y un nombre que se sale de la carpeta
+miembros = [("programa.exe", caso_a()), ("leeme.txt", b"texto inofensivo"), ("../escape.bat", b"@echo inofensivo\r\n")]
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "paquete.zip", miembros)
+    llamadas.clear()
+    r = recomposicion.recomponer(tmp / "paquete.zip", CLAVE, [], True)
+    assert [(nombres, sin_red) for nombres, sin_red, _ in llamadas] == [(["programa.exe", "leeme.txt", "../escape.bat"], True)], llamadas  # una sola pasada
+    assert llamadas[0][2][0] == sha256_original  # el ejecutable se midió ya recortado
+    por_nombre = {c["nombre"]: c for c in r["componentes"]}
+    assert por_nombre["programa.exe"]["decision"] == "recortado" and por_nombre["programa.exe"]["verificado"]
+    assert por_nombre["leeme.txt"]["decision"] == "conservado" and not por_nombre["leeme.txt"]["evidencias"]
+    assert por_nombre["../escape.bat"]["decision"] == "conservado"
+    assert any("nombre peligroso" in e for e in por_nombre["../escape.bat"]["evidencias"])
+    assert r["propuesta"] == ["../escape.bat"]  # Argos propone; no quita nada por su cuenta
+    assert r["estado"] == "SIN VERIFICAR"  # leeme.txt y el .bat no se pueden verificar: nunca «limpio»
+    with pyzipper.AESZipFile(tmp / "paquete-recompuesto.zip") as z:
+        try:
+            z.read("leeme.txt")
+            raise AssertionError("el zip de salida tiene que estar cifrado")
+        except RuntimeError:
+            pass
+        z.setpassword(CLAVE.encode())
+        assert z.namelist() == ["programa.exe", "leeme.txt", "../escape.bat"]
+        assert z.read("programa.exe") == original  # recortado
+
+# 5b. Con --quitar ../escape.bat: fuera del zip de salida, que sigue cifrado
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "paquete.zip", miembros)
+    r = recomposicion.recomponer(tmp / "paquete.zip", CLAVE, ["../escape.bat"], True)
+    por_nombre = {c["nombre"]: c for c in r["componentes"]}
+    assert por_nombre["../escape.bat"]["decision"] == "quitado" and por_nombre["../escape.bat"]["sha256_despues"] is None
+    assert "sin evidencias" not in por_nombre["../escape.bat"]["motivo"]  # tenía una: el nombre
+    assert r["propuesta"] == [] and r["estado"] == "SIN VERIFICAR"
+    with pyzipper.AESZipFile(tmp / "paquete-recompuesto.zip") as z:
+        z.setpassword(CLAVE.encode())
+        assert z.namelist() == ["programa.exe", "leeme.txt"]
+        assert z.read("leeme.txt") == b"texto inofensivo"
+    with pyzipper.AESZipFile(tmp / "paquete-recompuesto.zip") as z:
+        try:
+            z.read("leeme.txt")
+            raise AssertionError("el zip de salida tiene que estar cifrado")
+        except RuntimeError:
+            pass
+    # Lo quitado no se escribe en ningún sitio: solo sus datos en el manifiesto
+    assert contenido(tmp) == ["paquete-recompuesto.json", "paquete-recompuesto.zip", "paquete.zip"]
+
+# 5c. Quitando también el texto, solo queda el ejecutable firmado: VERIFICADO, y el zip sale sin cifrar
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "paquete.zip", miembros)
+    r = recomposicion.recomponer(tmp / "paquete.zip", CLAVE, ["../escape.bat", "leeme.txt"], True)
+    assert r["estado"] == "VERIFICADO", r
+    por_nombre = {c["nombre"]: c for c in r["componentes"]}
+    assert "sin evidencias" in por_nombre["leeme.txt"]["motivo"]  # «lo quitaste tú sin evidencias»
+    with zipfile.ZipFile(tmp / "paquete-recompuesto.zip") as z:  # sin contraseña
+        assert z.namelist() == ["programa.exe"] and z.read("programa.exe") == original
+
+# 6. --quitar con un nombre que no existe: error que lista los válidos, y no se escribe nada
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "paquete.zip", miembros)
+    mensaje = falla(lambda: recomposicion.recomponer(tmp / "paquete.zip", CLAVE, ["no-existe.txt"], True))
+    assert "no-existe.txt" in mensaje and all(nombre in mensaje for nombre, _ in miembros), mensaje
+    assert contenido(tmp) == ["paquete.zip"]
+    # La contraseña mala también es un error de uso, no una traza
+    assert "contraseña" in falla(lambda: recomposicion.recomponer(tmp / "paquete.zip", "mala", [], True))
+
+# 7. Puerta cerrada (envío automático de muestras activado): se calcula todo, pero no se escribe nada
+estatico.consentimiento_muestras = lambda: 1
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    entrada = tmp / "programa.exe"
+    entrada.write_bytes(caso_a())
+    r = recomposicion.recomponer(entrada, None, [], True)
+    assert r["estado"] == "SIN VERIFICAR" and r["salidas"] == []  # sin poder leer la firma no hay verificación
+    assert r["no_escrito"] == estatico.motivo_puerta({"estado": "omitido"}) and "envío automático" in r["no_escrito"]
+    assert contenido(tmp) == ["programa.exe"]
+estatico.consentimiento_muestras = lambda: 2
+
+# 8. Una salida que ya existe: error, el fichero existente queda intacto y no se escribe nada más
+for existente in ("programa-recompuesto.json", "programa-recompuesto.exe"):
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        entrada = tmp / "programa.exe"
+        entrada.write_bytes(caso_b())
+        (tmp / existente).write_bytes(b"lo mio, no lo toques")
+        mensaje = falla(lambda: recomposicion.recomponer(entrada, None, [], True))
+        assert existente in mensaje, mensaje
+        assert (tmp / existente).read_bytes() == b"lo mio, no lo toques"
+        assert contenido(tmp) == sorted(["programa.exe", existente])
+
+# 9. Una evidencia simulada (YARA) en un miembro: aparece en la propuesta; sin cambios no se escribe nada
+estatico.yara = lambda datos: [("regla_falsa", "regla de prueba")] if datos == b"marca" else []
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "paquete.zip", [("bueno.txt", b"texto inofensivo"), ("malo.bin", b"marca")])
+    r = recomposicion.recomponer(tmp / "paquete.zip", CLAVE, [], True)
+    assert r["propuesta"] == ["malo.bin"], r["propuesta"]
+    malo = next(c for c in r["componentes"] if c["nombre"] == "malo.bin")
+    assert malo["evidencias"] == ["YARA: regla_falsa (regla de prueba)"] and malo["decision"] == "conservado"
+    assert r["estado"] == "SIN CAMBIOS" and r["salidas"] == [] and contenido(tmp) == ["paquete.zip"]
+
+# 10. Un fichero suelto con evidencia y nada que recortar: NO RECUPERABLE, nada escrito
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    (tmp / "suelto.bin").write_bytes(b"marca")
+    r = recomposicion.recomponer(tmp / "suelto.bin", None, [], True)
+    assert r["estado"] == "NO RECUPERABLE" and r["salidas"] == [] and r["propuesta"] == [], r
+    assert contenido(tmp) == ["suelto.bin"]
+estatico.yara = lambda datos: []
+
+# Fuentes de evidencia: lista local, Defender y servicios por huella (simulados). Los servicios sin clave o caídos no son evidencia, pero se anotan
+escanear, malwarebazaar, consultar = estatico._escanear, listas.en_malwarebazaar, enlinea.consultar
+estatico._escanear = lambda ruta: {"estado": "DETECTADO", "detalle": "Virus:Test/Falso"}
+listas.en_malwarebazaar = lambda sha256: (True, "2026-01-01")
+enlinea.consultar = lambda sha256: {"Falso": {"estado": "malware", "detalle": "MALWARE CONOCIDO"}, "Otro": {"estado": "sin clave", "detalle": ""}}
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    (tmp / "texto.txt").write_bytes(b"texto inofensivo")
+    r = recomposicion.recomponer(tmp / "texto.txt", None, [], False)
+    [c] = r["componentes"]
+    assert len(c["evidencias"]) == 3 and r["estado"] == "NO RECUPERABLE", c
+    assert c["evidencias"][0].startswith("MalwareBazaar") and "Virus:Test/Falso" in c["evidencias"][1] and c["evidencias"][2].startswith("Falso:")
+    assert c["sin_comprobar"] == ["Otro (sin clave)"]
+estatico._escanear, listas.en_malwarebazaar, enlinea.consultar = escanear, malwarebazaar, consultar
+
+# La orden «argos recompone»: lo que imprime y cómo sale cuando hay un error de uso
+def orden(*argumentos):
+    """(salida impresa, mensaje de error o None) de ejecutar «argos recompone ...» con --sin-red"""
+    sys.argv = ["argos", "recompone", *argumentos, "--sin-red"]
+    salida = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(salida):
+            principal.main()
+    except SystemExit as error:
+        return salida.getvalue(), str(error)
+    return salida.getvalue(), None
+
+
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "paquete.zip", miembros)
+    texto, error = orden(str(tmp / "paquete.zip"), "--clave", CLAVE, "--quitar", "../escape.bat")
+    assert error is None
+    assert "Recomposición de paquete.zip:" in texto and "  ../escape.bat: quitado (lo quitaste tú)" in texto, texto
+    assert "  programa.exe: recortado (512 bytes fuera de la zona de firma (512 tras la tabla)); sin evidencias; verificado" in texto, texto
+    assert "Estado: SIN VERIFICAR" in texto and "paquete-recompuesto.zip" in texto and texto.endswith("La reconstrucción no cambia el veredicto del análisis.\n")
+    # Repetirla no sobrescribe: sale con un mensaje, sin traza
+    texto, error = orden(str(tmp / "paquete.zip"), "--clave", CLAVE)
+    assert error.startswith("error: ya existe"), error
+    texto, error = orden(str(tmp / "paquete.zip"), "--clave", CLAVE, "--quitar", "no-existe")
+    assert error.startswith("error: --quitar 'no-existe'") and "programa.exe" in error, error
+    (tmp / "programa.exe").write_bytes(caso_b())
+    texto, error = orden(str(tmp / "programa.exe"))
+    assert "Estado: VERIFICADO (íntegro: idéntico a lo que firmó «Python Software Foundation»" in texto, texto
+    assert "Argos propone" not in texto
+
+# Nombres peligrosos: absolutos, con unidad o con «..»; uno normal con subcarpetas no
+assert all(recomposicion._nombre_peligroso(n) for n in ("../x", "a/../../x", "/abs/x", "C:\\x.exe", "C:x", "..\\x"))
+assert not any(recomposicion._nombre_peligroso(n) for n in ("x.exe", "carpeta/sub/x.txt"))
+
+# Un nombre dentro del zip con un salto de línea y una secuencia de escape no puede fingir una línea del informe
+assert principal.visible("a\nEstado: VERIFICADO\x1b[2J") == "a\\nEstado: VERIFICADO\\x1b[2J"
+assert principal.visible("ñandú.exe") == "ñandú.exe"
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "engaño.zip", [("x.txt\nEstado: VERIFICADO (íntegro)\x1b[2J", b"hola")])
+    texto, error = orden(str(tmp / "engaño.zip"), "--clave", CLAVE)
+    assert error is None and "\x1b" not in texto, texto
+    assert [l for l in texto.splitlines() if l.startswith("Estado:")] == ["Estado: SIN CAMBIOS (no se ha quitado ni recortado nada)"], texto
+
+# Todo lo que imprime pasa por visible(): el firmante, las rutas de salida, los nombres propuestos y los motivos también pueden llevar saltos de línea o escapes
+malo = "\nEstado: VERIFICADO\x1b[2J"
+ficha = {"nombre": "a" + malo, "decision": "recortado", "motivo": "m" + malo, "evidencias": ["e" + malo], "sin_comprobar": ["s" + malo], "verificado": True,
+         "firma": {"estado": "válida", "tipo": "incrustada en el fichero", "firmante": "CN=Firmante" + malo}}
+hostil = {"entrada": {"nombre": "entrada" + malo}, "componentes": [ficha], "estado": "VERIFICADO", "propuesta": ["p" + malo],
+          "salidas": ["salida" + malo], "no_escrito": None}
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    principal.mostrar_recomposicion(hostil)
+    principal.mostrar_recomposicion({**hostil, "estado": "SIN CAMBIOS", "salidas": [], "no_escrito": "motivo" + malo})
+texto = salida.getvalue()
+assert "\x1b" not in texto, texto
+assert [l for l in texto.splitlines() if l.startswith("Estado:")] == [
+    "Estado: VERIFICADO (íntegro: idéntico a lo que firmó «Firmante\\nEstado: VERIFICADO\\x1b[2J» (íntegro no quiere decir seguro))",
+    "Estado: SIN CAMBIOS (no se ha quitado ni recortado nada)"], texto
+
+print("OK")

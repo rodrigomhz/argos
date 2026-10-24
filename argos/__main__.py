@@ -3,7 +3,7 @@ import sys
 from http.client import HTTPException
 from pathlib import Path
 
-from argos import __version__, analisis, dinamico, enlinea, limpieza, listas
+from argos import __version__, analisis, dinamico, enlinea, limpieza, listas, recomposicion
 from argos.actualiza import actualizar, avisar
 from argos.estatico import ENTROPIA_ALTA, nombre_firmante
 
@@ -281,6 +281,49 @@ def mostrar_dinamico(resultado, sin_red=True):
     print("Los resultados los ha escrito el Espacio aislado, que ejecutó la muestra: son datos no fiables. Léelos como texto y no los abras con nada que los interprete.")
 
 
+TEXTO_ESTADO = {
+    "NO RECUPERABLE": "no queda nada que se pueda recuperar",
+    "SIN CAMBIOS": "no se ha quitado ni recortado nada",
+    "SIN VERIFICAR": "hubo cambios, pero algo de lo que queda no se puede verificar; Argos no lo da por limpio",
+}
+
+
+def mostrar_recomposicion(resultado):
+    """El informe de `argos recompone`. Los nombres de los componentes, las evidencias, el firmante y las rutas son datos no fiables: cada línea sale por visible()."""
+    def decir(texto):
+        print(visible(texto))
+
+    decir(f"Recomposición de {resultado['entrada']['nombre']}:")
+    componentes = resultado["componentes"]
+    for c in componentes:
+        linea = [f"{c['decision']} ({c['motivo']})"]
+        if c["evidencias"]:
+            linea.append("evidencias: " + " | ".join(c["evidencias"]))
+        elif c["decision"] != "quitado":  # el motivo de un quitado ya dice si no tenía evidencias
+            linea.append("sin evidencias")
+        if c["verificado"]:
+            linea.append("verificado")
+        if c["sin_comprobar"]:
+            linea.append("sin comprobar: " + ", ".join(c["sin_comprobar"]))
+        decir(f"  {c['nombre']}: " + "; ".join(linea))
+    estado = resultado["estado"]
+    if estado == "VERIFICADO":
+        firmantes = ", ".join(f"«{f}»" for f in sorted({nombre_firmante(c["firma"]) for c in componentes if c["verificado"]}))
+        texto = f"íntegro: idéntico a lo que firmó {firmantes} (íntegro no quiere decir seguro)"
+    else:
+        texto = TEXTO_ESTADO[estado]
+    decir(f"Estado: {estado} ({texto})")
+    if resultado["propuesta"]:
+        decir("Argos propone quitar (no quita nada por su cuenta): " + " ".join(f'--quitar "{nombre}"' for nombre in resultado["propuesta"]))
+    if resultado["salidas"]:
+        decir("Escrito:")
+        for salida in resultado["salidas"]:
+            decir(f"  {salida}")
+    else:
+        decir(f"No se ha escrito nada: {resultado['no_escrito']}")
+    decir("La reconstrucción no cambia el veredicto del análisis.")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="argos", description="Analizador local de ficheros sospechosos")
     parser.add_argument("--version", action="version", version=f"argos {__version__}")
@@ -301,6 +344,13 @@ def main():
         sub.add_argument("--clave", help="contraseña: abre el fichero como zip y analiza cada fichero de dentro, sin extraerlo")
         sub.add_argument("--sin-red", action="store_true",
                          help="no comprueba por red si hay datos nuevos ni, en identifica, consulta la huella en CIRCL, MalwareBazaar y VirusTotal")
+    recompone = ordenes.add_parser("recompone", help="(experimental) copia de un fichero o zip sin lo malicioso: recorta la zona de firma y quita lo que nombres")
+    recompone.add_argument("fichero")
+    recompone.add_argument("--clave", help="contraseña: abre el fichero como zip y recompone cada fichero de dentro, sin extraerlo")
+    recompone.add_argument("--quitar", action="append", default=[], metavar="NOMBRE",
+                           help="quita del zip el fichero con ese nombre (repetible); Argos propone cuáles, pero no quita nada por su cuenta")
+    recompone.add_argument("--sin-red", action="store_true",
+                           help="no comprueba por red si hay datos nuevos ni consulta la huella de cada fichero en CIRCL, MalwareBazaar y VirusTotal")
     args = parser.parse_args()
     if args.orden is None:
         parser.print_help()
@@ -329,6 +379,13 @@ def main():
         return
     if not args.sin_red:
         avisar()
+
+    if args.orden == "recompone":
+        try:
+            mostrar_recomposicion(recomposicion.recomponer(args.fichero, args.clave, args.quitar, args.sin_red))
+        except recomposicion.ErrorRecomposicion as error:
+            sys.exit(f"error: {visible(str(error))}")  # el mensaje puede citar nombres del zip
+        return
 
     seccion, mostrar_seccion = ("identificacion", mostrar) if args.orden == "identifica" else ("estatico", mostrar_estatico)
     try:

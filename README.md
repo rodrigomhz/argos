@@ -92,6 +92,31 @@ Para el análisis dinámico baja también lo que corre DENTRO del Espacio aislad
 
 Antes de analizar, Argos comprueba (como mucho una vez cada 24 horas) si hay datos nuevos y, si los hay, te lo dice y te ofrece actualizarlos al momento; con `--sin-red` no comprueba nada por red, ni datos nuevos ni las huellas en CIRCL, MalwareBazaar y VirusTotal (ver «Modo conectado»).
 
+## Recomponer (experimental)
+
+`argos recompone` es un paso aparte del análisis: solo se ejecuta cuando lo pides, coge un fichero o un zip y escribe una copia sin lo malicioso. **Nunca cambia el veredicto del análisis.** Es la rama A del diseño: con `--sin-red` funciona sin conexión y da siempre el mismo resultado con la misma entrada (sin él, como en el resto de Argos, comprueba si hay datos nuevos y pregunta la huella de cada componente: ver «Modo conectado»). De momento solo está en la terminal: la ventana no lo ofrece. Hace dos cosas:
+
+1. **Quitar componentes enteros de un zip**, solo los que tú nombras con `--quitar NOMBRE` (repetible). Argos propone cuáles según las evidencias del mismo motor que `argos estatico`, medidas sobre los bytes que se quedan (la lista local de MalwareBazaar, YARA, Defender, avisos de suplantación que no sean de la zona de firma, servicios por huella que digan «malware» y nombres peligrosos dentro del zip: absolutos, con unidad o con `..`), pero no quita nada por su cuenta. EMBER2024 y capa no deciden: una puntuación sin umbral y una capacidad no son una prueba. Como el motor las calcula igual, `argos recompone` tarda lo que `argos estatico` (capa, de uno a dos minutos por ejecutable).
+2. **Recortar la zona de firma** de un ejecutable con firma Authenticode incrustada cuando lleva bytes que no son del certificado: pegados tras la tabla, en un hueco o como relleno dentro del certificado (la forma de CVE-2013-3900, que Windows sigue dando por válida). Esto sí se aplica solo, porque se verifica: la tabla de certificados, su entrada del directorio y el CheckSum quedan fuera del hash de Authenticode, así que se pueden reescribir sin romper la firma. Si lo único añadido estaba en esa zona, el resultado es idéntico, byte a byte, a lo que firmó el fabricante.
+
+**Estados:**
+
+| Estado | Qué quiere decir |
+|---|---|
+| `VERIFICADO` | Hubo cambios y todo lo que queda es un ejecutable con firma incrustada válida, zona de firma limpia y sin evidencias, medido sobre los bytes finales. El texto dice «íntegro: idéntico a lo que firmó «X»», no «seguro». |
+| `SIN VERIFICAR` | Hubo cambios, pero algo de lo que queda no se puede verificar (un texto, un ejecutable sin firma incrustada...). Nunca se llama «limpio». |
+| `SIN CAMBIOS` | No se quitó ni se recortó nada. Si hay componentes con evidencias, propone el `--quitar` exacto. |
+| `NO RECUPERABLE` | No queda nada, o un fichero suelto tiene evidencias que el recorte no arregla (lo malicioso estaría dentro de su código y esta versión no opera ahí). |
+
+**Salida**, junto a la entrada y solo si hubo cambios: `<nombre>-recompuesto.json` (el manifiesto: entrada y fecha, estado y, por componente, huellas antes y después, evidencias, decisión, firma y si está verificado; lo que se quita no se escribe en ningún sitio, solo sus datos van al manifiesto) y la copia. **Solo sale en claro lo `VERIFICADO`**: un ejecutable suelto verificado sale como `<nombre>-recompuesto.exe`, y un zip verificado como zip sin cifrar. Todo lo demás sale como `<nombre>-recompuesto.zip` cifrado con AES (con la clave de entrada o `infected`), para que nadie lo ejecute por accidente. Nunca sobrescribe: si una salida ya existe, da error. Con el envío automático de muestras de Windows activado no escribe nada, igual que Defender.
+
+**Límites de esta versión:** los zips se abren con `--clave`, como en el resto de Argos (un zip sin contraseña se trata como un fichero suelto); los instaladores autoextraíbles (NSIS, Inno) no se abren; la verificación es solo por la firma incrustada (CIRCL podría servir de referencia más adelante, sin contar lo marcado `KnownMalicious`, porque conocido no es seguro); y no toca el código de un ejecutable. **La rama B** del diseño (reconstrucción con IA y análisis dirigido dentro de la máquina virtual) es trabajo futuro y no está en esta versión.
+
+```
+%USERPROFILE%\venvs\argos\Scripts\argos recompone muestra.zip --clave infected
+%USERPROFILE%\venvs\argos\Scripts\argos recompone muestra.zip --clave infected --quitar "../escape.bat" --sin-red
+```
+
 ## Requisitos
 
 - Windows 10/11 de 64 bits y Python 3.12
