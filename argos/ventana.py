@@ -466,10 +466,12 @@ def main(func=None, **opciones):
     ventana.events.loaded += puente._registrar_soltar
     # Cerrar la ventana corta lo que el análisis tenga en marcha (capa tarda minutos): el hilo del análisis es daemon, pero sus procesos no morirían con él.
     # Y el Espacio aislado del análisis dinámico, que seguiría encendido con la muestra dentro: modulo_dinamico.cortar() lo para (wsb stop) y tarda lo que tarde.
-    # Espera de verdad (medido con el Event de pywebview y un manejador que dormía 3 s: el proceso vivió 3,7 s y el manejador acabó): Event.set() (webview/event.py)
-    # ejecuta todos los manejadores, uno tras otro, en un threading.Thread que NO es daemon, así que el intérprete no sale hasta que acaba el último. Dejaría de
-    # esperar si main() terminara con os._exit (no lo hace; pywebview 6.2.1 tampoco lo usa) o si ese hilo se volviera daemon. Los fallos de un manejador (p. ej.
-    # no poder parar el Espacio aislado) los captura Event.set y los escribe en el registro de pywebview, que va al fichero REGISTRO
+    # Los manejadores de closed empiezan a parar cuanto antes, pero NO se puede contar con que el intérprete los espere (medido dos veces con la ventana real, con el botón X
+    # y con destroy(): main() volvió a los 0,8 s, el Espacio aislado seguía en «wsb list» y el proceso terminó sin pararlo). Event.set() (webview/event.py) ejecuta los
+    # manejadores, uno tras otro, en un threading.Thread sin daemon explícito, que hereda el del hilo que lo crea; y closed.set() lo llama el hilo de la interfaz
+    # (winforms.py:395), un System.Threading.Thread de .NET (winforms.py:825). Para Python es un _DummyThread, y esos son daemon: el hilo de los manejadores también,
+    # y muere al salir el intérprete antes de que wsb stop acabe. Por eso main() vuelve a cortar tras webview.start(), en el hilo principal, que el intérprete sí espera
+    # (más abajo). Los fallos de un manejador los captura Event.set y los escribe en el registro de pywebview, que va al fichero REGISTRO
     ventana.events.closed += herramientas.cortar
     ventana.events.closed += modulo_dinamico.cortar
     # Solo EdgeChromium (WebView2). pywebview en Windows (6.2.1) decide el motor al importar webview/platforms/winforms.py, y si falta WebView2 o .NET 4.6.2
@@ -499,6 +501,13 @@ def main(func=None, **opciones):
     if not hasattr(webview.util.js_bridge_call, "__wrapped__"):
         webview.util.js_bridge_call = solo_listas(webview.util.js_bridge_call)
     webview.start(func, gui="edgechromium", debug=False)
+    # La ventana ya está cerrada. Siempre, en el hilo principal y esperando: si el manejador de closed (daemon) ya paró algo, esto no encuentra nada que parar (son idempotentes);
+    # si aún está a medias, repite el wsb stop y espera a que la instancia desaparezca. Un fallo se registra y no impide el aviso de abajo
+    for nombre, cortar in (("herramientas", herramientas.cortar), ("dinamico", modulo_dinamico.cortar)):
+        try:
+            cortar()
+        except Exception:
+            registro.exception("al cerrar: no se pudo cortar %s", nombre)
     if motores and motores[0] != "edgechromium":
         registro.error("sin WebView2 no se abre la ventana (pywebview eligió %s)", motores[0])
         aviso_nativo("Argos", TEXTO_SIN_WEBVIEW2)

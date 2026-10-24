@@ -871,9 +871,10 @@ try:
     errores.lineas.clear()
 
     # 3t. main() sin WebView2: pywebview elige otro motor (MSHTML, sin CSP) → no se abre la ventana, se registra y sale el cuadro nativo (sustituido aquí)
-    def main_con(motor):
-        """Lo que hace main() cuando pywebview elige este motor, con webview.create_window/start sustituidos: (ventana, avisos, argumentos de start, cortar, cortar del dinámico)."""
-        creadas, arranques, avisos, hilos = [], [], [], []  # hilos: (quién, el hilo en que corrió) de cada cortar
+    def main_con(motor, fallo=False):
+        """Lo que hace main() cuando pywebview elige este motor, con webview.create_window/start sustituidos: (ventana, avisos, argumentos de start, cortar, cortar del dinámico).
+        fallo: herramientas.cortar lanza una excepción."""
+        creadas, arranques, avisos, hilos = [], [], [], []  # hilos: (quién, el hilo en que corrió) de cada cortar que ya TERMINÓ
 
         class VentanaDeMain(VentanaFalsa):
             def __init__(self):
@@ -891,17 +892,31 @@ try:
         def arrancar(func=None, **kwargs):  # lo que hace start(): lanza initialized con el motor y, si nadie aborta, muestra la ventana (aquí, el usuario la cierra)
             arranques.append(kwargs)
             if not creadas[0].events.initialized.set(motor):
-                creadas[0].events.closed.set()
+                # pywebview llama a closed.set() desde el hilo de la interfaz, que es un hilo de .NET (winforms.py:825): para Python es un _DummyThread, y esos son daemon.
+                # Event.set() crea el hilo de los manejadores sin decir daemon, así que lo hereda. Un hilo daemon creado a propósito hace lo mismo que el de .NET
+                cierre = threading.Thread(target=creadas[0].events.closed.set, daemon=True)
+                cierre.start()
+                cierre.join()  # solo hasta que Event.set() lanza el hilo de los manejadores, que sigue por su cuenta
+
+        def cortar_dinamico():  # tarda lo que tarda wsb stop: si nadie espera a que acabe, no deja constancia
+            time.sleep(0.5)
+            hilos.append(("dinamico", threading.current_thread()))
+
+        def cortar_herramientas():
+            if fallo:
+                raise OSError("fallo-de-prueba")
+            hilos.append(("herramientas", threading.current_thread()))
 
         with mock.patch.object(webview, "create_window", crear), mock.patch.object(webview, "start", arrancar), \
                 mock.patch.object(ventana, "aviso_nativo", lambda titulo, texto: avisos.append((titulo, texto))), \
                 mock.patch.object(ventana, "configurar_registro"), mock.patch.object(herramientas, "cortar") as cortar, mock.patch.object(dinamico, "cortar") as cortar_din:
-            cortar.side_effect = lambda: hilos.append(("herramientas", threading.current_thread()))
-            cortar_din.side_effect = lambda: hilos.append(("dinamico", threading.current_thread()))
+            cortar.side_effect = cortar_herramientas
+            cortar_din.side_effect = cortar_dinamico
             cortar_din.hilos = hilos
             ventana.main()
+            cortar_din.al_volver = list(hilos)  # lo que ya había terminado cuando main() volvió: el intérprete no espera a nada más (los hilos daemon mueren con él)
             limite = time.monotonic() + 5
-            while motor == "edgechromium" and not (cortar.called and cortar_din.called) and time.monotonic() < limite:  # events.closed corre los manejadores en un hilo
+            while motor == "edgechromium" and len(hilos) < 4 and time.monotonic() < limite:  # y el del manejador de closed, que sigue por su cuenta
                 time.sleep(0.05)
         return creadas[0], avisos, arranques, cortar, cortar_din
 
@@ -910,16 +925,26 @@ try:
         assert avisos == [("Argos", ventana.TEXTO_SIN_WEBVIEW2)], (motor, avisos)
         assert ventana.URL_WEBVIEW2 == "https://developer.microsoft.com/microsoft-edge/webview2/" and ventana.URL_WEBVIEW2 in avisos[0][1] and "WebView2 Runtime" in avisos[0][1]
         assert arranques == [{"gui": "edgechromium", "debug": False}], arranques  # gui: PYWEBVIEW_GUI del entorno no puede elegir otro motor
-        assert not v.events.loaded.is_set() and not cortar.called and not cortar_din.called  # la página no se cargó, y no había nada que cortar
+        # la página no se cargó y closed no se lanzó (sus manejadores no corrieron), pero main() corta igualmente al volver de start(): aquí no hay nada en marcha
+        assert not v.events.loaded.is_set() and cortar.call_count == 1 and cortar_din.call_count == 1 and [h for _, h in cortar_din.hilos] == [threading.main_thread()] * 2
         assert any("sin WebView2" in linea and motor in linea for linea in errores.lineas), errores.lineas
         errores.lineas.clear()
+    # un fallo al cortar se registra, no impide el siguiente cortar y no tapa el aviso de «sin WebView2»
+    v, avisos, arranques, cortar, cortar_din = main_con("mshtml", fallo=True)
+    assert avisos == [("Argos", ventana.TEXTO_SIN_WEBVIEW2)] and cortar_din.call_count == 1, (avisos, cortar_din.call_count)
+    assert any("no se pudo cortar herramientas" in linea and "OSError: fallo-de-prueba" in linea for linea in errores.lineas), errores.lineas
+    errores.lineas.clear()
     v, avisos, arranques, cortar, cortar_din = main_con("edgechromium")
     # con WebView2 no hay aviso, y al cerrar la ventana se corta lo que haya en marcha: las herramientas (capa, DIE) y el Espacio aislado del análisis dinámico
-    assert avisos == [] and cortar.called and cortar_din.called, (avisos, cortar.called, cortar_din.called)
-    # Los manejadores de «closed» corren uno tras otro en UN hilo que no es daemon (webview/event.py, Event.set): por eso el intérprete espera a que dinamico.cortar() acabe
-    # de parar el Espacio aislado antes de salir (medido: un manejador de 3 s alargó la vida del proceso 3,7 s). Si pywebview lo volviera daemon, esto lo canta
-    (primero, hilo_primero), (segundo, hilo_segundo) = cortar_din.hilos
-    assert (primero, segundo) == ("herramientas", "dinamico") and hilo_primero is hilo_segundo and not hilo_primero.daemon and hilo_primero is not threading.main_thread(), cortar_din.hilos
+    assert avisos == [] and cortar.call_count == 2 and cortar_din.call_count == 2, (avisos, cortar.call_count, cortar_din.call_count)
+    # Los manejadores de «closed» corren en UN hilo DAEMON (webview/event.py, Event.set: hereda el daemon de quien lo llama, que es un hilo de .NET) y el intérprete no lo espera:
+    # medido con la ventana real, wsb stop no llegaba a terminar y el Espacio aislado seguía encendido. Por eso main() vuelve a cortar, en el hilo principal, tras start():
+    # cuando main() vuelve, dinamico.cortar() ya acabó en el hilo principal (hilos solo anota los cortar terminados)
+    principal = threading.main_thread()
+    hilo_closed = next((h for q, h in cortar_din.hilos if q == "herramientas" and h is not principal), None)
+    assert hilo_closed is not None and hilo_closed.daemon, cortar_din.hilos
+    assert len(cortar_din.hilos) == 4 and set(cortar_din.hilos) == {(q, h) for q in ("herramientas", "dinamico") for h in (hilo_closed, principal)}, cortar_din.hilos  # el mismo hilo daemon corre los dos
+    assert ("dinamico", principal) in cortar_din.al_volver, cortar_din.al_volver
     assert [f.__name__ for f in v.expuestas] == ["actualizar", "analizar", "elegir", "version"]  # sin_trazas conserva los nombres
     assert v.expuestas[3]() == __version__ and v.expuestas[1](1, 2, 3, 4, 5) == sobra and v.expuestas[3](1) == sobra and v.expuestas[1]("x" * 300, True)["ok"] is False
     assert hasattr(webview.util.js_bridge_call, "__wrapped__")  # main() parchea js_bridge_call (solo_listas) antes de start()
