@@ -6,7 +6,7 @@ from pathlib import Path
 import pyzipper
 from magika import Magika
 
-from argos import ember, enlinea, estatico, herramientas, identificacion, listas
+from argos import ember, enlinea, estatico, herramientas, identificacion, listas, veredicto
 
 SECCIONES = ("identificacion", "estatico")
 # Las partes del análisis estático, en el orden en que se calculan (de barata a cara): cuelgan de informe["estatico"]
@@ -80,9 +80,10 @@ def analizar(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None):
     """Un informe (dict) por fichero analizado: uno si es suelto, uno por miembro si hay clave (el zip se lee en memoria, nunca se extrae).
 
     Cada informe lleva "nombre" y, según secciones: "identificacion" y "en_linea" (None con sin_red), "estatico" (un dict con
-    PARTES_ESTATICAS: pe, firma, suplantacion... lo que no aplica sale None). Todo es JSON: se puede pasar tal cual a la ventana.
+    PARTES_ESTATICAS: pe, firma, suplantacion... lo que no aplica sale None) y siempre, la última, "veredicto" (veredicto.decidir sobre lo anterior; lo que no se
+    calculó sale en su "no_comprobado"). Todo es JSON: se puede pasar tal cual a la ventana.
     avisar(indice, parte, valor), si se da, se llama primero con ("nombre", nombre) y después en cuanto cada parte está lista, de la
-    barata a la cara: identificacion, en_linea, pe, firma, suplantacion, defender, yara, ember, die y capa (indice es la posición del
+    barata a la cara: identificacion, en_linea, pe, firma, suplantacion, defender, yara, ember, die, capa y veredicto (indice es la posición del
     fichero en la lista que se devuelve). ErrorAnalisis si la contraseña es mala o el zip está roto.
     """
     return list(informes(ruta, clave, sin_red, secciones, avisar))
@@ -114,6 +115,7 @@ def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None):
                 _estatico(Path(ruta).read_bytes(), nombre, ruta, listo)
             else:
                 _estatico(datos, nombre, None, listo)
+        listo("veredicto", veredicto.decidir(informe))  # el análisis dinámico, si se hace, lo recalcula con lo suyo (ventana.Puente._dinamico)
         yield informe
 
 

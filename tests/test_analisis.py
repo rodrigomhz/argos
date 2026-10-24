@@ -9,13 +9,13 @@ from unittest import mock
 
 import pyzipper
 
-from argos import analisis, ember, enlinea, estatico, herramientas, identificacion, listas
+from argos import analisis, ember, enlinea, estatico, herramientas, identificacion, listas, veredicto
 from argos.analisis import ErrorAnalisis
 
 notepad = r"C:\Windows\System32\notepad.exe"
 listas.CARPETA = Path("carpeta-que-no-existe")  # sin listas: el test no depende de ellas
 estatico.consentimiento_muestras = lambda: 2  # la puerta de Defender abierta, lo diga el Windows que sea (test_defender prueba la puerta)
-ORDEN = ["nombre", "identificacion", "en_linea", "pe", "firma", "suplantacion", "defender", "yara", "ember", "die", "capa"]
+ORDEN = ["nombre", "identificacion", "en_linea", "pe", "firma", "suplantacion", "defender", "yara", "ember", "die", "capa", "veredicto"]
 tmp = Path(tempfile.mkdtemp(prefix="argos-test-analisis-"))
 
 
@@ -56,6 +56,9 @@ try:
         assert e["defender"]["estado"] == "sin amenazas" and e["capa"]["estado"] == "no aplica", e
         assert e["yara"] in ([], None) and e["die"]["estado"] in ("ok", "no disponible"), e
     assert json.loads(json.dumps(informes)) == informes  # serializable, y sin tuplas (volverían como listas)
+    for informe in informes:  # el veredicto, la última parte: lo mismo que decidir sobre todo lo demás; sin nada que alarme, «sin indicios» y con lo que no se pudo comprobar
+        assert list(informe)[-1] == "veredicto" and informe["veredicto"] == veredicto.decidir({k: v for k, v in informe.items() if k != "veredicto"}), informe
+        assert informe["veredicto"]["veredicto"] == "sin indicios" and "consulta en línea de la huella: omitida (sin red)" in informe["veredicto"]["no_comprobado"], informe["veredicto"]
     assert not list(Path(tempfile.gettempdir()).glob("argos-defender-*"))  # la copia temporal se borra
 
     # 2. Un fichero suelto es un informe, sobre el fichero del disco: pe y firma de verdad, lo demás falso para anotar el orden y qué ruta ve cada parte
@@ -81,7 +84,7 @@ try:
                   capa=vista("capa", {"estado": "ok", "capacidades": [("hijack thread", "T1055.003 Thread Execution Hijacking")]}))
         [informe] = analisis.analizar(notepad, sin_red=True, avisar=avisar)
         assert [(i, p) for i, p, _ in avisos] == [(0, p) for p in ORDEN], avisos
-        assert rutas[-1][3] == ORDEN[:-1] and rutas[-2][3] == ORDEN[:-2], rutas  # capa no arranca hasta que DIE y todo lo anterior se ha avisado
+        assert rutas[-1][3] == ORDEN[:-2] and rutas[-2][3] == ORDEN[:-3], rutas  # capa no arranca hasta que DIE y todo lo anterior se ha avisado (y el veredicto, hasta después de capa)
         assert {nombre: ruta for nombre, ruta, *_ in rutas} == {n: notepad for n in ("firma", "defender", "die", "capa")}, rutas  # el fichero, sin copiar
         assert [puerta for nombre, _, puerta, _ in rutas if nombre == "defender"] == [True]  # un fichero suelto pasa por la puerta de Defender
     assert informe["nombre"] == "notepad.exe" and informe["en_linea"] is None
@@ -91,6 +94,8 @@ try:
     assert informe["estatico"]["capa"]["capacidades"] == [["hijack thread", "T1055.003 Thread Execution Hijacking"]]
     assert json.loads(json.dumps(informe)) == informe
     assert [valor for _, parte, valor in avisos if parte == "pe"] == [informe["estatico"]["pe"]]  # lo avisado es lo devuelto
+    assert [valor for _, parte, valor in avisos if parte == "veredicto"] == [informe["veredicto"]]
+    assert informe["veredicto"]["veredicto"] == "sospechoso" and [r["id"] for r in informe["veredicto"]["reglas"]] == ["YARA", "EMBER-SIN-UMBRAL"], informe["veredicto"]  # las dos reglas de YARA falsas; EMBER sin umbral es una nota
 
     # 3. Un miembro de un zip: se analiza una sola copia temporal para firma, Defender, capa y DIE (que se borra), sin la puerta repetida; con la puerta cerrada, nada se escribe
     mixto = zip_aes("mixto.zip", {"nota.txt": b"hola argos", "notepad.exe": Path(notepad).read_bytes()})
@@ -129,6 +134,11 @@ try:
     assert e["defender"]["estado"] == "omitido" and e["firma"] is None and e["suplantacion"] == [], e
     assert e["die"] == e["capa"] and e["capa"]["estado"] == "no aplicado" and "no escribe la muestra en disco" in e["capa"]["detalle"], e
     assert [p for i, p, _ in avisos if i == 1] == [p for p in ORDEN if p not in ("identificacion", "en_linea")]  # se avisa de todas igual
+    # el veredicto lo dice: Defender omitido, la firma sin leer y, con solo el estático, que la identificación no se ejecutó
+    assert pe["veredicto"]["veredicto"] == "sin indicios", pe["veredicto"]
+    for esperado in ("Microsoft Defender: omitido (el envío automático de muestras está activado)", "firma y suplantación: sin verificar (el fichero está en memoria)",
+                     "identificación (huellas, tipo, listas locales) y consulta en línea de la huella: no se ejecutaron"):
+        assert esperado in pe["veredicto"]["no_comprobado"], pe["veredicto"]
 
     # 4. Con sin_red no sale ninguna petición; sin él, sí (si no, este test no vería nada)
     suelto = tmp / "suelto.txt"
@@ -168,9 +178,9 @@ try:
         sustituir(pila, ember, puntuar=reventar)
         sustituir(pila, herramientas, analizar=reventar, die=reventar, capa=reventar)
         [informe] = analisis.analizar(str(suelto), sin_red=True, secciones=("identificacion",))
-        assert set(informe) == {"nombre", "identificacion", "en_linea"} and informe["nombre"] == "suelto.txt", informe
+        assert set(informe) == {"nombre", "identificacion", "en_linea", "veredicto"} and informe["nombre"] == "suelto.txt", informe
         informes = analisis.analizar(texto, "infected", sin_red=True, secciones=("identificacion",))
-        assert [set(i) for i in informes] == [{"nombre", "identificacion", "en_linea"}] * 2
+        assert [set(i) for i in informes] == [{"nombre", "identificacion", "en_linea", "veredicto"}] * 2
     avisos.clear()
     with contextlib.ExitStack() as pila:
         sustituir(pila, identificacion, identificar=reventar, identificar_datos=reventar)
@@ -179,9 +189,9 @@ try:
         sustituir(pila, estatico, yara=lambda datos: [], defender=lambda ruta, puerta=True: {"estado": "sin amenazas", "detalle": ""})
         sustituir(pila, herramientas, analizar=lambda ruta, es_pe, listo: None)
         [informe] = analisis.analizar(str(suelto), secciones=("estatico",), avisar=avisar)  # sin sin_red: tampoco consulta, porque no se pidió
-        assert set(informe) == {"nombre", "estatico"}, informe
+        assert set(informe) == {"nombre", "estatico", "veredicto"}, informe
         informes = analisis.analizar(texto, "infected", secciones=("estatico",))
-        assert [set(i) for i in informes] == [{"nombre", "estatico"}] * 2
+        assert [set(i) for i in informes] == [{"nombre", "estatico", "veredicto"}] * 2
     assert [p for _, p, _ in avisos][:4] == ["nombre", "pe", "firma", "suplantacion"]
 finally:
     for hijo in tmp.iterdir():

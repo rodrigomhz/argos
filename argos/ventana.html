@@ -24,6 +24,7 @@
     --bloque: #2bd23a;
     --seleccion: #316ac5;
     --alarma: #c00;
+    --sospecha: #a35200; /* ámbar oscuro: legible sobre el fondo claro de la caja del veredicto */
     --limpio: #2a7d1e;
     --apagado: #808080;
     --azul-titulo: linear-gradient(#0997ff 0%, #0053ee 10%, #0050ee 50%, #06f 90%, #0050ee 100%);
@@ -63,6 +64,7 @@
   .hundido { background: #fff; border: 1px solid var(--campo); }
   .apagado { color: var(--apagado); }
   .alarma { color: var(--alarma); font-weight: 700; }
+  .sospecha { color: var(--sospecha); font-weight: 700; }
   .limpio { color: var(--limpio); }
 
   button {
@@ -159,8 +161,8 @@
   .indicador, .guia { margin-top: 4px; } .indicador > div, .guia > div { margin-left: 17px; } /* un host de «Indicadores de la muestra» o un paso de la guía, y sus líneas sangradas */
   .huella { font: 11px/1.4 var(--fija); user-select: all; } /* un clic selecciona la huella entera: navigator.clipboard no existe en esta página (ver el script) */
 
-  /* El resumen de señales: un aviso amarillo con un icono redondo. El icono es un ::before (así no entra en el texto de la caja) y su forma depende del titular de dentro:
-     rojo con «!» si hay señales, verde con «✓» si no, y gris con «?» si el resumen no se pudo pintar */
+  /* El resumen del veredicto: un aviso con un icono redondo. El icono es un ::before (así no entra en el texto de la caja) y su forma y color dependen del titular de dentro:
+     rojo con «!» si es malicioso, ámbar con «!» si es sospechoso, verde con «✓» si no hay indicios, y gris con «?» si el veredicto aún no ha llegado o no se pudo pintar */
   .resumen-fichero { display: flex; align-items: flex-start; gap: 14px; padding: 8px 10px; border: 1px solid #e5c365; border-radius: 4px; background: #fff7d6; }
   .resumen-fichero::before, #fin::before {
     content: "?";
@@ -176,7 +178,11 @@
     background: radial-gradient(circle at 35% 28%, #c9c9c9, #808080 60%, #5c5c5c);
     box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .8), 0 1px 2px rgba(0, 0, 0, .4);
   }
+  .resumen-fichero:has(.titular.alarma) { border-color: #e29a94; background: #ffe9e6; }
+  .resumen-fichero:has(.titular.sospecha) { border-color: #e5b25d; background: #fff1d1; }
+  .resumen-fichero:has(.titular.limpio) { border-color: #a9d49c; background: #eaf6e4; }
   .resumen-fichero:has(.titular.alarma)::before { content: "!"; background: radial-gradient(circle at 35% 28%, #ff8a80, #d11 60%, #8c0000); }
+  .resumen-fichero:has(.titular.sospecha)::before { content: "!"; background: radial-gradient(circle at 35% 28%, #ffd27a, #e8890c 60%, #9a5600); }
   .resumen-fichero:has(.titular.limpio)::before { content: "✓"; background: radial-gradient(circle at 35% 28%, #8ee37d, #2a9d1e 60%, #17690f); }
   /* El final del análisis: el recuadro «Análisis terminado» lleva ese mismo círculo (comparte la regla de arriba, por eso va después): verde con «✓», o rojo con «✕» si hubo error */
   #fin { display: flex; align-items: center; gap: 14px; }
@@ -186,8 +192,9 @@
   #fin.fallo #fin-titular { color: var(--alarma); }
   .resumen-texto { flex: 1; min-width: 0; }
   .titular { font-size: 13px; font-weight: 700; }
-  .senales, .sin-comprobar { margin: 2px 0; padding-left: 20px; }
+  .reglas, .sin-comprobar { margin: 2px 0; padding-left: 20px; }
   .nota { margin-top: 6px; color: #555; }
+  .prueba { color: #555; overflow-wrap: anywhere; } /* la prueba de una regla del veredicto, bajo su nombre */
   .ember-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 6px; }
   .pista-ember { flex: 0 0 14em; height: 16px; padding: 2px; border: 1px solid #686868; border-radius: 3px; }
   .pista-ember .relleno { background: repeating-linear-gradient(90deg, transparent 0 6px, #fff 6px 8px), linear-gradient(#b4f5ba 0%, var(--bloque) 45%, #1fb82e 60%, #62e06e 100%); }
@@ -386,6 +393,7 @@
     ember: "EMBER2024 (puntuación)",
     die: "Detect It Easy",
     capa: "capa (capacidades, tarda 1-2 min)",
+    veredicto: "Veredicto",
   };
   let partes = [];       // las partes de cada fichero, en el orden en que llegan (las manda Python al empezar)
   let ficheros = [];     // por índice (un fichero suelto o cada miembro de un zip): { nombre, datos: {parte: valor}, llegadas: Set, panel, pestana, bloques: [...] }
@@ -393,6 +401,7 @@
   let enDinamico = null; // { fase, desde, nodo }: el análisis dinámico en curso, con el nodo del valor de la fila «Fase» de su sección; null si no hay
   let seccionDin = null; // el <fieldset> «Análisis dinámico» del informe
   let resumenEstatico = "";                          // lo que dijo la barra de estado al acabar el estático: el dinámico le añade lo suyo
+  let analizados = 0;                                // cuántos ficheros dijo Python que se analizaron
   let pedido = { dinamico: false, conClave: false }; // lo que estaba marcado al pulsar «Analizar»
   let temporizador = null;
   let inicioAnalisis = Date.now();                   // cuándo llegó el «inicio» del último análisis: el tiempo total del recuadro «Análisis terminado»
@@ -569,50 +578,51 @@
     ] },
   ];
 
-  // --- El resumen: las señales de alarma (contadas y nombradas), lo que no se pudo comprobar y EMBER2024. NUNCA un veredicto: llega al combinar las capas ---
-  function senales(f) {
-    const d = f.datos;
-    const alarmas = [];       // [nombre, detalle]
-    const sinComprobar = [];  // textos
-    const herr = (nombre, r) => {
-      if (r && r.estado !== "ok" && r.estado !== "no aplica") sinComprobar.push(`${nombre}: ${r.estado}${r.detalle ? ` (${r.detalle})` : ""}`);
-    };
-    // MalwareBazaar es una sola señal aunque la digan la lista local y la consulta en línea: es la misma base de datos
-    const enLinea = hay(f, "en_linea") ? d.en_linea : null;
-    const mbLocal = hay(f, "identificacion") ? d.identificacion.malwarebazaar : undefined;
-    const mbLinea = enLinea && enLinea.MalwareBazaar;
-    const dondeMB = [];
-    if (mbLocal && mbLocal[0]) dondeMB.push(`lista local del ${mbLocal[1]}`);
-    if (mbLinea && mbLinea.estado === "malware") dondeMB.push("consulta en línea");
-    if (dondeMB.length) alarmas.push(["MalwareBazaar", `malware conocido (${dondeMB.join(" y ")})`]);
-    if (mbLocal === null) sinComprobar.push("lista local de MalwareBazaar: no disponible");
-    if (hay(f, "identificacion") && d.identificacion.extension_engana) {
-      alarmas.push(["Extensión que engaña", `no corresponde al contenido (se esperaba ${d.identificacion.extensiones_esperadas.map((e) => "." + e).join(", ")})`]);
+  // --- El veredicto (Python: veredicto.decidir): lo dan reglas explícitas, nunca una IA, y cada regla lleva la prueba que la disparó. «Sin indicios» no es «seguro».
+  // Los ids, los textos y las pruebas salen en parte de fuentes no fiables (el nombre del fichero, un servicio, la muestra): entran solo como texto, y la clase de cada cosa
+  // sale de estas tablas y no de lo que diga el dato ---
+  const VEREDICTOS = {
+    malicioso: ["alarma", "Veredicto: MALICIOSO"],
+    sospechoso: ["sospecha", "Veredicto: SOSPECHOSO"],
+    "sin indicios": ["limpio", "Veredicto: Sin indicios"],
+  };
+  const CLASE_DE_NIVEL = { malicioso: "alarma", sospechoso: "sospecha", nota: "apagado" };
+  const clasePor = (tabla, clave) => (Object.hasOwn(tabla, clave) ? tabla[clave] : "apagado");
+  const reglaLi = (r) => el("li", null, el("strong", clasePor(CLASE_DE_NIVEL, r.nivel), `${r.id}: `), r.que, el("div", "prueba", `Prueba: ${r.prueba}`));
+
+  // Lanza si el veredicto no tiene la forma esperada: seguro() lo cuenta como un resumen que no se pudo mostrar
+  function veredictoDe(f) {
+    if (!hay(f, "veredicto")) return [el("p", "titular apagado", "Veredicto: pendiente…")];
+    const v = f.datos.veredicto;
+    if (!v || !Object.hasOwn(VEREDICTOS, v.veredicto) || !Array.isArray(v.reglas) || !Array.isArray(v.no_comprobado)) throw new Error("veredicto con otra forma");
+    const [clase, titular] = VEREDICTOS[v.veredicto];
+    const dadas = v.reglas.filter((r) => r.nivel !== "nota"), notas = v.reglas.filter((r) => r.nivel === "nota");
+    return [
+      el("p", `titular ${clase}`, titular),
+      v.veredicto === "sin indicios" ? el("p", "nota", "Sin indicios no es una garantía de que sea seguro: solo dice que las reglas no encontraron nada en lo que se pudo comprobar.") : null,
+      dadas.length ? el("ul", "reglas", ...dadas.map(reglaLi)) : null,
+      notas.length ? el("p", "apagado", "Notas (no cambian el veredicto):") : null,
+      notas.length ? el("ul", "reglas", ...notas.map(reglaLi)) : null,
+      v.no_comprobado.length ? el("p", "apagado", "No se pudo comprobar:") : null,
+      v.no_comprobado.length ? el("ul", "sin-comprobar apagado", ...v.no_comprobado.map((t) => el("li", null, t))) : null,
+    ];
+  }
+
+  // «1 malicioso, 2 sospechosos, 1 sin indicios»: los veredictos de los ficheros analizados, para la barra de estado (null si el de alguno no llegó o no tiene la forma esperada)
+  const NOMBRES_VEREDICTO = [["malicioso", "malicioso", "maliciosos"], ["sospechoso", "sospechoso", "sospechosos"], ["sin indicios", "sin indicios", "sin indicios"]];
+  function cuentaVeredictos() {
+    const cuentas = new Map(NOMBRES_VEREDICTO.map(([clave]) => [clave, 0]));
+    for (const f of ficheros.filter(Boolean)) {
+      const v = f.datos.veredicto && f.datos.veredicto.veredicto;
+      if (!cuentas.has(v)) return null;
+      cuentas.set(v, cuentas.get(v) + 1);
     }
-    if (hay(f, "en_linea")) {
-      if (enLinea === null) sinComprobar.push("consulta en línea: omitida (sin red)");
-      else for (const [servicio, r] of Object.entries(enLinea)) {
-        if (r.estado === "malware") { if (servicio !== "MalwareBazaar") alarmas.push([servicio, r.detalle]); }  // CIRCL (KnownMalicious) y VirusTotal
-        else if (["sin clave", "límite", "error"].includes(r.estado)) sinComprobar.push(`${servicio}: ${r.estado}`);
-      }
-    }
-    if (hay(f, "defender")) {
-      const r = d.defender;
-      if (r.estado === "DETECTADO") alarmas.push(["Microsoft Defender", `DETECTADO${r.detalle ? ` (${r.detalle})` : ""}`]);
-      else if (r.estado !== "sin amenazas") herr("Defender", r);
-    }
-    if (hay(f, "yara")) {
-      if (d.yara === null) sinComprobar.push("YARA: reglas no disponibles");
-      else if (d.yara.length) alarmas.push(["YARA", `${plural(d.yara.length, "regla", "reglas")}: ${d.yara.map(([nombre]) => nombre).join(", ")}`]);
-    }
-    if (hay(f, "suplantacion") && d.suplantacion && d.suplantacion.length) alarmas.push(["Suplantación", d.suplantacion.join("; ")]);
-    if (hay(f, "pe", "firma") && d.pe !== null && d.firma === null) {
-      sinComprobar.push("firma y suplantación: sin verificar (el fichero está en memoria)");
-    }
-    if (hay(f, "ember")) herr("EMBER2024", d.ember);
-    if (hay(f, "die")) herr("Detect It Easy", d.die);
-    if (hay(f, "capa")) herr("capa", d.capa);
-    return { alarmas, sinComprobar };
+    return NOMBRES_VEREDICTO.filter(([clave]) => cuentas.get(clave)).map(([clave, uno, varios]) => plural(cuentas.get(clave), uno, varios)).join(", ");
+  }
+
+  function textoTerminado() {
+    const cuentas = cuentaVeredictos();
+    return `Terminado: ${plural(analizados, "fichero analizado", "ficheros analizados")}; ` + (cuentas === null ? "no se pudo leer el veredicto" : `veredicto: ${cuentas || "nada que juzgar"}`);
   }
 
   function barraEmber(f) {
@@ -626,16 +636,11 @@
   }
 
   function resumenDe(f) {
-    const { alarmas, sinComprobar } = senales(f);
     const faltan = partes.filter((p) => !f.llegadas.has(p));
     return [
-      alarmas.length ? el("p", "titular alarma", `Señales de alarma: ${alarmas.length}`) : el("p", "titular limpio", "Ninguna señal de alarma en lo analizado"),
-      alarmas.length ? el("ul", "senales", ...alarmas.map(([nombre, detalle]) => el("li", null, el("strong", "alarma", `${nombre}: `), detalle))) : null,
-      sinComprobar.length ? el("p", "apagado", "No se pudo comprobar:") : null,
-      sinComprobar.length ? el("ul", "sin-comprobar apagado", ...sinComprobar.map((t) => el("li", null, t))) : null,
+      ...veredictoDe(f),
       barraEmber(f),
       faltan.length ? el("p", "apagado nota", `Aún pendiente…: ${faltan.map((p) => ETIQUETAS[p] || p).join(", ")}`) : null,
-      el("p", "nota", "Esto solo cuenta señales: Argos todavía no las combina para decidir (hito 7)."),
     ];
   }
 
@@ -649,20 +654,13 @@
   }
   const nodos = (r) => [r].flat().map((x) => (x instanceof Node ? x : el("span", null, x)));
 
-  function contarSenales(f) {
-    try {
-      return senales(f).alarmas.length;
-    } catch (error) {
-      return null;
-    }
-  }
-
   // --- Un fichero del análisis: su pestaña y su informe, que se rellena según llegan las partes ---
   function nuevoFichero(indice, nombre) {
     const f = { indice, nombre, datos: {}, llegadas: new Set(), bloques: [] };
-    // El aviso amarillo del resumen: su icono (rojo, verde o gris) lo pone el CSS según el titular que haya dentro de .resumen-texto
+    // El recuadro del veredicto: su icono y su color (rojo, ámbar, verde o gris) los pone el CSS según el titular que haya dentro de .resumen-texto
     const textoResumen = el("div", "resumen-texto");
-    f.bloques.push({ deps: null, repintar: () => textoResumen.replaceChildren(...seguro(() => resumenDe(f).filter(Boolean))) });
+    f.resumen = () => textoResumen.replaceChildren(...seguro(() => resumenDe(f).filter(Boolean)));  // también lo rehace el dinámico, con su veredicto nuevo
+    f.bloques.push({ deps: null, repintar: f.resumen });
     const grupos = [el("div", "resumen-fichero", textoResumen)];
     for (const grupo of GRUPOS) {
       const filas = el("div", "filas");
@@ -929,6 +927,13 @@
       ocupado(false);
       terminar(false, "Análisis dinámico terminado");
       seccionDinamica(seguro(() => filasDinamico(m)), el("p", "nota", "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables"));
+      // Python recalcula el veredicto del fichero (el dinámico solo se lanza con uno) con lo que vio la muestra; si no pudo, el del estático se queda
+      const unico = ficheros.find(Boolean);
+      if (unico && m.veredicto) {
+        unico.datos.veredicto = m.veredicto;
+        unico.resumen();
+        resumenEstatico = textoTerminado();
+      }
       estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: ${m.estado}`);
     } else if (m.fase === "error") {
       enDinamico = null;
@@ -1044,10 +1049,8 @@
         return avanceActualiza(m);
       case "terminado": {
         if (!ficheros.some(Boolean)) paneles.replaceChildren(el("p", "vacio apagado", "No había ningún fichero que analizar."));
-        const cuentas = ficheros.filter(Boolean).map(contarSenales);
-        const total = cuentas.reduce((n, c) => n + (c || 0), 0);
-        resumenEstatico = `Terminado: ${plural(m.ficheros, "fichero analizado", "ficheros analizados")}; ` +
-          (cuentas.includes(null) ? "no se pudieron contar las señales de alarma" : total ? plural(total, "señal de alarma", "señales de alarma") : "ninguna señal de alarma");
+        analizados = m.ficheros;
+        resumenEstatico = textoTerminado();
         // Con "dinamico": true Python sigue con el Espacio aislado: todo queda bloqueado hasta el último mensaje «dinamico» (fase fin o error)
         if (m.dinamico === true) {
           iniciarDinamico();

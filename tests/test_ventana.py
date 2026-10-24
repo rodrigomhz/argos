@@ -29,7 +29,7 @@ import webview
 from webview.dom import _dnd_state
 from webview.event import Event
 
-from argos import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, limpieza, ventana
+from argos import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, limpieza, veredicto, ventana
 
 # La CSP de la página, literal tal como estaba en bb0825e (con Windows 95): el estilo XP va con degradados CSS y no necesita nada más
 CSP = "default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'nonce-__NONCE__'; connect-src 'none'; base-uri 'none'; form-action 'none'"
@@ -46,8 +46,17 @@ def _identificacion(sha256, sha1, tamano, malware):
             "extensiones_esperadas": ["exe", "dll"], "malwarebazaar": [malware, "2026-10-16"], "circl": [False, "2026-10-06"]}
 
 
-def notepad_falso():
-    """Un informe con la forma real de analisis.analizar (sin_red=True) y los datos de notepad.exe: ninguna señal de alarma."""
+def anidar(plano):
+    """Estos informes falsos son planos (una clave por parte, como las avisa el motor); el informe real lleva las partes del estático dentro de «estatico»."""
+    return {**{k: v for k, v in plano.items() if k not in analisis.PARTES_ESTATICAS and k != "veredicto"}, "estatico": {k: plano[k] for k in analisis.PARTES_ESTATICAS}}
+
+
+def con_veredicto(plano):
+    """El informe plano con su parte «veredicto», la que calcula el motor (veredicto.decidir sobre el informe real) y avisa la última."""
+    return {**plano, "veredicto": veredicto.decidir(anidar(plano))}
+
+
+def _notepad():
     return {
         "nombre": "notepad.exe",
         "identificacion": _identificacion("468ffe129c395abf6b21a09efdf261910a95fb98aa982ead73caa7b2b684577e", "76cd26b59923157e09d2bc927ba8fb059f3155dc", 360448, False),
@@ -66,9 +75,14 @@ def notepad_falso():
     }
 
 
+def notepad_falso():
+    """Un informe con la forma real de analisis.analizar (sin_red=True) y los datos de notepad.exe: sin indicios."""
+    return con_veredicto(_notepad())
+
+
 def azorult_falso():
     """Lo que sale de azorult.zip con sin_red=True (medido): MalwareBazaar y Defender dicen malware; ni YARA ni suplantación; capa y DIE sin aplicar."""
-    return {
+    return con_veredicto({
         "nombre": "7de2c1bf58bce09eecc70476747d88a26163c3d6bb1d85235c24a558d1f16754.exe",
         "identificacion": _identificacion("7de2c1bf58bce09eecc70476747d88a26163c3d6bb1d85235c24a558d1f16754", "77543bde72105ae1a28cc71815d9ea89ea162052", 903680, True),
         "en_linea": None,
@@ -81,18 +95,18 @@ def azorult_falso():
         "ember": {"estado": "ok", "puntuacion": 0.93},
         "die": {"estado": "no aplicado", "detalle": "Defender bloqueó la copia de la muestra"},
         "capa": {"estado": "no aplicado", "detalle": "Defender bloqueó la copia de la muestra"},
-    }
+    })
 
 
 def texto_falso():
     """Un fichero que no es PE (un .txt con extensión que engaña): lo que no aplica sale None o «no aplica»."""
-    d = notepad_falso()
+    d = _notepad()
     d["nombre"] = "nota.jpg"
     d["identificacion"].update(bytes=123, tipo="Text document (text)", extension_engana=True, extensiones_esperadas=["txt"])
     d.update(pe=None, firma=None, suplantacion=None, ember={"estado": "no aplica", "detalle": "solo ejecutables de Windows (PE)"},
              capa={"estado": "no aplica", "detalle": "capa solo analiza ejecutables de Windows (PE)"},
              die={"estado": "ok", "detectado": {"compilador": [], "lenguaje": [], "empaquetador": []}})
-    return d
+    return con_veredicto(d)
 
 
 def hostil_falso(estados_hostiles=False):
@@ -101,7 +115,7 @@ def hostil_falso(estados_hostiles=False):
     (los textos que gobiernan la lógica: «DETECTADO», «ok»...) son hostiles: un estado desconocido se enseña tal cual, como dato."""
     h = HOSTIL_RICO
     estado = (lambda valor: h) if estados_hostiles else (lambda valor: valor)
-    return {
+    return con_veredicto({
         "nombre": h,
         "identificacion": {"sha256": h, "sha1": h, "bytes": 5, "tipo": h, "extension_engana": True, "extensiones_esperadas": [h], "malwarebazaar": [True, h], "circl": [True, h]},
         "en_linea": {"CIRCL": {"estado": estado("malware"), "detalle": h}, "MalwareBazaar": {"estado": estado("malware"), "detalle": h},
@@ -115,7 +129,7 @@ def hostil_falso(estados_hostiles=False):
         "ember": {"estado": estado("ok"), "puntuacion": 0.5, "detalle": h},
         "die": {"estado": estado("ok"), "detectado": {h: [h], "lenguaje": [h], "empaquetador": []}, "detalle": h},
         "capa": {"estado": estado("ok"), "capacidades": [[h, h]] * 7, "detalle": h},
-    }
+    })
 
 
 HWND_FALSO = 1234  # el HWND de las ventanas falsas (window.native.Handle)
@@ -459,7 +473,10 @@ try:
             assert recibidos[0] == {"tipo": "inicio", "partes": PARTES} and recibidos[-5:] == [
                 {"tipo": "terminado", "ficheros": 2, "dinamico": True}, fase("arrancando"), fase("ejecutando"), fase("apagando"),
                 {"tipo": "dinamico", "fase": "fin", "estado": "ok", "motivo": HOSTIL, "carpeta": str(tmp / "res-din"), "informe": informe_falso,
-                 "indicadores": {"hosts": [], "recortado": False}, "limpieza": guia_falsa}], recibidos[-5:]  # sin "hosts_muestra" en el informe, los indicadores salen vacíos (y sin tocar la red)
+                 "indicadores": {"hosts": [], "recortado": False}, "limpieza": guia_falsa,
+                 "veredicto": veredicto.decidir({"nombre": "uno.txt"}, informe_falso, {"hosts": [], "recortado": False}, "ok")}], recibidos[-5:]  # sin "hosts_muestra" en el informe, los indicadores salen vacíos (y sin tocar la red)
+            persistente = recibidos[-1]["veredicto"]  # la guía falsa trae una persistencia de verdad (T1547.001): el veredicto del «fin» la cuenta
+            assert persistente["veredicto"] == "sospechoso" and [r["id"] for r in persistente["reglas"]] == ["PERSISTENCIA"], persistente
             assert lanzadas[-1] == (otro, None, 45) and not p4._ocupado
             assert all(estados[:-1]) and estados[-1] is False, estados  # ocupado durante todo, también al mandar «terminado»; el «fin» sale ya con el puente libre
             del estados[:]
@@ -484,7 +501,8 @@ try:
             # informe que no se pudo leer: llega None
             resultado_din["informe"] = None
             assert correr4("", False, True, 30) == {"ok": True}
-            assert w4.mensajes()[-1]["informe"] is None
+            final = w4.mensajes()[-1]
+            assert final["informe"] is None and final["veredicto"]["no_comprobado"][-1] == "análisis dinámico: sin informe legible (estado: ok)", final  # el veredicto lo dice
             resultado_din["informe"] = informe_falso
             # Los indicadores del «fin»: los hosts de la muestra del informe y el «Sin red» de la página llegan a analisis.indicadores; sin informe no se llama; si falla, None y el «fin» sigue
             pedidos, informe_con_hosts = [], {**informe_falso, "hosts_muestra": ["a.example", "10.0.0.1"]}
@@ -502,6 +520,18 @@ try:
                 assert final["indicadores"] is None and final["limpieza"] is None and len(pedidos) == 2  # sin informe, ni hosts ni guía
             errores.lineas.clear()
 
+            def veredicto_roto(*args):
+                raise OSError("veredicto-roto-secreto")
+
+            resultado_din["informe"] = informe_falso
+            with mock.patch.object(veredicto, "decidir", veredicto_roto):
+                assert correr4("", False, True, 30) == {"ok": True}
+                final = w4.mensajes()[-1]
+                assert final["fase"] == "fin" and final["veredicto"] is None and final["informe"] == informe_falso and "secreto" not in json.dumps(final), final  # el estático se queda
+                assert len(errores.lineas) == 1 and "veredicto-roto-secreto" in errores.lineas[0] and "Traceback" in errores.lineas[0], errores.lineas  # la traza, al registro
+                assert not p4._ocupado
+            errores.lineas.clear()
+
             def guia_rota(informe):
                 raise OSError("guia-rota-secreta")
 
@@ -510,6 +540,7 @@ try:
                 assert correr4("", False, True, 30) == {"ok": True}
                 final = w4.mensajes()[-1]
                 assert final["fase"] == "fin" and final["limpieza"] is None and final["informe"] == informe_falso and "secreta" not in json.dumps(final), final  # el informe se queda
+                assert "regla PERSISTENCIA: no se pudo evaluar (OSError)" in final["veredicto"]["no_comprobado"], final  # el veredicto no se cae con la guía: dice qué regla no pudo
                 assert len(errores.lineas) == 1 and "guia-rota-secreta" in errores.lineas[0] and "Traceback" in errores.lineas[0], errores.lineas  # la traza, al registro
                 assert not p4._ocupado
             errores.lineas.clear()
@@ -1100,6 +1131,11 @@ try:
                 # El icono del aviso amarillo del resumen (el ::before de la caja), el titular (color y negrita) y los colores de estado que haya en el panel
                 resultado[f"icono_{nombre}"] = del_panel("getComputedStyle(p.querySelector('.resumen-fichero'), '::before').content")
                 resultado[f"titular_{nombre}"] = del_panel("(e => [getComputedStyle(e).color, getComputedStyle(e).fontWeight])(p.querySelector('.titular'))")
+                # La caja del veredicto: sus colores (rojo, ámbar o verde), cuántas líneas lleva, cuántos elementos que no sean texto y de qué clase es el nombre de cada regla
+                resultado[f"caja_{nombre}"] = del_panel("(e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).borderTopColor])(p.querySelector('.resumen-fichero'))")
+                resultado[f"estructura_{nombre}"] = del_panel("""[p.querySelectorAll('.resumen-fichero li').length,
+                    p.querySelectorAll('.resumen-fichero img, .resumen-fichero script, .resumen-fichero a, .resumen-fichero button, .resumen-fichero input, .resumen-fichero [onerror]').length,
+                    [...p.querySelectorAll('.resumen-fichero li strong')].map(e => e.className)]""")
                 resultado[f"colores_{nombre}"] = del_panel("['alarma', 'limpio', 'apagado'].map(c => { const e = p.querySelector('.' + c); return e && getComputedStyle(e).color; })")
                 resultado[f"bloques_{nombre}"] = del_panel("(e => e && getComputedStyle(e).backgroundImage)(p.querySelector('.pista-ember .relleno'))")
             estilo_pestana = "e => { const s = getComputedStyle(e); return [s.backgroundColor, s.boxShadow]; }"  # la última pestaña (la cuarta) es la que quedó abierta
@@ -1126,6 +1162,24 @@ try:
             resultado["dos_visible_tras_clic"] = del_panel("p.querySelector('.nombre-fichero').textContent")
             resultado["dos_panel_hostil"] = del_panel("p.textContent")
             resultado["dos_visibles"] = w.evaluate_js("document.querySelectorAll('.informe-fichero:not([hidden])').length")
+
+            # Un veredicto con otra forma de la esperada, o con un nivel o un nombre hostiles («__proto__», «constructor»), no tira la página: «no se pudo mostrar», o el nivel desconocido sin color
+            hostil_nivel = {"id": HOSTIL, "nivel": "constructor", "que": HOSTIL, "prueba": HOSTIL}
+            veredictos_raros = [None, {"veredicto": "__proto__", "reglas": [], "no_comprobado": []}, {"veredicto": "malicioso", "reglas": "x", "no_comprobado": []},
+                                {"veredicto": "malicioso", "reglas": [None], "no_comprobado": []},
+                                {"veredicto": "malicioso", "reglas": [hostil_nivel, {**hostil_nivel, "id": "x", "nivel": "__proto__"}], "no_comprobado": [HOSTIL]}]
+            mandar({"tipo": "inicio", "partes": PARTES})
+            for indice, v in enumerate(veredictos_raros):
+                mandar({"tipo": "parte", "indice": indice, "parte": "nombre", "valor": f"v{indice}"})
+                for parte in PARTES:
+                    mandar({"tipo": "parte", "indice": indice, "parte": parte, "valor": v if parte == "veredicto" else notepad_falso()[parte]})
+            mandar({"tipo": "terminado", "ficheros": len(veredictos_raros)})
+            resultado["raros_veredicto"] = []
+            for indice in range(len(veredictos_raros)):
+                w.evaluate_js(f"document.querySelectorAll('.pestana')[{indice}].click(); null")
+                resultado["raros_veredicto"].append(del_panel("""[p.querySelector('.resumen-fichero').textContent, [...p.querySelectorAll('.resumen-fichero strong')].map(e => e.className),
+                    p.querySelectorAll('.resumen-fichero img, .resumen-fichero script, .resumen-fichero a').length]"""))
+            resultado["raros_estado"] = texto_de("#resumen")
 
             # Los tres cuadros de mensaje (rechazado, aviso, error), con texto hostil: literal, con su icono, y se cierran con «Aceptar» y con Escape
             resultado["cuadros"] = {}
@@ -1180,7 +1234,7 @@ try:
                 avisar(0, "nombre", "uno.exe")
                 for parte in PARTES:
                     avisar(0, parte, notepad_falso()[parte])
-                yield notepad_falso()
+                yield {**anidar(notepad_falso()), "veredicto": notepad_falso()["veredicto"]}  # como lo devuelve analisis.informes: el estático anidado
 
             with mock.patch.object(analisis, "informes", motor_uno_ventana), mock.patch.object(dinamico, "analizar", analizar_dinamico_falso), \
                     mock.patch.object(dinamico, "informe", lambda carpeta: informe_hostil), mock.patch.object(analisis, "indicadores", lambda hosts, sin_red: indicadores_hostiles), \
@@ -1188,6 +1242,7 @@ try:
                 w.evaluate_js("document.getElementById('analizar').click(); null")
                 assert din_dentro.wait(30)
                 esperar(w, "document.getElementById('actividad').textContent.includes('ejecutando la muestra')")
+                resultado["din_veredicto_antes"] = w.evaluate_js("document.querySelector('.resumen-fichero .titular').textContent")  # mientras corre el Espacio aislado, el del estático
                 # Mientras dura el dinámico (el estático ya acabó y mandó su «terminado», con dinamico: true): el recuadro sigue «en curso», el título vuelve a «Argos» y no ha parpadeado nada más
                 resultado["fin_durante_din"] = [w.evaluate_js(ESTADO_FIN)[:4], titulo_nativo(hwnd), len(fuera)]
                 # Mientras dura: todo bloqueado (los segundos también), la barra de progreso a la vista con la fase y el tiempo, y la sección con la fase; el estático ya está pintado
@@ -1198,6 +1253,8 @@ try:
                 din_seguir.set()
                 esperar(w, "document.querySelector('.dinamico .nota') !== null")
             resultado["fin_dinamico"] = [w.evaluate_js(ESTADO_FIN), titulo_nativo(hwnd), len(fuera)]  # al llegar el «fin»: terminado, con la línea del dinámico, el título y un parpadeo más
+            resultado["din_veredicto"] = w.evaluate_js("""[document.querySelector('.resumen-fichero').textContent, document.querySelector('.resumen-fichero .titular').className,
+                getComputedStyle(document.querySelector('.resumen-fichero'), '::before').content, document.getElementById('resumen').textContent]""")
             resultado["din_args"] = din_args
             resultado["din_seccion"] = w.evaluate_js("document.querySelector('.dinamico').textContent")
             resultado["din_estructura"] = w.evaluate_js("""[
@@ -1366,7 +1423,7 @@ try:
     assert resultado["cuadro_al_elegir"] == [True, False], resultado  # elegir un fichero cierra el cuadro y lo de detrás deja de ser inert
     assert resultado["elegido"] == en_disco and resultado["nombre_mostrado"] == EN_DISCO, resultado  # el nombre llegó como dato: el literal
     assert resultado["tamano_mostrado"] == "10 bytes" and resultado["clave_visible"] is False, resultado
-    assert resultado["resumen"] == "Terminado: 4 ficheros analizados; 10 señales de alarma", resultado
+    assert resultado["resumen"] == "Terminado: 4 ficheros analizados; veredicto: 2 maliciosos, 1 sospechoso, 1 sin indicios", resultado
     # El final del análisis se nota. El HWND de pywebview es de una ventana de este proceso, con el título «Argos»
     assert resultado["hwnd"] == [True, True, "Argos"], resultado
     TERMINADO = re.compile(r"Análisis terminado en \d+ s")
@@ -1396,15 +1453,27 @@ try:
     assert resultado["avance_tras_elegir"] is True and resultado["fin_otro_analisis"] == [[False, "Análisis en curso", False, True], "Argos"], resultado
     assert resultado["pestanas"] == ["uno.txt", "azorult.exe", HOSTIL, "nota.jpg"], resultado
     assert resultado["seleccion_inicial"] == ["true", "false", "false", "false"] and resultado["visible"] == 1, resultado  # una pestaña por fichero, la primera abierta
-    assert resultado["resumen_uno"].startswith("Ninguna señal de alarma en lo analizado") and "0,03" in resultado["resumen_uno"], resultado
+    assert resultado["resumen_uno"].startswith("Veredicto: Sin indicios") and "0,03" in resultado["resumen_uno"], resultado
+    for trozo in ("Sin indicios no es una garantía de que sea seguro", "Notas (no cambian el veredicto):", "EMBER-SIN-UMBRAL: ", "No se pudo comprobar:", "consulta en línea de la huella: omitida (sin red)"):
+        assert trozo in resultado["resumen_uno"], (trozo, resultado["resumen_uno"])
     assert resultado["ember_uno"] == "3%", resultado  # la barra de EMBER, redondeada
     assert "468ffe129c395abf6b21a09efdf261910a95fb98aa982ead73caa7b2b684577e" in resultado["panel_uno"], resultado
     assert "válida" in resultado["panel_uno"] and "sin amenazas" in resultado["panel_uno"] and "sin coincidencias" in resultado["panel_uno"], resultado
     assert "Microsoft Visual C/C++" in resultado["panel_uno"] and ".text" in resultado["panel_uno"], resultado
-    assert resultado["resumen_azorult"].startswith("Señales de alarma: 2"), resultado
+    assert resultado["resumen_azorult"].startswith("Veredicto: MALICIOSO") and "Sin indicios no es una garantía" not in resultado["resumen_azorult"], resultado
+    assert "MB: MalwareBazaar lo tiene como malware" in resultado["resumen_azorult"] and "Prueba: Defender: TrojanSpy:MSIL/AgentTesla.SP!MTB" in resultado["resumen_azorult"], resultado
     # El aviso amarillo del resumen: icono verde «✓» sin señales y rojo «!» con ellas; el titular, #2a7d1e el limpio y #c00 en negrita el de alarma; y los bloques verdes #2bd23a de EMBER
     assert (resultado["icono_uno"], resultado["icono_azorult"], resultado["icono_hostil"], resultado["icono_texto"]) == ('"✓"', '"!"', '"!"', '"!"'), resultado
     assert resultado["titular_uno"] == ["rgb(42, 125, 30)", "700"] and resultado["titular_azorult"] == ["rgb(204, 0, 0)", "700"], resultado
+    assert resultado["titular_texto"] == ["rgb(163, 82, 0)", "700"], resultado  # sospechoso: ámbar oscuro
+    # La caja: rosa y borde rojo si es malicioso, crema y borde ámbar si es sospechoso, verde pálido si no hay indicios
+    assert resultado["caja_uno"] == ["rgb(234, 246, 228)", "rgb(169, 212, 156)"] and resultado["caja_azorult"] == ["rgb(255, 233, 230)", "rgb(226, 154, 148)"], resultado
+    assert resultado["caja_texto"] == ["rgb(255, 241, 209)", "rgb(229, 178, 93)"] and resultado["caja_hostil"] == resultado["caja_azorult"], resultado
+    # Una línea por regla y por cosa sin comprobar, ningún elemento que no sea texto (ni con datos hostiles) y el nombre de cada regla en el color de su nivel
+    clase_de_nivel = {"malicioso": "alarma", "sospechoso": "sospecha", "nota": "apagado"}
+    for nombre, informe in (("uno", notepad_falso()), ("azorult", azorult_falso()), ("hostil", hostil_falso()), ("texto", texto_falso())):
+        v = informe["veredicto"]
+        assert resultado[f"estructura_{nombre}"] == [len(v["reglas"]) + len(v["no_comprobado"]), 0, [clase_de_nivel[r["nivel"]] for r in v["reglas"]]], (nombre, resultado[f"estructura_{nombre}"], v)
     assert resultado["colores_uno"] == [None, "rgb(42, 125, 30)", "rgb(128, 128, 128)"], resultado  # alarma, limpio, no comprobado
     assert resultado["colores_azorult"] == ["rgb(204, 0, 0)", "rgb(42, 125, 30)", "rgb(128, 128, 128)"], resultado
     assert "rgb(43, 210, 58)" in resultado["bloques_uno"] and "rgb(43, 210, 58)" in resultado["bloques_azorult"] and resultado["bloques_texto"] is None, resultado
@@ -1413,13 +1482,19 @@ try:
     assert resultado["pestana_inactiva"][0] != "rgb(252, 252, 254)" and resultado["pestana_inactiva"][1] == "none", resultado
     assert "MalwareBazaar" in resultado["resumen_azorult"] and "Microsoft Defender" in resultado["resumen_azorult"], resultado
     assert "0,93" in resultado["resumen_azorult"] and resultado["ember_azorult"] == "93%", resultado
-    assert resultado["resumen_hostil"].startswith("Señales de alarma: 7") and "Esto solo cuenta señales" in resultado["resumen_hostil"], resultado
+    assert resultado["resumen_hostil"].startswith("Veredicto: MALICIOSO") and "Prueba:" in resultado["resumen_hostil"] and HOSTIL[:60] in resultado["resumen_hostil"], resultado  # lo hostil, como texto
     assert resultado["ember_hostil"] == "50%" and HOSTIL in resultado["panel_hostil"], resultado  # el texto hostil se pinta como texto
-    assert resultado["resumen_texto"].startswith("Señales de alarma: 1") and "Extensión que engaña" in resultado["resumen_texto"], resultado
+    assert resultado["resumen_texto"].startswith("Veredicto: SOSPECHOSO") and "EXTENSION: La extensión no corresponde al contenido" in resultado["resumen_texto"], resultado
     assert "no es un ejecutable de Windows" in resultado["panel_texto"] and resultado["ember_texto"] is None, resultado  # no-PE: ni EMBER ni estático
     assert resultado["botones"] == [False] * 7 and resultado["avance_oculto"] is False, resultado  # al terminar se vuelve a poder todo, y el recuadro se queda como «Análisis terminado»
     assert resultado["dos_pestanas"] == [["uno.txt", "true"], [HOSTIL, "false"]] and resultado["dos_visible"] == "uno.txt", resultado  # dos miembros: dos pestañas, la primera abierta
     assert resultado["dos_tras_clic"] == [["uno.txt", "false"], [HOSTIL, "true"]] and resultado["dos_visible_tras_clic"] == HOSTIL and resultado["dos_visibles"] == 1, resultado
+    # Los veredictos que no tienen la forma esperada: el resumen lo dice y nada más; con una forma buena y un nivel hostil, el nombre sale sin color y todo como texto
+    no_se_pudo = "no se pudo mostrar (datos inesperados)"
+    assert [r[0] for r in resultado["raros_veredicto"][:4]] == [no_se_pudo] * 4 and [r[1:] for r in resultado["raros_veredicto"][:4]] == [[[], 0]] * 4, resultado["raros_veredicto"]
+    texto_raro, clases_raras, elementos_raros = resultado["raros_veredicto"][4]
+    assert texto_raro.startswith("Veredicto: MALICIOSO") and texto_raro.count(HOSTIL) == 6 and clases_raras == ["apagado", "apagado", ""] and elementos_raros == 0, resultado["raros_veredicto"][4]
+    assert resultado["raros_estado"] == "Terminado: 5 ficheros analizados; no se pudo leer el veredicto", resultado  # y la barra de estado no inventa una cuenta
     assert HOSTIL in resultado["dos_panel_hostil"], resultado  # con los estados también hostiles, el panel los enseña como texto
     iconos = {"rechazado": ("Argos", '"!"'), "aviso": ("Argos", '"i"'), "error": ("Argos — Error", '"×"')}  # el título y el ::before del círculo de cada cuadro
     for tipo, (titulo_cuadro, icono) in iconos.items():
@@ -1439,6 +1514,13 @@ try:
     assert durante[5] == 1 and durante[6] == 2, durante  # el informe estático ya pintado (un panel) y la sección del dinámico tras él
     assert durante[7] is True, durante  # la barra de partes del estático no se enseña: no mide nada del dinámico, solo vale el cronómetro
     assert resultado["din_args"] == [[en_disco, None, 45]], resultado  # la ruta es la elegida; sin contraseña; y los segundos de la página
+    # El veredicto del fichero: sin indicios mientras corre el Espacio aislado y, al llegar el «fin», malicioso (el host hostil, que un servicio da por malware) con lo dinámico
+    veredicto_din, titular_din, icono_din, barra_din = resultado["din_veredicto"]
+    assert resultado["din_veredicto_antes"] == "Veredicto: Sin indicios", resultado
+    assert veredicto_din.startswith("Veredicto: MALICIOSO") and "RED-MALWARE: " in veredicto_din and "RED-VISTA: " in veredicto_din and "visto.example (URLhaus: estuvo en URLhaus" in veredicto_din, veredicto_din
+    assert "análisis dinámico: terminó con «tiempo agotado»; puede faltar lo que hizo la muestra" in veredicto_din and "análisis dinámico (Espacio aislado): no se ejecutó" not in veredicto_din, veredicto_din
+    assert titular_din == "titular alarma" and icono_din == '"!"', resultado
+    assert barra_din == "Terminado: 1 fichero analizado; veredicto: 1 malicioso; análisis dinámico: tiempo agotado", resultado  # la barra de estado también usa el veredicto nuevo
     seccion = resultado["din_seccion"]
     assert "tiempo agotado (" + HOSTIL + ")" in seccion and str(tmp / "res-din-real") in seccion and "Noriben_t.txt" in seccion, seccion
     for trozo in ("1 de la muestra (de 9 en total)", "1 de la muestra (de 8 en total)", "2 de la muestra (de 7 en total)", "1 de la muestra (de 6 en total)", "6056", "RegSetValue", "TCP Send",

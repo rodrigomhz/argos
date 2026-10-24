@@ -25,7 +25,7 @@ import webview
 import webview.util
 from webview.dom import _dnd_state
 
-from argos import __version__, actualiza, analisis, enlinea, herramientas, limpieza
+from argos import __version__, actualiza, analisis, enlinea, herramientas, limpieza, veredicto
 from argos import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 
 registro = logging.getLogger("argos")
@@ -34,8 +34,8 @@ REGISTRO = Path.home() / "argos-datos" / "argos-ventana.log"
 # La página oficial de descarga de WebView2 Runtime (redirige a su versión en el idioma del usuario). Solo se enseña como texto: Argos no abre nada por su cuenta
 URL_WEBVIEW2 = "https://developer.microsoft.com/microsoft-edge/webview2/"
 LIMITE_CLAVE = 256  # caracteres de la contraseña de un zip; la página no es de fiar y no hay motivo para aceptar más
-# Las partes que el motor avisa por cada fichero, en orden (la página pinta la lista antes de que llegue la primera)
-PARTES = ("identificacion", "en_linea", *analisis.PARTES_ESTATICAS)
+# Las partes que el motor avisa por cada fichero, en orden (la página pinta la lista antes de que llegue la primera); el veredicto, la última
+PARTES = ("identificacion", "en_linea", *analisis.PARTES_ESTATICAS, "veredicto")
 # El título de la ventana: el de siempre y los que se ponen al acabar un análisis (Calvo no se enteraba de que había terminado)
 TITULO = "Argos"
 TITULO_FIN = "Argos — análisis terminado"
@@ -336,11 +336,11 @@ class Puente:
         self._titular(TITULO)  # empieza otro análisis: fuera el «terminado» del anterior
         try:
             self._enviar({"tipo": "inicio", "partes": list(PARTES)})
-            ficheros = sum(1 for _ in analisis.informes(ruta, clave, sin_red, avisar=self._avisar))
-            final = {"tipo": "terminado", "ficheros": ficheros}
+            informes = list(analisis.informes(ruta, clave, sin_red, avisar=self._avisar))  # se guardan: el dinámico recalcula el veredicto con el estático
+            final = {"tipo": "terminado", "ficheros": len(informes)}
             if dinamico:
                 self._enviar({**final, "dinamico": True})  # el informe estático ya se puede ver mientras el Espacio aislado trabaja
-                final = self._dinamico(ruta, clave, tiempo, ficheros, sin_red)
+                final = self._dinamico(ruta, clave, tiempo, informes, sin_red)
         except analisis.ErrorAnalisis as error:  # contraseña mala o zip roto: su texto es para el usuario
             final = {"tipo": "error", "texto": str(error)}
         except Exception:  # la traza al registro; a la página, un error genérico
@@ -380,21 +380,24 @@ class Puente:
     def _avisar(self, indice, parte, valor):
         self._enviar({"tipo": "parte", "indice": indice, "parte": parte, "valor": valor})
 
-    def _dinamico(self, ruta, clave, tiempo, ficheros, sin_red):
+    def _dinamico(self, ruta, clave, tiempo, informes, sin_red):
         """La parte dinámica del hilo, tras el estático: ejecuta la muestra en el Espacio aislado y devuelve el último mensaje para la página (fase «fin» o «error»).
 
-        El «fin» lleva además "indicadores": los hosts que tocó la muestra contra las listas locales y, salvo con sin_red, en línea (analisis.indicadores).
+        informes: los del estático (el dinámico solo se lanza con un fichero). El «fin» lleva además "indicadores": los hosts que tocó la muestra contra las listas locales
+        y, salvo con sin_red, en línea (analisis.indicadores), y "veredicto": el del fichero recalculado con lo dinámico (veredicto.decidir), que sustituye al del estático.
         No lanza: lo que salga mal (sin Espacio aislado, faltan herramientas, ya hay otro en marcha...) es una fase «error» y el informe estático ya pintado se queda.
         """
         try:
-            if clave is not None and ficheros != 1:  # analiza.py (el del invitado) ejecuta UN fichero: con varios no sabría cuál
-                return {"tipo": "dinamico", "fase": "error", "texto": f"No se lanzó el análisis dinámico: el zip trae {ficheros} ficheros y solo se admite uno"}
+            if clave is not None and len(informes) != 1:  # analiza.py (el del invitado) ejecuta UN fichero: con varios no sabría cuál
+                return {"tipo": "dinamico", "fase": "error", "texto": f"No se lanzó el análisis dinámico: el zip trae {len(informes)} ficheros y solo se admite uno"}
             resultado = modulo_dinamico.analizar(ruta, clave, tiempo, aviso=self._avisar_dinamico)
             carpeta = resultado["resultados"]
             informe = modulo_dinamico.informe(carpeta)
+            indicadores = self._indicadores(informe, sin_red)
             # estado es nuestro; motivo, carpeta e informe vienen de la carpeta de resultados, que la ha podido escribir la muestra: la página los trata como texto no fiable
             return {"tipo": "dinamico", "fase": "fin", "estado": resultado["estado"], "motivo": resultado["motivo"], "carpeta": str(carpeta),
-                    "informe": informe, "indicadores": self._indicadores(informe, sin_red), "limpieza": self._guia(informe)}
+                    "informe": informe, "indicadores": indicadores, "limpieza": self._guia(informe),
+                    "veredicto": self._veredicto(informes[0], informe, indicadores, resultado["estado"])}
         except modulo_dinamico.ErrorDinamico as error:  # su texto es para el usuario
             return {"tipo": "dinamico", "fase": "error", "texto": str(error)}
         except Exception:  # la traza al registro; a la página, un error genérico
@@ -420,6 +423,14 @@ class Puente:
             return limpieza.guia(informe)
         except Exception:
             registro.exception("falló la guía de limpieza")
+            return None
+
+    def _veredicto(self, informe, dinamico, indicadores, estado):
+        """veredicto.decidir del fichero con lo dinámico; None si falla. Un fallo no puede costarle a la página el informe dinámico entero: el veredicto del estático se queda."""
+        try:
+            return veredicto.decidir(informe, dinamico, indicadores, estado)
+        except Exception:
+            registro.exception("falló el veredicto con el análisis dinámico")
             return None
 
     def _avisar_dinamico(self, fase):

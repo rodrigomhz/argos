@@ -3,7 +3,7 @@ import sys
 from http.client import HTTPException
 from pathlib import Path
 
-from argos import __version__, analisis, dinamico, enlinea, limpieza, listas
+from argos import __version__, analisis, dinamico, enlinea, limpieza, listas, veredicto
 from argos.actualiza import actualizar, avisar
 from argos.estatico import ENTROPIA_ALTA, nombre_firmante
 
@@ -27,6 +27,22 @@ def visible(texto):
     del informe («Defender: sin amenazas») ni una secuencia de escape tocar la terminal.
     """
     return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in texto)
+
+
+ROTULOS = {"malicioso": "MALICIOSO", "sospechoso": "SOSPECHOSO", "sin indicios": "SIN INDICIOS (no es una garantía de que sea seguro)"}
+
+
+def mostrar_veredicto(resultado):
+    """La cabecera del informe: el veredicto, las reglas que lo dan, cada una con su prueba, y lo que no se pudo comprobar (veredicto.decidir).
+    Las pruebas salen de datos no fiables (nombres de fichero, servicios, la muestra): todo se imprime con visible()."""
+    print(visible(f"Veredicto:  {ROTULOS.get(resultado['veredicto'], resultado['veredicto'].upper())}"))
+    for regla in resultado["reglas"]:
+        print(visible(f"  {regla['id']} ({regla['nivel']}): {regla['que']}"))
+        print(visible(f"    Prueba: {regla['prueba']}"))
+    if resultado["no_comprobado"]:
+        print("No se pudo comprobar:")
+        for texto in resultado["no_comprobado"]:
+            print(visible(f"  {texto}"))
 
 
 def mostrar(informe):
@@ -222,10 +238,9 @@ def tiempo_valido(texto):
     return tiempo
 
 
-def mostrar_indicadores(hosts, sin_red):
-    """La sección «Indicadores» del dinámico: cada host que tocó la muestra, con lo que dicen las listas locales y, salvo con sin_red, los servicios en línea.
-    Los hosts los eligió la muestra y lo que dicen los servicios es de un tercero: todo se imprime con visible()."""
-    resultado = analisis.indicadores(hosts, sin_red)
+def mostrar_indicadores(resultado, sin_red):
+    """La sección «Indicadores» del dinámico: cada host que tocó la muestra, con lo que dicen las listas locales y, salvo con sin_red, los servicios en línea
+    (resultado es lo de analisis.indicadores). Los hosts los eligió la muestra y lo que dicen los servicios es de un tercero: todo se imprime con visible()."""
     if not resultado["hosts"]:
         print(f"{'Indicadores:':<13}la muestra no intentó contactar con ningún host")
         return
@@ -257,12 +272,15 @@ def mostrar_guia(informe):
 def mostrar_dinamico(resultado, sin_red=True):
     """Dónde quedaron los resultados, cómo acabó y qué hizo la muestra según Noriben. Todo lo que vuelve del Espacio aislado es dato no fiable: se imprime escapado.
 
-    Tras «Red», «Indicadores» (los hosts de la muestra contra las listas locales y, salvo con sin_red, en línea) y «Guía de limpieza» (solo texto: Argos no ejecuta nada).
+    Tras «Estado», el veredicto con lo dinámico (veredicto.decidir; el estático no se hace aquí, y su "no_comprobado" lo dice). Tras «Red», «Indicadores» (los hosts de la
+    muestra contra las listas locales y, salvo con sin_red, en línea) y «Guía de limpieza» (solo texto: Argos no ejecuta nada).
     Por defecto sin red: quien no lo diga no saca ningún host."""
     motivo = f" ({visible(resultado['motivo'])})" if resultado["motivo"] else ""
     print(f"Resultados:  {resultado['resultados']}")
     print(f"Estado:      {resultado['estado']}{motivo}")
     informe = dinamico.informe(resultado["resultados"])
+    indicadores = analisis.indicadores(informe.get("hosts_muestra", []), sin_red) if informe is not None else None  # antes que el veredicto, que los usa
+    mostrar_veredicto(veredicto.decidir({}, informe, indicadores, resultado["estado"]))
     if informe is None:
         print("Noriben:     sin informe legible")
     else:
@@ -276,7 +294,7 @@ def mostrar_dinamico(resultado, sin_red=True):
                 print("  " + visible(linea(entrada)))
             if propios > MOSTRAR_LINEAS:
                 print(f"  … y {propios - MOSTRAR_LINEAS} más (todo en {nombre})")
-        mostrar_indicadores(informe.get("hosts_muestra", []), sin_red)
+        mostrar_indicadores(indicadores, sin_red)
         mostrar_guia(informe)
     print("Los resultados los ha escrito el Espacio aislado, que ejecutó la muestra: son datos no fiables. Léelos como texto y no los abras con nada que los interprete.")
 
@@ -300,7 +318,7 @@ def main():
         sub.add_argument("fichero")
         sub.add_argument("--clave", help="contraseña: abre el fichero como zip y analiza cada fichero de dentro, sin extraerlo")
         sub.add_argument("--sin-red", action="store_true",
-                         help="no comprueba por red si hay datos nuevos ni, en identifica, consulta la huella en CIRCL, MalwareBazaar y VirusTotal")
+                         help="no comprueba por red si hay datos nuevos ni consulta la huella en CIRCL, MalwareBazaar y VirusTotal")
     args = parser.parse_args()
     if args.orden is None:
         parser.print_help()
@@ -330,14 +348,17 @@ def main():
     if not args.sin_red:
         avisar()
 
-    seccion, mostrar_seccion = ("identificacion", mostrar) if args.orden == "identifica" else ("estatico", mostrar_estatico)
+    # El veredicto combina las capas: estatico lleva también la identificación y la consulta en línea (baratas), para no dar un veredicto a medias; identifica se queda en
+    # la identificación y su veredicto dice en «No se pudo comprobar» que el estático no se ejecutó
+    secciones, mostrar_seccion = (("identificacion",), mostrar) if args.orden == "identifica" else (analisis.SECCIONES, mostrar_estatico)
     try:
         # Uno a uno: cada fichero de un zip se imprime en cuanto está, sin esperar a los demás (capa tarda minutos por ejecutable)
-        for i, informe in enumerate(analisis.informes(args.fichero, args.clave, args.sin_red, secciones=(seccion,))):
+        for i, informe in enumerate(analisis.informes(args.fichero, args.clave, args.sin_red, secciones=secciones)):
             if args.clave is not None:  # un fichero suelto no lleva cabecera; uno de un zip, sí
                 if i:
                     print()
                 print(f"Dentro de {Path(args.fichero).name}: {visible(informe['nombre'])}")
+            mostrar_veredicto(informe["veredicto"])
             mostrar_seccion(informe)
     except analisis.ErrorAnalisis as error:  # contraseña mala o zip roto: salta antes del primer fichero, con nada impreso
         sys.exit(f"error: {error}")
