@@ -163,8 +163,8 @@ assert herramientas._correr("capa", dormir, lambda salida: {}) == {"estado": "er
 herramientas._cortado = False  # solo para que el resto de las pruebas puedan lanzar procesos
 print(f"cortar(): {len(pids)} procesos (lanzador e intérprete) muertos en {time.monotonic() - inicio:.1f} s")
 
-# 2c.Un fichero que viene de un zip necesita copia en disco: con el envío automático de muestras activado (1 o 3) no se escribe NADA
-# y capa y DIE lo dicen; si Defender bloquea la copia, también lo dicen en vez de fallar
+# 2c.Un fichero que viene de un zip necesita copia en disco (estatico.copia_temporal): con el envío automático de muestras activado (1 o 3) no se escribe NADA
+# y Defender, capa y DIE lo dicen (SinCopia); si Defender bloquea la copia, también lo dicen en vez de fallar
 crear_carpeta = tempfile.TemporaryDirectory
 
 
@@ -172,12 +172,21 @@ def no_escribir(*args, **kwargs):
     raise AssertionError("con el envío automático activado no se debe escribir nada en el disco")
 
 
+def sin_copia(datos, nombre):
+    """La SinCopia que lanza copia_temporal(datos, nombre); falla el test si da la copia."""
+    try:
+        with estatico.copia_temporal(datos, nombre):
+            raise AssertionError("tenía que lanzar SinCopia")
+    except estatico.SinCopia as sin:
+        return sin
+
+
 tempfile.TemporaryDirectory = no_escribir
 for valor in (1, 3):
     estatico.consentimiento_muestras = lambda: valor
-    antivirus, firma, capa, die = estatico.analizar_copia(b"x", "x.exe", True)
-    assert antivirus["estado"] == "omitido" and firma is None
-    assert capa == die == {"estado": "no aplicado", "detalle": "Argos no escribe la muestra en disco con el envío automático de muestras activado"}
+    sin = sin_copia(b"x", "x.exe")
+    assert sin.defender["estado"] == "omitido"
+    assert sin.no_aplicado == {"estado": "no aplicado", "detalle": "Argos no escribe la muestra en disco con el envío automático de muestras activado"}
 tempfile.TemporaryDirectory = crear_carpeta
 estatico.consentimiento_muestras = lambda: 2
 leer = Path.read_bytes
@@ -188,9 +197,9 @@ def bloqueado(self):
 
 
 Path.read_bytes = bloqueado  # lo mismo que ve Argos cuando Defender borra o bloquea la copia nada más escribirla
-antivirus, firma, capa, die = estatico.analizar_copia(b"x", "x.exe", True)
+sin = sin_copia(b"x", "x.exe")
 Path.read_bytes = leer
-assert antivirus["estado"] == "DETECTADO" and capa == die == {"estado": "no aplicado", "detalle": "Defender bloqueó la copia de la muestra"}
+assert sin.defender["estado"] == "DETECTADO" and sin.no_aplicado == {"estado": "no aplicado", "detalle": "Defender bloqueó la copia de la muestra"}
 assert not list(Path(tempfile.gettempdir()).glob("argos-defender-*"))
 
 # 3. Instalar (con un file:// en vez de GitHub): deja la carpeta con su versión anotada y sin restos; si falla, la copia vieja sigue intacta
@@ -274,13 +283,11 @@ assert actualiza.pendiente_capa().motivo == "no hay copia"
 herramientas.CARPETA = tmp / "herramientas"
 version_capa.__version__ = version_real
 
-# 5. Falta la herramienta: «no disponible», sin traza; un fichero que no es PE: capa «no aplica» (y ni la lanza)
+# 5. Falta la herramienta: «no disponible», sin traza (que capa «no aplica» a lo que no es PE, y ni se lanza, lo prueba test_analisis)
 texto = tmp / "texto.txt"
 texto.write_text("hola, esto no es un ejecutable")
 herramientas.CARPETA = tmp / "no-existe"
-sin_capa, sin_die = herramientas.analizar(notepad, True)
-assert sin_capa["estado"] == sin_die["estado"] == "no disponible"
-assert herramientas.analizar(texto, False)[0]["estado"] == "no aplica"
+assert herramientas.capa(notepad)["estado"] == herramientas.die(notepad)["estado"] == "no disponible"
 herramientas.CARPETA = carpeta_real
 
 # 6. Con las herramientas de verdad: Detect It Easy reconoce el compilador de notepad.exe (y de un texto no detecta ninguno)
@@ -289,11 +296,6 @@ die = herramientas.die(notepad)
 assert die["estado"] == "ok" and any("Microsoft Visual C/C++" in c for c in die["detectado"]["compilador"]), die
 die_texto = herramientas.die(texto)
 assert die_texto["estado"] == "ok" and not die_texto["detectado"]["compilador"], die_texto
-
-# Un fichero de un zip (aquí, bytes en memoria con un nombre que intenta escapar): una sola copia temporal que se borra, y se analiza
-antivirus, firma, capa, die = estatico.analizar_copia(texto.read_bytes(), "../../escape.txt", False)
-assert antivirus["estado"] == "sin amenazas" and firma is None and capa["estado"] == "no aplica" and die["estado"] == "ok", (antivirus, capa, die)
-assert not list(Path(tempfile.gettempdir()).glob("argos-defender-*")) and not (Path(tempfile.gettempdir()).parent / "escape.txt").exists()
 
 # Pasado su tiempo máximo, la herramienta se corta y se dice
 maximo = herramientas.ESPERA["die"]

@@ -14,10 +14,11 @@ from pathlib import Path, PureWindowsPath
 import pefile
 import pyzipper
 
-from argos import analisis, estatico
+from argos import analisis, estatico, herramientas
 
 SEGURIDAD = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
 NOTA = "la reconstrucción no cambia el veredicto del análisis"
+PARTES = ("pe", "firma", "defender", "yara")  # lo único que _evidencias y _ficha leen del estático del motor: capa, DIE y EMBER2024 no deciden, y la suplantación se recalcula allí
 CLAVE_POR_DEFECTO = "infected"  # la de siempre para muestras de malware; se usa si la entrada no era un zip con contraseña
 
 
@@ -87,25 +88,23 @@ def _nombre_peligroso(nombre):
 
 
 def _informes(medidos, sin_red):
-    """Un informe del motor común (analisis.analizar) por cada (nombre, bytes) de `medidos`, en el mismo orden.
+    """Un informe del motor común (analisis.analizar) por cada (nombre, bytes) de `medidos`, en el mismo orden, con solo las partes de PARTES.
 
     El motor lee ficheros y miembros de zip, no bytes sueltos: se le da un zip en memoria y sin cifrar. Nada de la muestra toca el disco
     salvo la copia temporal que el propio motor escribe tras pasar la puerta de Defender (estatico.copia_temporal).
     """
-    # ponytail: el motor calcula también capa, Detect It Easy y EMBER2024 de cada pieza aunque aquí no decidan (capa tarda ~90 s por ejecutable).
-    # Mejorar: que analisis.informes admita qué partes calcular y pedir solo pe, firma, suplantacion, defender y yara
     memoria = io.BytesIO()
     with pyzipper.AESZipFile(memoria, "w") as z:
         for nombre, datos in medidos:
             z.writestr(nombre, datos)
-    return analisis.analizar(memoria, "", sin_red)  # clave vacía: el zip no está cifrado
+    return analisis.analizar(memoria, "", sin_red, partes=PARTES)  # clave vacía: el zip no está cifrado
 
 
 def _evidencias(nombre, informe):
     """([evidencias], [lo que no se pudo comprobar]) del informe del motor común de unos bytes. Evidencia = un servicio o regla dice que es malo."""
     e = informe["estatico"]
     evidencias, sin_comprobar = [], []
-    # EMBER2024 y capa NO deciden a propósito: EMBER no tiene umbral hasta el hito 7 y una capacidad (capa) no es una prueba de que sea malicioso
+    # EMBER2024 y capa NO deciden a propósito: EMBER solo da «sospechoso» (no es una prueba; veredicto.EMBER_UMBRAL) y una capacidad (capa) no es una prueba de que sea malicioso
     lista = informe["identificacion"]["malwarebazaar"]  # None si falta la lista; si no, [está, fecha]
     if lista is None:
         sin_comprobar.append("lista local de MalwareBazaar")
@@ -197,11 +196,23 @@ def _escribir(ruta, clave, suelto, verificado, finales, resultado):
         json.dump(resultado, f, ensure_ascii=False, indent=2)
 
 
-def recomponer(ruta, clave, quitar, sin_red):
-    """Recompone un fichero (o un zip, con su clave): recorta la zona de firma de los PE y quita los componentes que se nombren en `quitar`.
+def _estado(fichas, suelto):
+    """(estado, motivo) de lo que queda: el mismo cálculo para recomponer y para la propuesta (que simula quitar lo propuesto)."""
+    finales = [f for f in fichas if f["decision"] != "quitado"]
+    if not finales:
+        return "NO RECUPERABLE", "no queda ningún componente"
+    if suelto and fichas[0]["evidencias"]:
+        # Un fichero suelto con evidencias que el recorte no arregla: lo malicioso estaría dentro del código y la v1 no opera ahí
+        return "NO RECUPERABLE", "el fichero tiene evidencias que el recorte no arregla: lo malicioso estaría dentro de su código"
+    if all(f["decision"] == "conservado" for f in fichas):
+        return "SIN CAMBIOS", "no hay nada que quitar ni recortar"
+    if all(f["verificado"] for f in finales):
+        return "VERIFICADO", None
+    return "SIN VERIFICAR", None  # nunca se llama «limpio»: hubo cambios y algo de lo que queda no se puede verificar
 
-    Devuelve un dict con todo para imprimir y para el manifiesto (es también el contenido del .json). ErrorRecomposicion si no se puede.
-    """
+
+def _medir(ruta, clave, quitar, sin_red, avisar=None):
+    """El informe de recomposición de una entrada, sin escribir nada. avisar({"fase": ...}), si se da, cuenta el progreso."""
     ruta = Path(ruta).absolute()  # para que las rutas que se imprimen y van al manifiesto no dependan de la carpeta de trabajo
     suelto = clave is None
     if suelto:
@@ -210,16 +221,20 @@ def recomponer(ruta, clave, quitar, sin_red):
         piezas = [(ruta.name, ruta.read_bytes())]
     else:
         try:
-            piezas = analisis._miembros(ruta, clave)  # los mismos mensajes que el análisis para la contraseña mala y el zip roto
+            piezas = analisis.miembros(ruta, clave)  # los mismos mensajes que el análisis para la contraseña mala y el zip roto
         except analisis.ErrorAnalisis as error:
             raise ErrorRecomposicion(str(error)) from None
     nombres = [nombre for nombre, _ in piezas]
     for nombre in quitar:
         if nombre not in nombres:
             raise ErrorRecomposicion(f"--quitar {nombre!r}: no hay ningún componente con ese nombre; los que hay son: {', '.join(map(repr, nombres)) or 'ninguno'}")
+    if avisar:
+        avisar({"fase": "midiendo", "componentes": len(piezas)})
 
     # (nombre, antes, decisión, bytes que se quedan, motivo); todo se mide sobre los bytes finales, ya recortados, en una sola pasada del motor
     decididos = [(nombre, antes, *_decidir(antes, nombre in quitar)) for nombre, antes in piezas]
+    if herramientas.cortado():  # cerrar la ventana a mitad de una recomposición: no se sigue midiendo ni se escribe nada
+        raise ErrorRecomposicion("Argos se está cerrando")
     informes = _informes([(nombre, final) for nombre, _, _, final, _ in decididos], sin_red)
     fichas, finales = [], []  # finales: (nombre, bytes) de lo que queda
     for (nombre, antes, decision, final, motivo), informe in zip(decididos, informes, strict=True):
@@ -227,18 +242,7 @@ def recomponer(ruta, clave, quitar, sin_red):
         if decision != "quitado":
             finales.append((nombre, final))
 
-    no_escrito = None  # por qué no se escribe nada, cuando el estado ya lo decide
-    if not finales:
-        estado, no_escrito = "NO RECUPERABLE", "no queda ningún componente"
-    elif suelto and fichas[0]["evidencias"]:
-        # Un fichero suelto con evidencias que el recorte no arregla: lo malicioso estaría dentro del código y la v1 no opera ahí
-        estado, no_escrito = "NO RECUPERABLE", "el fichero tiene evidencias que el recorte no arregla: lo malicioso estaría dentro de su código"
-    elif all(f["decision"] == "conservado" for f in fichas):
-        estado, no_escrito = "SIN CAMBIOS", "no hay nada que quitar ni recortar"
-    elif all(f["verificado"] for f in fichas if f["decision"] != "quitado"):
-        estado = "VERIFICADO"
-    else:
-        estado = "SIN VERIFICAR"  # nunca se llama «limpio»: hubo cambios y algo de lo que queda no se puede verificar
+    estado, no_escrito = _estado(fichas, suelto)
 
     with ruta.open("rb") as f:
         sha_entrada = hashlib.file_digest(f, "sha256").hexdigest()
@@ -253,10 +257,44 @@ def recomponer(ruta, clave, quitar, sin_red):
         "no_escrito": no_escrito,
         "nota": NOTA,
     }
-    if estado in ("VERIFICADO", "SIN VERIFICAR"):
+    if avisar:
+        avisar({"fase": "medido", "estado": estado})
+    resultado["_finales"] = finales  # privado: los bytes que se quedan, para que recomponer escriba sin volver a medir; propuesta lo quita
+    return resultado
+
+
+def propuesta(ruta, clave, sin_red):
+    """El informe de recomposición de una entrada sin escribir nada: qué componentes propone quitar y en qué estado quedaría. ErrorRecomposicion si no se puede."""
+    resultado = _medir(ruta, clave, [], sin_red)
+    propuestos = set(resultado["propuesta"])
+    if propuestos:
+        for ficha in resultado["componentes"]:
+            if ficha["nombre"] in propuestos:
+                ficha["decision"] = "quitado"
+                ficha["sha256_despues"] = ficha["bytes_despues"] = None
+        resultado["estado"], resultado["no_escrito"] = _estado(resultado["componentes"], clave is None)
+    resultado.pop("_finales", None)
+    return resultado
+
+
+def recomponer(ruta, clave, quitar, sin_red, avisar=None):
+    """Recompone un fichero (o un zip, con su clave): recorta la zona de firma de los PE y quita los componentes que se nombren en `quitar`.
+
+    Devuelve un dict con todo para imprimir y para el manifiesto (es también el contenido del .json). ErrorRecomposicion si no se puede.
+    avisar({"fase": ...}), si se da, cuenta el progreso; herramientas.cortar() (cerrar la ventana) para antes de escribir.
+    """
+    resultado = _medir(ruta, clave, quitar, sin_red, avisar)
+    finales = resultado.pop("_finales")
+    if resultado["estado"] in ("VERIFICADO", "SIN VERIFICAR"):
+        if herramientas.cortado():
+            raise ErrorRecomposicion("Argos se está cerrando")
         puerta = estatico._puerta()  # escribir la salida en el disco es lo que haría que Windows la enviase a Microsoft con el envío automático activado
         if puerta:
             resultado["no_escrito"] = estatico.motivo_puerta(puerta)
         else:
-            _escribir(ruta, clave, suelto, estado == "VERIFICADO", finales, resultado)
+            if avisar:
+                avisar({"fase": "escribiendo"})
+            _escribir(Path(ruta).absolute(), clave, clave is None, resultado["estado"] == "VERIFICADO", finales, resultado)
+    if avisar:
+        avisar({"fase": "fin"})
     return resultado

@@ -115,7 +115,7 @@ def linea(resultado):
     return salida.getvalue().splitlines()[-1]  # las dos primeras son capa y DIE
 
 
-assert linea({"estado": "ok", "puntuacion": 0.0289}) == "EMBER2024:     0,03 (0 = parece legítimo, 1 = parece malware; umbral sin calibrar hasta el hito 7)"
+assert linea({"estado": "ok", "puntuacion": 0.0289}) == "EMBER2024:     0,03 (0 = parece legítimo, 1 = parece malware; umbral 0,63)"
 assert linea({"estado": "ok", "puntuacion": 0.5}).startswith("EMBER2024:     0,50 (") and linea({"estado": "ok", "puntuacion": 1.0}).startswith("EMBER2024:     1,00 (")
 assert linea({"estado": "no disponible", "detalle": "falta x"}) == "EMBER2024:     no disponible (ejecuta «argos actualiza»)"
 assert linea({"estado": "error", "detalle": "IndexError: x"}) == "EMBER2024:     error: IndexError: x"

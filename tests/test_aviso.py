@@ -1,6 +1,7 @@
 # Se lanza con: python tests/test_aviso.py (no usa la red ni toca tu argos-datos: la comprobación, la actualización y la entrada del usuario son falsas)
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -182,4 +183,5 @@ assert [e["estado"] for e in eventos] == ["descargando", "progreso", "hecho"], e
 assert eventos[0]["indice"] == 0 and eventos[0]["total"] == 1 and eventos[1]["recibidos"] == 10 and eventos[2]["nombre"] == "dato", eventos
 
 ultima.unlink(missing_ok=True)
+shutil.rmtree(tmp_aviso)  # sin esto quedaba una carpeta argos-test-aviso-* en TEMP por cada ejecución
 print("OK")

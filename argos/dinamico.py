@@ -104,6 +104,15 @@ def ruta_wsb():
     return shutil.which("wsb")
 
 
+def disponible():
+    """(True, "") si el análisis dinámico puede arrancar; (False, motivo) si falta el Espacio aislado o sus herramientas."""
+    if ruta_wsb() is None:
+        return False, SIN_SANDBOX
+    if herramientas.datos_invitado() is None:
+        return False, "faltan herramientas del análisis dinámico (Python embebible, Noriben o Process Monitor): ejecuta «argos actualiza»"
+    return True, ""
+
+
 def _wsb(*args, espera=60):
     """(código, salida, errores) de «wsb <args>»; wsb escribe en UTF-8."""
     # ponytail: la salida de wsb no se contrasta con una versión concreta; es la 0.8.107.0 de Windows 11 26200. Si cambia su JSON, fallará _ids()
@@ -240,6 +249,7 @@ def _esperar(id_, resultados, maximo):
 
 def _parar(id_, gracia):
     """Deja `gracia` segundos a que el Espacio aislado se apague solo y, si sigue vivo, lo para. ErrorDinamico si no hay manera: nunca se deja abandonado en silencio."""
+    _cerrar_ventana(id_)  # cerramos antes de apagar: si no, al perder la conexión Windows deja su cuadro de «volver a conectar»
     limite = time.monotonic() + gracia
     while id_ in _ids() and time.monotonic() < limite:
         time.sleep(PAUSA)
@@ -251,7 +261,6 @@ def _parar(id_, gracia):
             time.sleep(PAUSA)
         else:
             raise ErrorDinamico(f"no se pudo parar el Espacio aislado {id_}: páralo a mano con «wsb stop --id {id_}»")
-    _cerrar_ventana(id_)  # ya no hay máquina: la ventana solo queda con su cuadro de error
 
 
 def _arrancar(config, en_marcha):

@@ -2,6 +2,7 @@ import csv
 import functools
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -21,9 +22,10 @@ from http.client import HTTPException
 from pathlib import Path
 
 import capa.version
+import pyzipper
 
 from argos import ember, estatico, herramientas, listas
-from argos.estatico import REGLAS, REGLAS_ZIP
+from argos.estatico import CLAVE_REGLAS, REGLAS, REGLAS_ASSET, REGLAS_ZIP
 
 # La última versión publicada de YARA Forge (paquete "core"), por la API de GitHub y sin cuenta
 API_YARA_FORGE = "https://api.github.com/repos/YARAHQ/yara-forge/releases/latest"
@@ -129,9 +131,42 @@ def ultima_release(api, patron, espera):
     return version, fichero
 
 
+def instalar_reglas(p, progreso=None):
+    """Baja el zip de YARA Forge en memoria y guarda el .yar cifrado; el zip original nunca toca el disco.
+
+    Si p.huella (el SHA-256 que da la API de GitHub) no coincide con lo descargado, OSError y no se escribe nada: ni el .parte ni version.txt.
+    """
+    with abrir(p.url) as r:
+        datos = r.read()
+    if p.tamano is not None and len(datos) != p.tamano:
+        raise OSError(f"la descarga llegó incompleta ({mb(len(datos))} de {mb(p.tamano)})")
+    # Sobre los bytes en memoria y antes de escribir nada: un zip que no es el publicado no llega ni al .parte
+    if p.huella is not None and (obtenida := hashlib.sha256(datos).hexdigest()) != p.huella:
+        raise OSError(f"la descarga no coincide con la huella publicada (SHA-256 {obtenida}, y debía ser {p.huella})")
+    try:
+        with zipfile.ZipFile(io.BytesIO(datos)) as z:
+            fuente = z.read(next(n for n in z.namelist() if n.endswith(".yar")))
+    except (zipfile.BadZipFile, StopIteration, EOFError, zlib.error) as error:
+        raise OSError(f"el zip de YARA Forge está cortado o sin .yar: {error}") from error
+    if progreso:
+        progreso(len(datos), p.tamano)
+    nuevo = p.destino.with_name(p.destino.name + ".parte")
+    try:
+        p.destino.parent.mkdir(parents=True, exist_ok=True)
+        with pyzipper.AESZipFile(nuevo, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as z:
+            z.setpassword(CLAVE_REGLAS)
+            z.writestr("yara-forge-rules-core.yar", fuente)
+        os.replace(nuevo, p.destino)
+        estatico.cargar_reglas.cache_clear()  # con la ventana abierta, sin esto seguiría con las reglas de antes (o sin reglas) hasta reiniciar
+        if p.version:
+            VERSION_REGLAS.write_text(p.version)
+    finally:
+        nuevo.unlink(missing_ok=True)
+
+
 def pendiente_reglas(espera):
     """Pendiente con las reglas YARA si faltan o hay otra versión en GitHub; None si están al día."""
-    version, paquete = ultima_release(API_YARA_FORGE, re.escape(REGLAS_ZIP), espera)
+    version, paquete = ultima_release(API_YARA_FORGE, re.escape(REGLAS_ASSET), espera)
     destino = REGLAS / REGLAS_ZIP
     if not (destino.is_file() and VERSION_REGLAS.is_file()):
         motivo = "no hay copia"
@@ -139,7 +174,11 @@ def pendiente_reglas(espera):
         motivo = f"tu copia es la {VERSION_REGLAS.read_text()}"
     else:
         return None
-    return Pendiente(f"reglas YARA {version}", motivo, paquete["size"], paquete["browser_download_url"], destino, version)
+    # La API de GitHub da el SHA-256 del asset («sha256:<hex>»); instalar_reglas lo comprueba sobre lo descargado
+    # ponytail: si la API no trae digest (o es de otro algoritmo) no hay huella y solo se comprueba el tamaño, como antes. Mejorar: exigirlo si GitHub lo da siempre
+    digest = paquete.get("digest") or ""
+    huella = digest.removeprefix("sha256:") if digest.startswith("sha256:") else None
+    return Pendiente(f"reglas YARA {version}", motivo, paquete["size"], paquete["browser_download_url"], destino, version, instalar_reglas, huella)
 
 
 def pendiente_herramienta(herramienta, nombre, api, patron, espera):

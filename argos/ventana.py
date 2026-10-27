@@ -25,7 +25,7 @@ import webview
 import webview.util
 from webview.dom import _dnd_state
 
-from argos import __version__, actualiza, analisis, enlinea, herramientas, limpieza, veredicto
+from argos import __version__, actualiza, analisis, enlinea, herramientas, limpieza, recomposicion, veredicto
 from argos import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 
 registro = logging.getLogger("argos")
@@ -34,6 +34,9 @@ REGISTRO = Path.home() / "argos-datos" / "argos-ventana.log"
 # La página oficial de descarga de WebView2 Runtime (redirige a su versión en el idioma del usuario). Solo se enseña como texto: Argos no abre nada por su cuenta
 URL_WEBVIEW2 = "https://developer.microsoft.com/microsoft-edge/webview2/"
 LIMITE_CLAVE = 256  # caracteres de la contraseña de un zip; la página no es de fiar y no hay motivo para aceptar más
+LIMITE_QUITAR = 200  # componentes que se pueden pedir quitar de una vez; un zip normal no llega
+LIMITE_NOMBRE = 1024  # caracteres de un nombre de componente (el del zip lo controla el atacante)
+ESPERA_MOSTRAR = 10  # segundos: si «loaded» no ha enseñado la ventana para entonces (la página no cargó), main() la enseña igual
 # Las partes que el motor avisa por cada fichero, en orden (la página pinta la lista antes de que llegue la primera); el veredicto, la última
 PARTES = ("identificacion", "en_linea", *analisis.PARTES_ESTATICAS, "veredicto")
 # El título de la ventana: el de siempre y los que se ponen al acabar un análisis (Calvo no se enteraba de que había terminado)
@@ -225,6 +228,11 @@ class Puente:
     def version(self):
         return __version__
 
+    def estado_dinamico(self):
+        """Lo que la página necesita para avisar antes de analizar si falta el Espacio aislado o sus herramientas."""
+        disponible, motivo = modulo_dinamico.disponible()
+        return {"ok": True, "disponible": disponible, "motivo": motivo}
+
     def elegir(self):
         """Abre el diálogo nativo de Windows y fija el fichero que el usuario elija. No devuelve nada: la página se entera por el aviso «elegido»."""
         if self._ocupado:
@@ -245,6 +253,7 @@ class Puente:
         """Analiza el fichero elegido en un hilo aparte, avisando a la página parte a parte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}.
 
         Con dinamico, tras el análisis estático lo ejecuta además en un Espacio aislado de Windows, `tiempo` segundos: la página se entera por los mensajes «dinamico».
+        Si el equipo no tiene Espacio aislado o sus herramientas (modulo_dinamico.disponible), no se ejecuta nada: el mensaje final es la fase «no_disponible», que no es un error.
         """
         # Los cuatro argumentos vienen de la página
         if not isinstance(clave, str) or len(clave) > LIMITE_CLAVE:
@@ -252,7 +261,7 @@ class Puente:
         if not isinstance(sin_red, bool):
             return rechazo("El interruptor «Sin red» no es válido")
         if not isinstance(dinamico, bool):
-            return rechazo("La casilla «Ejecutar también en el Espacio aislado» no es válida")
+            return rechazo("La casilla del análisis dinámico no es válida")
         # type(...) is int: un bool es un int (True llegaría como 1 segundo), y un float de JSON no es un número de segundos entero
         if type(tiempo) is not int or not modulo_dinamico.TIEMPO_MINIMO <= tiempo <= modulo_dinamico.TIEMPO_MAXIMO:
             return rechazo(f"El tiempo del análisis dinámico tiene que ser un número entero de segundos entre {modulo_dinamico.TIEMPO_MINIMO} y {modulo_dinamico.TIEMPO_MAXIMO}")
@@ -278,6 +287,28 @@ class Puente:
                 return rechazo("Ya hay una tarea en marcha")
             self._ocupado = True
         self._hilo = threading.Thread(target=self._actualizar, args=(sin_circl,), daemon=True)
+        self._hilo.start()
+        return {"ok": True}
+
+    def recomponer(self, clave="", sin_red=False, quitar=None):
+        """Propone (quitar=None) o escribe (quitar=[nombres]) una copia recompuesta, en un hilo aparte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}."""
+        if not isinstance(clave, str) or len(clave) > LIMITE_CLAVE:
+            return rechazo(f"La contraseña tiene que ser un texto de {LIMITE_CLAVE} caracteres como máximo")
+        if not isinstance(sin_red, bool):
+            return rechazo("El interruptor «Sin red» no es válido")
+        if quitar is not None and (
+            not isinstance(quitar, list) or len(quitar) > LIMITE_QUITAR
+            or not all(isinstance(nombre, str) and 0 < len(nombre) <= LIMITE_NOMBRE for nombre in quitar)
+        ):
+            return rechazo("La lista de componentes que quitar no es válida")
+        with self._cerrojo:
+            if self._ocupado:
+                return rechazo("Ya hay una tarea en marcha")
+            if self._elegido is None:
+                return rechazo("No hay ningún fichero elegido")
+            self._ocupado = True
+            ruta = self._elegido
+        self._hilo = threading.Thread(target=self._hacer_recomposicion, args=(ruta, clave or None, sin_red, quitar), daemon=True)
         self._hilo.start()
         return {"ok": True}
 
@@ -329,8 +360,8 @@ class Puente:
         """El hilo del análisis: avisa de cada parte según el motor la termina, y al final de 'terminado' o del error.
 
         Con dinamico, el 'terminado' del estático lleva "dinamico": True y no libera nada: el puente sigue ocupado y la página, bloqueada, hasta el último mensaje
-        «dinamico» (fase fin o error), que se manda ya con el puente libre. Con ese último mensaje (el final, sea cual sea) salen también el título, el parpadeo y el
-        pitido de _avisar_fin.
+        «dinamico» (fase fin, error o no_disponible), que se manda ya con el puente libre. Con ese último mensaje (el final, sea cual sea) salen también el título, el
+        parpadeo y el pitido de _avisar_fin. La página no enseña el informe hasta ese último mensaje.
         """
         comienzo = time.monotonic()
         self._titular(TITULO)  # empieza otro análisis: fuera el «terminado» del anterior
@@ -339,7 +370,7 @@ class Puente:
             informes = list(analisis.informes(ruta, clave, sin_red, avisar=self._avisar))  # se guardan: el dinámico recalcula el veredicto con el estático
             final = {"tipo": "terminado", "ficheros": len(informes)}
             if dinamico:
-                self._enviar({**final, "dinamico": True})  # el informe estático ya se puede ver mientras el Espacio aislado trabaja
+                self._enviar({**final, "dinamico": True})  # el estático ya está hecho; la página sigue «en curso» y enseña su informe cuando acabe el dinámico
                 final = self._dinamico(ruta, clave, tiempo, informes, sin_red)
         except analisis.ErrorAnalisis as error:  # contraseña mala o zip roto: su texto es para el usuario
             final = {"tipo": "error", "texto": str(error)}
@@ -381,13 +412,18 @@ class Puente:
         self._enviar({"tipo": "parte", "indice": indice, "parte": parte, "valor": valor})
 
     def _dinamico(self, ruta, clave, tiempo, informes, sin_red):
-        """La parte dinámica del hilo, tras el estático: ejecuta la muestra en el Espacio aislado y devuelve el último mensaje para la página (fase «fin» o «error»).
+        """La parte dinámica del hilo, tras el estático: ejecuta la muestra en el Espacio aislado y devuelve el último mensaje para la página (fase «fin», «error» o «no_disponible»).
 
         informes: los del estático (el dinámico solo se lanza con un fichero). El «fin» lleva además "indicadores": los hosts que tocó la muestra contra las listas locales
         y, salvo con sin_red, en línea (analisis.indicadores), y "veredicto": el del fichero recalculado con lo dinámico (veredicto.decidir), que sustituye al del estático.
-        No lanza: lo que salga mal (sin Espacio aislado, faltan herramientas, ya hay otro en marcha...) es una fase «error» y el informe estático ya pintado se queda.
+        No lanza: lo que salga mal (ya hay otro Espacio aislado en marcha...) es una fase «error» y el informe estático ya pintado se queda. Que el equipo no tenga Espacio aislado
+        o sus herramientas no es un fallo sino una ausencia conocida (decisión de Calvo, 2026-09-26: todas las capas siempre, y solo se omite la que el equipo no tiene): fase
+        «no_disponible», con el motivo, sin llamar a modulo_dinamico.analizar. El veredicto del estático ya lo cuenta en no_comprobado («análisis dinámico (Espacio aislado): no se ejecutó»).
         """
         try:
+            disponible, motivo = modulo_dinamico.disponible()
+            if not disponible:
+                return {"tipo": "dinamico", "fase": "no_disponible", "texto": motivo}  # la página ya dice «no disponible en este equipo»: aquí va solo el porqué
             if clave is not None and len(informes) != 1:  # analiza.py (el del invitado) ejecuta UN fichero: con varios no sabría cuál
                 return {"tipo": "dinamico", "fase": "error", "texto": f"No se lanzó el análisis dinámico: el zip trae {len(informes)} ficheros y solo se admite uno"}
             resultado = modulo_dinamico.analizar(ruta, clave, tiempo, aviso=self._avisar_dinamico)
@@ -454,6 +490,28 @@ class Puente:
     def _aviso_actualiza(self, evento):
         self._enviar({"tipo": "actualiza", **evento})
 
+    def _hacer_recomposicion(self, ruta, clave, sin_red, quitar):
+        """El hilo de la recomposición: propone (quitar None) o escribe (lista), sin bloquear la ventana."""
+        try:
+            self._enviar({"tipo": "recompone", "fase": "inicio", "propuesta": quitar is None})
+            if quitar is None:
+                resultado = recomposicion.propuesta(ruta, clave, sin_red)
+            else:
+                resultado = recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone)
+            final = {"tipo": "recompone", "fase": "fin", "resultado": resultado}
+        except recomposicion.ErrorRecomposicion as error:  # texto para el usuario
+            final = {"tipo": "recompone", "fase": "error", "texto": str(error)}
+        except Exception:  # la traza al registro; a la página, un error genérico
+            registro.exception("falló la recomposición de %s", ruta)
+            final = {"tipo": "recompone", "fase": "error", "texto": "Error inesperado durante la recomposición (la traza está en la salida de errores de Argos)"}
+        finally:
+            with self._cerrojo:
+                self._ocupado = False
+        self._enviar(final)
+
+    def _aviso_recompone(self, evento):
+        self._enviar({"tipo": "recompone", **evento})
+
     def _registrar_soltar(self):
         """Engancha _soltar a la zona de la página. Hay que hacerlo con la página cargada, y de nuevo si se recarga."""
         self._ventana.dom.get_element("#zona").on("drop", self._soltar)
@@ -469,12 +527,57 @@ def main(func=None, **opciones):
     """Abre la ventana y no vuelve hasta que se cierra. func y opciones (hidden=True...) son solo para la prueba de humo."""
     configurar_registro()
     registro.info("Argos %s: arranca la ventana", __version__)
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Rodrigo.Argos")
+    except Exception:
+        pass
+    # La ventana se crea oculta y se muestra al cargar, después de poner el icono: si se muestra antes, Windows usa el icono de python.exe en la barra de tareas.
+    oculto = bool(opciones.pop("hidden", False))
     # text_select=True: si no, pywebview mete un <style> sin nonce para impedir seleccionar texto y la CSP lo bloquea; además hay que poder copiar una huella
     # background_color: el beige de la app, para que al abrir (o al cambiar de tamaño) no se vea un destello blanco antes de pintarla
-    ventana = webview.create_window(TITULO, html=pagina(), width=900, height=640, min_size=(560, 420), text_select=True, background_color="#ece9d8", **opciones)
+    ventana = webview.create_window(TITULO, html=pagina(), width=900, height=640, min_size=(560, 420), text_select=True, background_color="#ece9d8", hidden=True, **opciones)
     puente = Puente(ventana)
     vigilar_soltados()
     ventana.events.loaded += puente._registrar_soltar
+    mostrada = threading.Event()
+
+    def mostrar():
+        """Enseña la ventana una sola vez (salvo en la prueba de humo, que la quiere oculta)."""
+        if oculto or mostrada.is_set():
+            return
+        mostrada.set()
+        try:
+            ventana.show()
+        except Exception:
+            registro.exception("no se pudo mostrar la ventana")
+
+    # La ventana nace oculta y la enseña «loaded»; si la página no llegara a cargar, Argos seguiría vivo sin ventana que cerrar: el vigía la enseña igual.
+    # Arranca con WebView2 (exigir_edge) y se cancela al volver start(): la ventana ya no existe
+    vigia = threading.Timer(ESPERA_MOSTRAR, mostrar)
+    vigia.daemon = True
+
+    def poner_icono():
+        """Pone el ojo de Argos en la barra de título y la barra de tareas, en vez del icono de Python."""
+        try:
+            ruta = Path(__file__).with_name("argos.ico")
+            if not ruta.is_file() or ventana.native is None:
+                return
+            hwnd = int(ventana.native.Handle.ToInt64())
+            user32 = ctypes.windll.user32
+            user32.LoadImageW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+            user32.LoadImageW.restype = ctypes.c_void_p
+            user32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+            user32.SendMessageW.restype = ctypes.c_void_p
+            for tamano, tipo in ((32, 1), (16, 0)):
+                icono = user32.LoadImageW(None, str(ruta), 1, tamano, tamano, 0x10)
+                if icono:
+                    user32.SendMessageW(hwnd, 0x80, tipo, icono)  # WM_SETICON: ICON_BIG / ICON_SMALL
+        except Exception:
+            registro.exception("no se pudo poner el icono de la ventana")
+        finally:
+            mostrar()
+
+    ventana.events.loaded += poner_icono
     # Cerrar la ventana corta lo que el análisis tenga en marcha (capa tarda minutos): el hilo del análisis es daemon, pero sus procesos no morirían con él.
     # Y el Espacio aislado del análisis dinámico, que seguiría encendido con la muestra dentro: modulo_dinamico.cortar() lo para (wsb stop) y tarda lo que tarde.
     # Los manejadores de closed empiezan a parar cuanto antes, pero NO se puede contar con que el intérprete los espere (medido dos veces con la ventana real, con el botón X
@@ -500,18 +603,21 @@ def main(func=None, **opciones):
     def exigir_edge(motor):
         motores.append(motor)
         registro.info("pywebview eligió el motor %s", motor)
+        if motor == "edgechromium" and vigia.ident is None:
+            vigia.start()
         return motor == "edgechromium"  # False aborta start()
 
     ventana.events.initialized += exigir_edge
     # expose() y no js_api=Puente(): con js_api pywebview solo oculta a la página los nombres con «_», pero cuando le llega un mensaje busca el nombre con getattr
     # sin filtrar (webview/util.py, js_bridge_call). Medido en 6.2.1: una página que manda el mensaje en bruto (chrome.webview.postMessage) llama a un método «_privado»
     # y hasta a «version.__globals__.update(...)», que le cambia las variables del módulo. Con expose() el nombre se busca exacto entre los expuestos y ahí acaba.
-    ventana.expose(*map(sin_trazas, (puente.actualizar, puente.analizar, puente.elegir, puente.version)))
+    ventana.expose(*map(sin_trazas, (puente.actualizar, puente.analizar, puente.elegir, puente.estado_dinamico, puente.recomponer, puente.version)))
     # ponytail: parche de webview.util.js_bridge_call, que es interno de pywebview 6.x (pyproject lo limita a <7). Tiene que hacerse antes de webview.start(): edgechromium.py:25
     # lo importa por su nombre al cargarse, dentro de start(). Si pywebview cambia, el test de la ventana real (parámetros «null» y «5») lo canta. Mejorar: arreglarlo en pywebview
     if not hasattr(webview.util.js_bridge_call, "__wrapped__"):
         webview.util.js_bridge_call = solo_listas(webview.util.js_bridge_call)
     webview.start(func, gui="edgechromium", debug=False)
+    vigia.cancel()
     # La ventana ya está cerrada. Siempre, en el hilo principal y esperando: si el manejador de closed (daemon) ya paró algo, esto no encuentra nada que parar (son idempotentes);
     # si aún está a medias, repite el wsb stop y espera a que la instancia desaparezca. Un fallo se registra y no impide el aviso de abajo
     for nombre, cortar in (("herramientas", herramientas.cortar), ("dinamico", modulo_dinamico.cortar)):

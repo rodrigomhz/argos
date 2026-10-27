@@ -146,6 +146,24 @@ with tempfile.TemporaryDirectory() as t:
     assert manifiesto["entrada"] == {"nombre": "programa.exe", "sha256": hashlib.sha256(caso_b()).hexdigest()}
     assert contenido(tmp) == ["programa-recompuesto.exe", "programa-recompuesto.json", "programa.exe"]
 
+# 4b. propuesta(): mide y propone sin escribir nada; no salen ni la salida ni el manifiesto
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    entrada = tmp / "programa.exe"
+    entrada.write_bytes(caso_b())
+    r = recomposicion.propuesta(entrada, None, True)
+    assert r["estado"] == "VERIFICADO" and r["salidas"] == [] and r["propuesta"] == [], r
+    assert contenido(tmp) == ["programa.exe"] and "_finales" not in r
+# ...y recomponer() avisa de sus fases, también antes de escribir
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    entrada = tmp / "programa.exe"
+    entrada.write_bytes(caso_b())
+    fases = []
+    r = recomposicion.recomponer(entrada, None, [], True, avisar=fases.append)
+    assert [f["fase"] for f in fases] == ["midiendo", "medido", "escribiendo", "fin"], fases
+    assert r["estado"] == "VERIFICADO" and (tmp / "programa-recompuesto.exe").is_file()
+
 # 5. Zip AES con un ejecutable con bytes tras la firma (caso A), un texto y un nombre que se sale de la carpeta
 miembros = [("programa.exe", caso_a()), ("leeme.txt", b"texto inofensivo"), ("../escape.bat", b"@echo inofensivo\r\n")]
 with tempfile.TemporaryDirectory() as t:
@@ -249,6 +267,11 @@ with tempfile.TemporaryDirectory() as t:
     malo = next(c for c in r["componentes"] if c["nombre"] == "malo.bin")
     assert malo["evidencias"] == ["YARA: regla_falsa (regla de prueba)"] and malo["decision"] == "conservado"
     assert r["estado"] == "SIN CAMBIOS" and r["salidas"] == [] and contenido(tmp) == ["paquete.zip"]
+    # La propuesta simula quitar lo que propone (pero no escribe): el estado es el que quedaría
+    p = recomposicion.propuesta(tmp / "paquete.zip", CLAVE, True)
+    assert p["estado"] == "SIN VERIFICAR" and p["propuesta"] == ["malo.bin"] and p["salidas"] == [], p
+    assert next(c for c in p["componentes"] if c["nombre"] == "malo.bin")["decision"] == "quitado"
+    assert contenido(tmp) == ["paquete.zip"]
 
 # 10. Un fichero suelto con evidencia y nada que recortar: NO RECUPERABLE, nada escrito
 with tempfile.TemporaryDirectory() as t:

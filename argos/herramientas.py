@@ -63,6 +63,12 @@ def cortar():
             _matar(proceso)
 
 
+def cortado():
+    """True si cortar() ya se llamó: lo que siga (una recomposición, otro análisis) debe parar en el siguiente paso."""
+    with _cerrojo:
+        return _cortado
+
+
 def _lanzar(orden, espera):
     """(código de salida, salida, errores) de la orden (lista: programa y argumentos), como proceso aparte y sin shell. TimeoutExpired si tarda más de espera."""
     with _cerrojo:
@@ -149,18 +155,3 @@ def die(fichero):
     """Compilador, lenguaje y empaquetador de un fichero, según Detect It Easy. El fichero tiene que estar en el disco."""
     exe = ruta("die")
     return _correr("die", None if exe is None else [str(exe), "-j", str(fichero)], _resumen_die)
-
-
-def analizar(fichero, es_pe, listo=None):
-    """(capa, Detect It Easy) de un fichero que está en el disco. capa solo sirve con ejecutables de Windows (PE).
-
-    listo(parte, resultado), si se da, se llama con cada una en cuanto termina: DIE va primero porque tarda segundos y capa, minutos.
-    """
-    sin_capa = {"estado": "no aplica", "detalle": "capa solo analiza ejecutables de Windows (PE)"}
-    resultado_die = die(fichero)
-    if listo:
-        listo("die", resultado_die)
-    resultado_capa = capa(fichero) if es_pe else sin_capa
-    if listo:
-        listo("capa", resultado_capa)
-    return resultado_capa, resultado_die

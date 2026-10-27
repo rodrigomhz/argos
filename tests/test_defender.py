@@ -41,7 +41,12 @@ tempfile.TemporaryDirectory = no_escribir
 for valor in (1, 3):
     estatico.consentimiento_muestras = lambda: valor
     assert estatico.defender(notepad)["estado"] == "omitido"
-    assert estatico.defender_datos(b"x", "x.txt")[0]["estado"] == "omitido"
+    # un miembro de un zip (bytes en memoria): copia_temporal tampoco da copia, y SinCopia lleva el veredicto de Defender
+    try:
+        with estatico.copia_temporal(b"x", "x.txt"):
+            raise AssertionError("con el envío automático activado no se debe dar ninguna copia")
+    except estatico.SinCopia as sin:
+        assert sin.defender["estado"] == "omitido"
 assert lanzadas == []
 tempfile.TemporaryDirectory = crear_carpeta
 
@@ -56,10 +61,14 @@ assert creadas and all(bandera == subprocess.CREATE_NO_WINDOW for bandera in cre
 # MpCmdRun también devuelve 2 cuando falla (aquí, un fichero que no existe): eso no es una amenaza
 assert estatico.defender(r"C:\no\existe\argos.exe")["estado"] == "error"
 
-# Un fichero que viene de un zip: se analiza en la carpeta temporal y esta se borra; el nombre "../../escape.txt" no escapa de ella
-assert estatico.defender_datos(b"texto inofensivo", "../../escape.txt") == ({"estado": "sin amenazas", "detalle": ""}, None)
-assert not list(Path(tempfile.gettempdir()).glob("argos-defender-*"))
-assert not (Path(tempfile.gettempdir()).parent / "escape.txt").exists()
+# Un fichero que viene de un zip: su copia vive en una carpeta temporal que se borra al salir; el nombre "../../escape.txt" no escapa de ella
+temporal = Path(tempfile.gettempdir())
+with estatico.copia_temporal(b"texto inofensivo", "../../escape.txt") as copia:
+    assert copia.name == "muestra.txt" and copia.read_bytes() == b"texto inofensivo"
+    assert copia.parent.name.startswith("argos-defender-") and copia.parent.parent.samefile(temporal)
+    assert estatico.defender(copia, puerta=False) == {"estado": "sin amenazas", "detalle": ""}  # como lo escanea el motor: copia_temporal ya pasó la puerta
+assert not copia.parent.exists() and not list(temporal.glob("argos-defender-*"))
+assert not (temporal / "escape.txt").exists() and not (temporal.parent / "escape.txt").exists()  # ni donde caería "../escape.txt" ni "../../escape.txt"
 
 # Código 2 con una amenaza nombrada en la salida (formato real de MpCmdRun, con un nombre inventado) = detectado
 salida = "Scanning x found 1 threats.\n\n----- Threat information -----\nThreat                  : Virus:Test/Falso\nResources               : 1 total\n"

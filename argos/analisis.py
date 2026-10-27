@@ -11,6 +11,10 @@ from argos import ember, enlinea, estatico, herramientas, identificacion, listas
 SECCIONES = ("identificacion", "estatico")
 # Las partes del análisis estático, en el orden en que se calculan (de barata a cara): cuelgan de informe["estatico"]
 PARTES_ESTATICAS = ("pe", "firma", "suplantacion", "defender", "yara", "ember", "die", "capa")
+# Lo que sale en lugar de defender, ember, die o capa cuando `partes` no la pide (siempre un dict con "estado": la terminal y la ventana lo pintan y el veredicto lo cuenta
+# en lo no comprobado); las demás partes no pedidas salen None
+NO_PEDIDO = {"estado": "no pedido", "detalle": ""}
+SIN_CAPA = {"estado": "no aplica", "detalle": "capa solo analiza ejecutables de Windows (PE)"}
 TOPE_INDICADORES = 20  # hosts de la muestra que se consultan (listas locales y en línea); con más, el resto se queda sin consultar y el resultado lo dice
 
 
@@ -19,11 +23,11 @@ class ErrorAnalisis(Exception):
 
 
 def puntuar_ember(datos, es_pe):
-    """Como herramientas.analizar: solo los ejecutables de Windows (PE) se puntúan. Trabaja con los bytes en memoria, sirve para un zip."""
+    """Como capa: solo los ejecutables de Windows (PE) se puntúan. Trabaja con los bytes en memoria, sirve para un zip."""
     return ember.puntuar(datos) if es_pe else {"estado": "no aplica", "detalle": "solo ejecutables de Windows (PE)"}
 
 
-def _miembros(ruta, clave):
+def miembros(ruta, clave):
     """[(nombre, bytes)] de cada fichero del zip; ErrorAnalisis si la contraseña o el zip fallan."""
     try:
         return list(identificacion.miembros_zip(ruta, clave))
@@ -49,34 +53,37 @@ def _anotador(informe, indice, avisar):
     return listo
 
 
-def _estatico(datos, nombre, ruta, listo):
-    """Las partes del estático de unos bytes. ruta: el fichero en el disco; None si solo están en memoria (un miembro de un zip)."""
-    pe = estatico.analizar_pe(datos)
+def _estatico(datos, nombre, ruta, listo, partes):
+    """Las partes del estático de unos bytes. ruta: el fichero en el disco; None si solo están en memoria (un miembro de un zip). partes: las que se calculan (ver informes)."""
+    def calcular(parte, hacer):
+        """Anota la parte: hacer() si se pidió; si no, NO_PEDIDO o None, sin calcular nada. Devuelve lo anotado."""
+        valor = hacer() if parte in partes else NO_PEDIDO if parte in ("defender", "ember", "die", "capa") else None
+        listo(parte, valor)
+        return valor
+
+    pe = estatico.analizar_pe(datos)  # siempre: de él depende qué aplica a las demás
     listo("pe", pe)
     es_pe = pe is not None
     suelto = ruta is not None
     with contextlib.ExitStack() as pila:  # la copia temporal de un miembro se borra al salir de aquí, tras capa y DIE
         sin_copia = None
-        if not suelto:
+        if not suelto and {"firma", "defender", "die", "capa"}.intersection(partes):  # si ninguna pide un fichero en el disco, no se escribe nada
             try:
                 ruta = pila.enter_context(estatico.copia_temporal(datos, nombre))  # una sola copia para Defender, firma, capa y DIE
             except estatico.SinCopia as sin:
                 sin_copia = sin
-        firma = estatico.verificar_firma(ruta) if es_pe and not sin_copia else None
-        listo("firma", firma)
-        listo("suplantacion", estatico.suplantacion(pe, firma) if es_pe else None)
+        firma = calcular("firma", lambda: estatico.verificar_firma(ruta) if es_pe and not sin_copia else None)
+        calcular("suplantacion", lambda: estatico.suplantacion(pe, firma) if es_pe else None)
         # copia_temporal ya pasó la puerta de Defender antes de escribir; un fichero suelto la pasa aquí
-        listo("defender", sin_copia.defender if sin_copia else estatico.defender(ruta, puerta=suelto))
-        listo("yara", estatico.yara(datos))
-        listo("ember", puntuar_ember(datos, es_pe))
-        if sin_copia:
-            listo("die", sin_copia.no_aplicado)
-            listo("capa", sin_copia.no_aplicado)
-        else:
-            herramientas.analizar(ruta, es_pe, listo)
+        calcular("defender", lambda: sin_copia.defender if sin_copia else estatico.defender(ruta, puerta=suelto))
+        calcular("yara", lambda: estatico.yara(datos))
+        calcular("ember", lambda: puntuar_ember(datos, es_pe))
+        # DIE antes que capa: tarda segundos y capa, minutos
+        calcular("die", lambda: sin_copia.no_aplicado if sin_copia else herramientas.die(ruta))
+        calcular("capa", lambda: sin_copia.no_aplicado if sin_copia else herramientas.capa(ruta) if es_pe else SIN_CAPA)
 
 
-def analizar(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None):
+def analizar(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, partes=PARTES_ESTATICAS):
     """Un informe (dict) por fichero analizado: uno si es suelto, uno por miembro si hay clave (el zip se lee en memoria, nunca se extrae).
 
     Cada informe lleva "nombre" y, según secciones: "identificacion" y "en_linea" (None con sin_red), "estatico" (un dict con
@@ -84,18 +91,25 @@ def analizar(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None):
     calculó sale en su "no_comprobado"). Todo es JSON: se puede pasar tal cual a la ventana.
     avisar(indice, parte, valor), si se da, se llama primero con ("nombre", nombre) y después en cuanto cada parte está lista, de la
     barata a la cara: identificacion, en_linea, pe, firma, suplantacion, defender, yara, ember, die, capa y veredicto (indice es la posición del
-    fichero en la lista que se devuelve). ErrorAnalisis si la contraseña es mala o el zip está roto.
+    fichero en la lista que se devuelve). ErrorAnalisis si la contraseña es mala o el zip está roto. partes: ver informes().
     """
-    return list(informes(ruta, clave, sin_red, secciones, avisar))
+    return list(informes(ruta, clave, sin_red, secciones, avisar, partes))
 
 
-def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None):
+def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, partes=PARTES_ESTATICAS):
     """Lo mismo que analizar(), pero entrega cada informe en cuanto está: la terminal imprime un fichero de un zip mientras se analiza el siguiente.
 
     ErrorAnalisis (contraseña mala, zip roto) salta al pedir el primero, antes de que haya nada que imprimir.
+    ruta: un fichero del disco o, con clave, un zip; el zip también puede ser un objeto de archivo en memoria (io.BytesIO), que se lee sin tocar el disco
+    (así le pasa recomposicion lo que mide; un zip sin cifrar va con clave="", no con None).
+    partes: cuáles de PARTES_ESTATICAS se calculan. Por defecto todas, y entonces nada cambia para la terminal ni la ventana. Las que no se piden no se calculan
+    (capa tarda ~90 s por ejecutable) y salen NO_PEDIDO (defender, ember, die, capa) o None (las demás). pe se calcula siempre: de él depende qué aplica a las demás.
+    El veredicto se calcula igual sobre lo que haya: lo no pedido sale en su "no_comprobado", y con partes incompletas no vale como veredicto del fichero.
     """
+    if not set(partes) <= set(PARTES_ESTATICAS):
+        raise ValueError(f"partes que no existen: {sorted(set(partes) - set(PARTES_ESTATICAS))}")
     # (nombre, bytes); bytes None = el fichero se queda en el disco y se lee de ahí
-    ficheros = [(Path(ruta).name, None)] if clave is None else _miembros(ruta, clave)
+    ficheros = [(Path(ruta).name, None)] if clave is None else miembros(ruta, clave)
     # Un Magika para todo el zip (cargar el modelo cuesta); un fichero suelto lo crea identificacion.identificar
     magika = Magika() if clave is not None and "identificacion" in secciones else None
     for indice, (nombre, datos) in enumerate(ficheros):
@@ -112,9 +126,9 @@ def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None):
         if "estatico" in secciones:
             if datos is None:
                 # ponytail: el fichero entero en memoria; los ejecutables suelen ocupar poco
-                _estatico(Path(ruta).read_bytes(), nombre, ruta, listo)
+                _estatico(Path(ruta).read_bytes(), nombre, ruta, listo, partes)
             else:
-                _estatico(datos, nombre, None, listo)
+                _estatico(datos, nombre, None, listo, partes)
         listo("veredicto", veredicto.decidir(informe))  # el análisis dinámico, si se hace, lo recalcula con lo suyo (ventana.Puente._dinamico)
         yield informe
 

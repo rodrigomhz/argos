@@ -2,8 +2,9 @@
 # el motor de análisis se sustituye por uno falso salvo para la contraseña mala de un zip de prueba, y el soltar se simula con lo que hace pywebview al recibir de WebView2
 # los ficheros soltados, porque un arrastre de verdad no se puede hacer desde un test. La parte 5 lanza un Python aparte donde pywebview cree que no hay WebView2.
 # Nunca se abre un cuadro de mensaje ni un diálogo de verdad: aviso_nativo se sustituye siempre. Tampoco se arranca nunca un Espacio aislado: dinamico.analizar,
-# dinamico.informe y (en la ventana real) todo lo de wsb son falsos. Y nada suena ni parpadea: FlashWindowEx (el parpadeo de la barra de tareas) y winsound.MessageBeep son
-# falsos en TODA la prueba y anotan la llamada en `fuera`.
+# dinamico.informe y (en la ventana real) todo lo de wsb son falsos; dinamico.disponible (¿hay Espacio aislado en este equipo?) da True en TODA la prueba, salvo donde se falsea a
+# (False, motivo) para probar la ausencia. Y nada suena ni parpadea: FlashWindowEx (el parpadeo de la barra de tareas) y winsound.MessageBeep son falsos en TODA la prueba y anotan
+# la llamada en `fuera`.
 # Las líneas «[pywebview] Function ... does not exist» que salen son lo esperado: pywebview rechazando los mensajes de la página hostil)
 import ctypes
 import json
@@ -29,7 +30,7 @@ import webview
 from webview.dom import _dnd_state
 from webview.event import Event
 
-from argos import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, limpieza, veredicto, ventana
+from argos import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, limpieza, recomposicion, veredicto, ventana
 
 # La CSP de la página, literal tal como estaba en bb0825e (con Windows 95): el estilo XP va con degradados CSS y no necesita nada más
 CSP = "default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'nonce-__NONCE__'; connect-src 'none'; base-uri 'none'; form-action 'none'"
@@ -76,8 +77,10 @@ def _notepad():
 
 
 def notepad_falso():
-    """Un informe con la forma real de analisis.analizar (sin_red=True) y los datos de notepad.exe: sin indicios."""
-    return con_veredicto(_notepad())
+    """Un informe con la forma real de analisis.analizar (sin_red=True) y los datos de notepad.exe: sin indicios, con una nota (CIRCL lo conoce)."""
+    d = _notepad()
+    d["identificacion"]["circl"] = [True, "2026-10-06"]
+    return con_veredicto(d)
 
 
 def azorult_falso():
@@ -147,7 +150,8 @@ def pitido_falso(*args):
     fuera.append(("pitido", *args))
 
 
-parches_fuera = [mock.patch.object(ctypes.windll.user32, "FlashWindowEx", flash_falso), mock.patch.object(winsound, "MessageBeep", pitido_falso)]
+parches_fuera = [mock.patch.object(ctypes.windll.user32, "FlashWindowEx", flash_falso), mock.patch.object(winsound, "MessageBeep", pitido_falso),
+                 mock.patch.object(dinamico, "disponible", lambda: (True, ""))]  # que la prueba no dependa de si este equipo tiene wsb y las herramientas del invitado
 for parche in parches_fuera:
     parche.start()
 
@@ -251,7 +255,7 @@ registro = ventana.registro
 
 try:
     # 1. El puente: la versión, y de público solo lo que la página puede llamar (un método «_privado» o nuevo sin pensar sería una puerta más desde la página)
-    assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["actualizar", "analizar", "elegir", "version"]
+    assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["actualizar", "analizar", "elegir", "estado_dinamico", "recomponer", "version"]
     assert ventana.Puente(VentanaFalsa()).version() == __version__
 
     # 2. La página: CSP cerrada y nada externo ni montado con HTML
@@ -276,12 +280,15 @@ try:
     assert html.count('role="alertdialog"') == 1 and html.count('id="aviso-aceptar"') == 1  # un único cuadro de mensaje, dentro de la página
     # La entropía alta es la de la terminal: una sola definición en Python, la misma en la página
     assert float(re.search(r"const ENTROPIA_ALTA = ([\d.]+);", html).group(1)) == estatico.ENTROPIA_ALTA
+    # y el umbral de EMBER2024: el del veredicto (veredicto.EMBER_UMBRAL), también donde la barra pone su raya; ya no queda nada de «sin calibrar»
+    assert float(re.search(r"const UMBRAL_EMBER = ([\d.]+);", html).group(1)) == veredicto.EMBER_UMBRAL
+    assert "sin calibrar" not in html and "hito 7" not in html
     # El análisis dinámico: la casilla junto a «Sin red» y el campo de segundos, apagado de entrada y con los mismos límites y valor por defecto que Python
     assert html.index('id="sinred"') < html.index('id="dinamico" type="checkbox"') < html.index('id="segundos"') < html.index('id="analizar"')
     campo = re.search(r'<input id="segundos"[^>]*>', html).group(0)
     assert 'type="number"' in campo and " disabled" in campo and 'step="1"' in campo, campo
     assert all(f'{atributo}="{valor}"' in campo for atributo, valor in (("min", dinamico.TIEMPO_MINIMO), ("max", dinamico.TIEMPO_MAXIMO), ("value", dinamico.TIEMPO))), campo
-    assert "Ejecutar también en el Espacio aislado (análisis dinámico, sin red)" in html
+    assert "Análisis dinámico siempre activo (Espacio aislado, sin red)" in html
     assert re.search(r"const CONTROLES = \[[^\]]*\bejecutarDin\b[^\]]*\bsegundos\b[^\]]*\];", html)  # se bloquean con el resto durante una tarea
     assert "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables" in html
     assert all(html.count(f'id="{i}"') == 1 for i in ("avance-titulo", "en-curso", "fin", "fin-titular", "fin-din")) and "Análisis en curso" in html  # el recuadro del final del análisis
@@ -380,7 +387,8 @@ try:
         # 3i3. Los argumentos del dinámico: la casilla tiene que ser un bool y los segundos un int de verdad (ni bool, ni float, ni texto) entre el mínimo y el máximo;
         # se validan siempre, también con la casilla sin marcar
         MIN, MAX = dinamico.TIEMPO_MINIMO, dinamico.TIEMPO_MAXIMO
-        for casilla, tiempo, motivo in ((1, 60, "Espacio aislado"), (0, 60, "Espacio aislado"), ("si", 60, "Espacio aislado"), (None, 60, "Espacio aislado"), ([], 60, "Espacio aislado"),
+        CASILLA = "casilla del análisis dinámico"
+        for casilla, tiempo, motivo in ((1, 60, CASILLA), (0, 60, CASILLA), ("si", 60, CASILLA), (None, 60, CASILLA), ([], 60, CASILLA),
                                         (True, True, "tiempo"), (False, True, "tiempo"), (True, 60.0, "tiempo"), (True, "60", "tiempo"), (True, None, "tiempo"), (True, [60], "tiempo"),
                                         (True, {"a": 1}, "tiempo"), (True, MIN - 1, "tiempo"), (True, MAX + 1, "tiempo"), (True, 0, "tiempo"), (True, -5, "tiempo"), (False, 10**9, "tiempo")):
             r = puente.analizar("", False, casilla, tiempo)
@@ -580,6 +588,32 @@ try:
                 assert terminado["dinamico"] is True and final == {"tipo": "dinamico", "fase": "error", "texto": "no está disponible el Espacio aislado de Windows: así se activa"}, final
                 assert not p4._ocupado and errores.lineas == []
 
+            # Sin Espacio aislado o sin sus herramientas (dinamico.disponible dice que no): dinamico.analizar no se llama, el estático se hace entero y el dinámico sale como fase
+            # «no_disponible» con el motivo. No es un error (ni fase «error» ni «error» del estático ni traza), y el veredicto del estático ya cuenta que el dinámico no se ejecutó
+            sin_llamar = []
+
+            def no_debia_llamarse(fichero, clave, tiempo, maximo=None, aviso=None):
+                sin_llamar.append(fichero)
+                raise AssertionError("dinamico.analizar no debía llamarse sin Espacio aislado")
+
+            def motor_con_veredicto(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+                avisar(0, "nombre", "uno.exe")
+                informe_estatico = notepad_falso()  # con el veredicto de verdad (veredicto.decidir sobre el estático, sin dinámico)
+                for parte in PARTES:
+                    avisar(0, parte, informe_estatico[parte])
+                yield {"nombre": "uno.exe"}
+
+            with mock.patch.object(dinamico, "disponible", lambda: (False, "MOTIVO-DE-PRUEBA")), mock.patch.object(dinamico, "analizar", no_debia_llamarse), \
+                    mock.patch.object(analisis, "informes", motor_con_veredicto):
+                assert correr4("", False, True, 30) == {"ok": True}
+                recibidos = w4.mensajes()
+                *_, veredicto_estatico, terminado, final = recibidos
+                assert veredicto_estatico["parte"] == "veredicto" and "análisis dinámico (Espacio aislado): no se ejecutó" in veredicto_estatico["valor"]["no_comprobado"], veredicto_estatico
+                assert terminado == {"tipo": "terminado", "ficheros": 1, "dinamico": True}, terminado
+                assert final == {"tipo": "dinamico", "fase": "no_disponible", "texto": "MOTIVO-DE-PRUEBA"}, final  # solo el porqué: «no disponible en este equipo» lo pone la página
+                assert sin_llamar == [] and not any(m["tipo"] == "error" or m.get("fase") == "error" for m in recibidos), (sin_llamar, recibidos)
+                assert not p4._ocupado and errores.lineas == []
+
             # cualquier otra excepción: error genérico sin traza en la página (la traza va al registro) y el puente queda libre
             def roto(fichero, clave, tiempo, maximo=None, aviso=None):
                 raise KeyError("detalle-interno-secreto")
@@ -676,6 +710,11 @@ try:
         with mock.patch.object(dinamico, "analizar", sin_espacio5):
             hecho = correr5(motor_que_tarda(1), "", True, True, 30)
         assert hecho[-3:-1] == [ERROR, PARPADEO] and hecho[-1][1]["fase"] == "error" and ("pitido",) not in hecho, hecho
+        # y sin Espacio aislado de verdad (dinamico.disponible dice que no) tampoco hay fallo: título de fin y no de error (sin_espacio5 fallaría si se llamase)
+        with mock.patch.object(dinamico, "disponible", lambda: (False, "MOTIVO-DE-PRUEBA")), mock.patch.object(dinamico, "analizar", sin_espacio5):
+            hecho = correr5(motor_que_tarda(1), "", True, True, 30)
+        assert hecho[-3:-1] == [FIN, PARPADEO] and hecho[-1] == ("pagina", {"tipo": "dinamico", "fase": "no_disponible", "texto": "MOTIVO-DE-PRUEBA"}), hecho
+        assert ("pitido",) not in hecho and ERROR not in hecho, hecho
 
         # un fallo del título, del parpadeo o del pitido se registra y no estropea nada: lo demás se hace y el final llega a la página
         def roto(*args):
@@ -850,6 +889,52 @@ try:
     assert recibidos_bridge == [("version", []), ("version", [1, 2])] + [("version", [ventana._NO_LISTA])] * 4 + [("desconocida", None)], recibidos_bridge
     assert filtrada.__wrapped__ is falso_bridge
 
+    # 3r2. La recomposición: valida lo que manda la página, ocupa el puente mientras dura y manda «inicio»/«fin» (o «error»); nunca lanza
+    w6 = VentanaFalsa()
+    p6 = ventana.Puente(w6)
+    p6._elegido = otro
+    for args in (("x" * 257, False, None), ("", "si", None), ("", False, "no"), ("", False, ["a", 5]), ("", False, ["a"] * 201), ("", False, [""])):
+        r = p6.recomponer(*args)
+        assert r["ok"] is False and p6._hilo is None and not p6._ocupado, (args, r)
+    sin_elegido = ventana.Puente(VentanaFalsa())
+    r = sin_elegido.recomponer()
+    assert r["ok"] is False and "elegido" in r["motivo"] and sin_elegido._hilo is None, r
+    propuesta = {"estado": "VERIFICADO", "componentes": [], "propuesta": [], "salidas": [], "no_escrito": None, "nota": "x"}
+    pedidos = []
+    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red: pedidos.append(("propuesta", ruta, clave, sin_red)) or propuesta):
+        assert p6.recomponer("infected", True) == {"ok": True}
+        p6._hilo.join(10)
+    assert pedidos == [("propuesta", otro, "infected", True)], pedidos
+    mensajes = w6.mensajes()
+    assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is True and mensajes[1]["resultado"] == propuesta, mensajes
+    escrito = {**propuesta, "estado": "SIN VERIFICAR", "salidas": [r"C:\salida.exe"]}
+    with mock.patch.object(recomposicion, "recomponer", lambda ruta, clave, quitar, sin_red, avisar=None: pedidos.append(("recomponer", ruta, clave, quitar, sin_red)) or escrito):
+        assert p6.recomponer("", False, ["malo.exe"]) == {"ok": True}
+        p6._hilo.join(10)
+    assert pedidos[-1] == ("recomponer", otro, None, ["malo.exe"], False), pedidos
+    mensajes = w6.mensajes()
+    assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is False and mensajes[1]["resultado"] == escrito, mensajes
+    # mientras dura, el puente queda ocupado; un error de la recomposición sale como fase «error» y lo libera
+    dentro_rec, seguir_rec = threading.Event(), threading.Event()
+
+    def propuesta_lenta(ruta, clave, sin_red):
+        dentro_rec.set()
+        assert seguir_rec.wait(20)
+        return propuesta
+
+    with mock.patch.object(recomposicion, "propuesta", propuesta_lenta):
+        assert p6.recomponer("", True) == {"ok": True}
+        assert dentro_rec.wait(10)
+        assert p6.recomponer("", True)["ok"] is False and p6.analizar("", True)["ok"] is False
+        seguir_rec.set()
+        p6._hilo.join(10)
+    w6.mensajes()
+    with mock.patch.object(recomposicion, "propuesta", lambda *a, **k: (_ for _ in ()).throw(recomposicion.ErrorRecomposicion("no se puede"))):
+        assert p6.recomponer("", True) == {"ok": True}
+        p6._hilo.join(10)
+    final = w6.mensajes()[-1]
+    assert final["tipo"] == "recompone" and final["fase"] == "error" and final["texto"] == "no se puede" and not p6._ocupado, final
+
     # 3s. configurar_registro: el fichero (rotativo, con fecha, nivel y traza), el logger de pywebview, las excepciones sin capturar de cualquier hilo y NINGUNA clave
     carpeta_log = tmp / "log"
     nivel_antes, ganchos_antes = registro.level, (sys.excepthook, threading.excepthook)
@@ -976,9 +1061,42 @@ try:
     assert hilo_closed is not None and hilo_closed.daemon, cortar_din.hilos
     assert len(cortar_din.hilos) == 4 and set(cortar_din.hilos) == {(q, h) for q in ("herramientas", "dinamico") for h in (hilo_closed, principal)}, cortar_din.hilos  # el mismo hilo daemon corre los dos
     assert ("dinamico", principal) in cortar_din.al_volver, cortar_din.al_volver
-    assert [f.__name__ for f in v.expuestas] == ["actualizar", "analizar", "elegir", "version"]  # sin_trazas conserva los nombres
-    assert v.expuestas[3]() == __version__ and v.expuestas[1](1, 2, 3, 4, 5) == sobra and v.expuestas[3](1) == sobra and v.expuestas[1]("x" * 300, True)["ok"] is False
+    assert [f.__name__ for f in v.expuestas] == ["actualizar", "analizar", "elegir", "estado_dinamico", "recomponer", "version"]  # sin_trazas conserva los nombres
+    assert v.expuestas[5]() == __version__ and v.expuestas[1](1, 2, 3, 4, 5) == sobra and v.expuestas[5](1) == sobra and v.expuestas[1]("x" * 300, True)["ok"] is False
     assert hasattr(webview.util.js_bridge_call, "__wrapped__")  # main() parchea js_bridge_call (solo_listas) antes de start()
+    errores.lineas.clear()
+
+    # 3t2. La ventana nace oculta y la enseña «loaded». Si «loaded» no llega (la página no carga), el vigía la enseña a los ESPERA_MOSTRAR segundos, una sola vez;
+    # y si se cierra antes, el vigía se cancela y no toca una ventana que ya no existe
+    def main_vigia(dura):
+        """Cuántas veces se enseñó la ventana con un start() que elige WebView2 y dura `dura` segundos sin que llegue «loaded»."""
+        mostradas = []
+
+        class VentanaVigia(VentanaFalsa):
+            def __init__(self):
+                super().__init__()
+                self.events = SimpleNamespace(closed=Event(None), loaded=Event(None), initialized=Event(None, True))
+
+            def expose(self, *funciones):
+                pass
+
+            def show(self):
+                mostradas.append(time.monotonic())
+
+        def arrancar(func=None, **kwargs):
+            v.events.initialized.set("edgechromium")
+            time.sleep(dura)
+
+        v = VentanaVigia()
+        with mock.patch.object(webview, "create_window", lambda *args, **kwargs: v), mock.patch.object(webview, "start", arrancar), \
+                mock.patch.object(ventana, "ESPERA_MOSTRAR", 0.2), mock.patch.object(ventana, "configurar_registro"), \
+                mock.patch.object(herramientas, "cortar"), mock.patch.object(dinamico, "cortar"):
+            ventana.main()
+        time.sleep(0.5)  # más que ESPERA_MOSTRAR: si el vigía siguiera vivo, ya habría saltado
+        return len(mostradas)
+
+    assert main_vigia(0.6) == 1  # sin «loaded», el vigía la enseña, y una sola vez
+    assert main_vigia(0) == 0  # cerrada antes de que salte: el vigía se cancela
     errores.lineas.clear()
 
     # 4. Prueba de humo real: la ventana de verdad (oculta), con el puente y la CSP dentro de WebView2, y lo que intentaría una página hostil
@@ -1033,7 +1151,7 @@ try:
         en_bruto(w, "pywebviewEventHandler", json.dumps(param))
 
     NO_VALIDO, SIN_FICHERO = "Argumentos no válidos", "No hay ningún fichero elegido"
-    NO_DINAMICO = "La casilla «Ejecutar también en el Espacio aislado» no es válida"
+    NO_DINAMICO = "La casilla del análisis dinámico no es válida"
     NO_TIEMPO = f"El tiempo del análisis dinámico tiene que ser un número entero de segundos entre {dinamico.TIEMPO_MINIMO} y {dinamico.TIEMPO_MAXIMO}"
     # Lo que una página manda en bruto: (método, parámetros en JSON tal como los manda pywebview.stringify, motivo del rechazo). analizar con 0 o 1 argumentos SÍ encaja
     # (tiene valores por defecto) y se rechaza por no haber fichero; nunca se llama bien a elegir (abriría el diálogo) ni a actualizar (iría a la red)
@@ -1060,6 +1178,11 @@ try:
                     break
                 time.sleep(0.2)
             resultado["api"] = w.evaluate_js("Object.keys(window.pywebview.api)")
+            w.evaluate_js('try { localStorage.removeItem("argos-tema"); } catch (error) {} aplicarTema("clasico"); null')
+            resultado["tema_inicial"] = w.evaluate_js('[document.documentElement.dataset.tema, document.getElementById("tema").value]')
+            w.evaluate_js('document.getElementById("tema").value = "wii"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
+            resultado["tema_wii"] = w.evaluate_js('[document.documentElement.dataset.tema, document.getElementById("tema").value]')
+            w.evaluate_js('document.getElementById("tema").value = "clasico"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
             (puente,) = instancias
             # El HWND que usa ventana.parpadear (window.native.Handle de pywebview): es de verdad una ventana de este proceso, con el título de la ventana
             hwnd = w.native.Handle.ToInt64()
@@ -1083,6 +1206,8 @@ try:
             nodo = w.evaluate_js("document.getElementById('zona').getAttribute('data-pywebview-id')")
             w.evaluate_js("window.__v = []; document.addEventListener('securitypolicyviolation', e => window.__v.push(e.violatedDirective)); null")
             texto_de = lambda selector: w.evaluate_js(f"document.querySelector({json.dumps(selector)}).textContent")
+            informe_oculto = lambda: w.evaluate_js("document.getElementById('informe').hidden")  # el informe solo está a la vista cuando acaba el análisis
+            resultado["informe_inicial"] = informe_oculto()  # recién abierta la ventana, sin nada analizado
 
             # Lo que enseña el cuadro de mensaje abierto: [título, clase (el tipo), id del elemento con el foco, ¿lo de detrás inert?, icono (el ::before de su círculo)]
             cuadro = lambda: w.evaluate_js("""[document.getElementById('aviso-titulo').textContent, document.getElementById('aviso').className, document.activeElement.id,
@@ -1112,13 +1237,14 @@ try:
                 return w.evaluate_js(f"(() => {{ const p = document.querySelector('#paneles .informe-fichero:not([hidden])'); return {js}; }})()")
 
             with mock.patch.object(analisis, "informes", motor_de_la_ventana):
-                w.evaluate_js("document.getElementById('sinred').checked = true; document.getElementById('analizar').click(); null")
+                w.evaluate_js("document.getElementById('sinred').checked = true; document.getElementById('dinamico').checked = false; document.getElementById('analizar').click(); null")  # este bloque prueba solo el informe estático; el dinámico se prueba aparte
                 esperar(w, "document.getElementById('resumen').textContent.startsWith('Terminado')")
             resultado["resumen"] = texto_de("#resumen")
             # El final del análisis (el «terminado» de verdad, de Python): el recuadro pasa a «Análisis terminado» con su círculo verde, el título de la ventana de Windows cambia
             # y el botón de la barra de tareas parpadea (una vez, con el HWND de la ventana)
             resultado["fin_real"] = w.evaluate_js(ESTADO_FIN)
             resultado["fin_real_fuera"] = [titulo_nativo(hwnd), list(fuera)]
+            resultado["informe_fin"] = informe_oculto()  # y con el análisis acabado, el informe ya está a la vista
             resultado["pestanas"] =w.evaluate_js("[...document.querySelectorAll('.pestana')].map(e => e.textContent)")
             resultado["seleccion_inicial"] = w.evaluate_js("[...document.querySelectorAll('.pestana')].map(e => e.getAttribute('aria-selected'))")
             resultado["visible"] = w.evaluate_js("document.querySelectorAll('.informe-fichero:not([hidden])').length")
@@ -1128,6 +1254,9 @@ try:
                 resultado[f"resumen_{nombre}"] = del_panel("p.querySelector('.resumen-fichero').textContent")
                 resultado[f"panel_{nombre}"] = del_panel("p.textContent")
                 resultado[f"ember_{nombre}"] = del_panel("p.querySelector('.pista-ember .relleno')?.style.width ?? null")
+                # La raya del umbral (el ::after de la pista): el valor que le puso la página por CSSOM, cómo se pinta y cuánto se desvía su posición del 63 % del hueco del relleno
+                resultado[f"raya_{nombre}"] = del_panel("""(e => { if (!e) return null; const a = getComputedStyle(e, '::after');
+                    return [e.style.getPropertyValue('--umbral'), a.position, a.backgroundColor, a.width, parseFloat(a.left) - (2 + (e.clientWidth - 4) * 0.63), e.clientWidth]; })(p.querySelector('.pista-ember'))""")
                 # El icono del aviso amarillo del resumen (el ::before de la caja), el titular (color y negrita) y los colores de estado que haya en el panel
                 resultado[f"icono_{nombre}"] = del_panel("getComputedStyle(p.querySelector('.resumen-fichero'), '::before').content")
                 resultado[f"titular_{nombre}"] = del_panel("(e => [getComputedStyle(e).color, getComputedStyle(e).fontWeight])(p.querySelector('.titular'))")
@@ -1143,17 +1272,21 @@ try:
             resultado["pestana_inactiva"] = w.evaluate_js(f"({estilo_pestana})(document.querySelectorAll('.pestana')[0])")
             resultado["botones"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico'].map(id => document.getElementById(id).disabled)")
             resultado["avance_oculto"] = w.evaluate_js("document.getElementById('avance').hidden")
+            w.evaluate_js("document.getElementById('dinamico').checked = true; null")  # vuelve el estado fijo para el resto de la prueba
 
             # Pestañas con dos miembros de un zip, con los mensajes que mandaría Python (directo a la página): uno limpio y otro con hasta los ESTADOS hostiles
             mandar = lambda mensaje: w.evaluate_js(f"argos.recibir({json.dumps(mensaje)}); null")
             mandar({"tipo": "inicio", "partes": PARTES})
             resultado["fin_inicio"] = w.evaluate_js(ESTADO_FIN)[:4]  # otro análisis: el recuadro vuelve a «Análisis en curso»
+            resultado["informe_inicio"] = informe_oculto()  # y el informe del análisis anterior, que estaba a la vista, se esconde
             for indice, (nombre, informe) in enumerate((("uno.txt", notepad_falso()), (HOSTIL, hostil_falso(estados_hostiles=True)))):
                 mandar({"tipo": "parte", "indice": indice, "parte": "nombre", "valor": nombre})
                 for parte in PARTES:
                     mandar({"tipo": "parte", "indice": indice, "parte": parte, "valor": informe[parte]})
+            resultado["informe_partes"] = informe_oculto()  # con todas las partes ya recibidas, sigue oculto hasta el «terminado»
             mandar({"tipo": "terminado", "ficheros": 2})
             resultado["fin_terminado"] = w.evaluate_js(ESTADO_FIN)
+            resultado["informe_terminado"] = informe_oculto()
             pestanas_dos = "[...document.querySelectorAll('#pestanas .pestana')].map(e => [e.textContent, e.getAttribute('aria-selected')])"
             resultado["dos_pestanas"] = w.evaluate_js(pestanas_dos)
             resultado["dos_visible"] = del_panel("p.querySelector('.nombre-fichero').textContent")
@@ -1181,9 +1314,9 @@ try:
                     p.querySelectorAll('.resumen-fichero img, .resumen-fichero script, .resumen-fichero a').length]"""))
             resultado["raros_estado"] = texto_de("#resumen")
 
-            # Los tres cuadros de mensaje (rechazado, aviso, error), con texto hostil: literal, con su icono, y se cierran con «Aceptar» y con Escape
+            # Los cuadros de mensaje (rechazado y aviso), con texto hostil: literal, con su icono, y se cierran con «Aceptar» y con Escape
             resultado["cuadros"] = {}
-            for tipo in ("rechazado", "aviso", "error"):
+            for tipo in ("rechazado", "aviso"):
                 mandar({"tipo": tipo, "texto": HOSTIL})
                 resultado["cuadros"][tipo] = [cuadro(), texto_de("#aviso-texto"), w.evaluate_js("document.getElementById('aviso').hidden")]
                 w.evaluate_js("document.getElementById('aviso-aceptar').click(); null")
@@ -1193,6 +1326,48 @@ try:
             resultado["cuadro_escape"] = w.evaluate_js("[document.getElementById('aviso').hidden, document.querySelector('.cuerpo').inert]")
             resultado["inyecciones"] = w.evaluate_js("[window.__xss, document.querySelectorAll('script').length, document.querySelectorAll('img').length]")
             resultado["motor"] = list(llamadas[-1])
+            # La recomposición en la ventana: propuesta con casillas (solo los componentes con evidencias), confirmación y resultado; rutas y nombres, solo texto
+            propuesta_hostil = {
+                "estado": "SIN VERIFICAR",
+                "componentes": [{"nombre": HOSTIL, "evidencias": [HOSTIL], "decision": "conservado", "motivo": HOSTIL},
+                                {"nombre": "nota.txt", "evidencias": [], "decision": "conservado", "motivo": "sin pruebas"}],
+                "propuesta": [HOSTIL], "salidas": [], "no_escrito": None, "nota": HOSTIL,
+            }
+            escrito_hostil = {**propuesta_hostil, "salidas": [str(tmp / "salida.zip"), str(tmp / "salida.json")]}
+            rec_pedidos = []
+            with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red: propuesta_hostil), \
+                    mock.patch.object(recomposicion, "recomponer",
+                                      lambda ruta, clave, quitar, sin_red, avisar=None: rec_pedidos.append((ruta, clave, quitar, sin_red)) or escrito_hostil):
+                w.evaluate_js("document.getElementById('recompone-propuesta').click(); null")
+                esperar(w, "!document.getElementById('recompone-confirmar').hidden")
+                resultado["rec_propuesta"] = w.evaluate_js("""[
+                    [...document.querySelectorAll('#recompone-lista .casilla')].map(e => [e.querySelector('input').checked, e.querySelector('span').textContent]),
+                    document.getElementById('recompone-estado').textContent,
+                    document.querySelectorAll('#recompone a, #recompone img, #recompone script').length]""")
+                w.evaluate_js("document.getElementById('recompone-confirmar').click(); null")
+                esperar(w, "!document.getElementById('recompone-resultado').hidden")
+                resultado["rec_resultado"] = w.evaluate_js("""[
+                    document.getElementById('recompone-estado').textContent,
+                    [...document.querySelectorAll('#recompone-resultado .huella')].map(e => e.textContent),
+                    document.querySelectorAll('#recompone a, #recompone img, #recompone script').length]""")
+                resultado["rec_botones"] = w.evaluate_js("['recompone-propuesta', 'recompone-confirmar'].map(id => document.getElementById(id).hidden)")
+            resultado["rec_pedidos"] = rec_pedidos
+
+            # El tercer cuadro, error, después de la recomposición: su mensaje reinicia esa sección
+            mandar({"tipo": "error", "texto": HOSTIL})
+            resultado["cuadros"]["error"] = [cuadro(), texto_de("#aviso-texto"), w.evaluate_js("document.getElementById('aviso').hidden")]
+            w.evaluate_js("document.getElementById('aviso-aceptar').click(); null")
+            resultado["cuadros"]["error"].append(w.evaluate_js("[document.getElementById('aviso').hidden, document.querySelector('.cuerpo').inert, document.querySelector('.estado-barra').inert, document.getElementById('aviso-texto').textContent]"))
+
+            # El informe tras un error del análisis: sin ningún fichero analizado (contraseña mala, zip roto) basta el cuadro de error y el informe sigue oculto; con alguno ya analizado, se enseña
+            resultado["informe_error"] = []
+            for ficheros_antes in ([], ["a.exe"]):
+                mandar({"tipo": "inicio", "partes": PARTES})
+                for indice, nombre in enumerate(ficheros_antes):
+                    mandar({"tipo": "parte", "indice": indice, "parte": "nombre", "valor": nombre})
+                mandar({"tipo": "error", "texto": "contraseña incorrecta"})
+                resultado["informe_error"].append(informe_oculto())
+                w.evaluate_js("document.getElementById('aviso-aceptar').click(); null")
 
             # El análisis dinámico de punta a punta: la casilla y los segundos de la página → puente → motor y Espacio aislado falsos → mensajes → sección «Análisis dinámico»
             todos_los_controles = "['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico', 'segundos'].map(id => document.getElementById(id).disabled)"
@@ -1249,9 +1424,10 @@ try:
                 resultado["din_durante"] = w.evaluate_js(f"[{todos_los_controles}, document.getElementById('actividad').textContent, !document.getElementById('avance').hidden, "
                                                          "document.querySelector('.dinamico .fila .val').textContent, document.getElementById('resumen').textContent, "
                                                          "document.querySelectorAll('.informe-fichero').length, document.querySelectorAll('#paneles > *').length, "
-                                                         "document.querySelector('#avance .barra').hidden]")
+                                                         "document.querySelector('#avance .barra').hidden, document.getElementById('informe').hidden]")  # el informe, oculto hasta el «fin» del dinámico
                 din_seguir.set()
                 esperar(w, "document.querySelector('.dinamico .nota') !== null")
+            resultado["informe_tras_din"] = informe_oculto()
             resultado["fin_dinamico"] = [w.evaluate_js(ESTADO_FIN), titulo_nativo(hwnd), len(fuera)]  # al llegar el «fin»: terminado, con la línea del dinámico, el título y un parpadeo más
             resultado["din_veredicto"] = w.evaluate_js("""[document.querySelector('.resumen-fichero').textContent, document.querySelector('.resumen-fichero .titular').className,
                 getComputedStyle(document.querySelector('.resumen-fichero'), '::before').content, document.getElementById('resumen').textContent]""")
@@ -1279,9 +1455,34 @@ try:
                                                      "document.getElementById('actividad').textContent]")
             puente._hilo.join(10)
             assert not puente._hilo.is_alive() and not puente._ocupado
-            # Desmarcar la casilla apaga los segundos otra vez, y marcarla con un zip sin contraseña explica que entra como fichero suelto
-            w.evaluate_js("const c = document.getElementById('dinamico'); c.checked = false; c.dispatchEvent(new Event('change')); null")
-            resultado["din_desmarcado"] = w.evaluate_js("[document.getElementById('segundos').disabled, document.getElementById('nota-dinamico').hidden]")
+            # La casilla del dinámico queda fija: marcada, deshabilitada y con la nota visible
+            resultado["din_fijo"] = w.evaluate_js("[document.getElementById('dinamico').disabled, document.getElementById('dinamico').checked, document.getElementById('segundos').disabled, document.getElementById('nota-dinamico').hidden]")
+
+            # Sin Espacio aislado (dinamico.disponible dice que no) y con dinamico.analizar anotando si se llama: no se llama. El estático se hace entero y el dinámico sale «no disponible»,
+            # que es una ausencia y no un fallo: ni cuadro de error ni círculo rojo, una línea neutra en el informe, en el recuadro y en la barra de estado, y el informe a la vista.
+            # El veredicto (el del estático) cuenta en «No se pudo comprobar» que el dinámico no se ejecutó
+            sin_llamar = []
+            with mock.patch.object(analisis, "informes", motor_uno_ventana), mock.patch.object(dinamico, "disponible", lambda: (False, "MOTIVO-DE-PRUEBA")), \
+                    mock.patch.object(dinamico, "analizar", lambda *args, **kwargs: sin_llamar.append(args)):
+                w.evaluate_js("document.getElementById('analizar').click(); null")
+                esperar(w, "document.getElementById('resumen').textContent.endsWith('análisis dinámico: no disponible en este equipo')")
+                puente._hilo.join(10)
+            assert not puente._hilo.is_alive() and not puente._ocupado
+            resultado["nodisp"] = w.evaluate_js("""[document.getElementById('aviso').hidden, document.querySelector('.dinamico').textContent, document.getElementById('resumen').textContent,
+                document.querySelector('.resumen-fichero').textContent, document.getElementById('informe').hidden]""")
+            resultado["nodisp_fin"] = [w.evaluate_js(ESTADO_FIN), titulo_nativo(hwnd)]
+            resultado["nodisp_controles"] = w.evaluate_js(todos_los_controles)
+            resultado["nodisp_llamadas"] = list(sin_llamar)
+            # El aviso de arranque sin Espacio aislado va en el recuadro «Fichero», siempre a la vista (no en #avance, oculto hasta que se analiza), y la nota del fichero
+            # elegido lo explica; con el Espacio aislado de vuelta, los dos vuelven a lo de siempre. pywebviewready se repite a mano: es lo que lanza la consulta al arrancar
+            with mock.patch.object(dinamico, "disponible", lambda: (False, "MOTIVO-DE-PRUEBA")):
+                w.evaluate_js("window.dispatchEvent(new Event('pywebviewready')); null")
+                esperar(w, "!document.getElementById('sin-espacio').hidden")
+            resultado["sin_espacio"] = w.evaluate_js("""[document.getElementById('sin-espacio').textContent, document.getElementById('sin-espacio').offsetParent !== null,
+                (actualizarNotaDin(), document.getElementById('nota-dinamico').textContent)]""")
+            w.evaluate_js("window.dispatchEvent(new Event('pywebviewready')); null")
+            esperar(w, "document.getElementById('sin-espacio').hidden")
+            resultado["sin_espacio_vuelta"] = w.evaluate_js("actualizarNotaDin(), document.getElementById('nota-dinamico').textContent")
             mandar({"tipo": "elegido", "nombre": "x.zip", "bytes": 5, "es_zip": True})
             w.evaluate_js("const c = document.getElementById('dinamico'); c.checked = true; c.dispatchEvent(new Event('change')); null")
             resultado["nota_zip_sin_clave"] = texto_de("#nota-dinamico")
@@ -1298,8 +1499,10 @@ try:
             resultado["din_aviso_varios"] = w.evaluate_js("[document.getElementById('aviso-dinamico').hidden, document.getElementById('aviso-dinamico').textContent]")
             mandar({"tipo": "terminado", "ficheros": 2, "dinamico": True})
             resultado["din_terminado"] = w.evaluate_js(f"[{todos_los_controles}, document.getElementById('actividad').textContent, document.getElementById('resumen').textContent]")
-            # La fase «error» (sin Espacio aislado, o el zip de varios ficheros): el texto en la sección y en el cuadro de error, y los controles libres; el estático se queda
+            resultado["informe_din_terminado"] = informe_oculto()  # el estático ya acabó, pero con el dinámico en marcha el informe sigue sin enseñarse
+            # La fase «error» (el zip de varios ficheros, otro Espacio aislado en marcha...): el texto en la sección y en el cuadro de error, y los controles libres; el estático se queda
             mandar({"tipo": "dinamico", "fase": "error", "texto": HOSTIL})
+            resultado["informe_din_error"] = informe_oculto()  # y se enseña, con el estático y la sección «No se hizo»
             resultado["fin_din_error"] = w.evaluate_js(ESTADO_FIN)
             resultado["din_error"] = w.evaluate_js(f"[{todos_los_controles}, document.querySelector('.dinamico').textContent, document.getElementById('aviso').className, "
                                                    "document.getElementById('aviso-texto').textContent, document.getElementById('resumen').textContent, document.getElementById('avance').hidden]")
@@ -1360,6 +1563,7 @@ try:
                 assert bloqueado.wait(30)
                 esperar(w, "document.getElementById('actividad').textContent.includes('notepad.exe')")
                 resultado["fin_otro_analisis"] = [w.evaluate_js(ESTADO_FIN)[:4], titulo_nativo(hwnd)]  # y al empezar otro, el recuadro «en curso» y el título «Argos»
+                resultado["informe_durante"] = [informe_oculto(), w.evaluate_js("!document.getElementById('avance').hidden")]  # con el análisis a medias, de verdad: solo el recuadro de progreso
             # ...con un proceso de herramienta en marcha (un python que duerme 60 s, lanzado por la misma _lanzar que usa capa): cerrar la ventana tiene que matarlo
             resultado["dormir"] = []
             resultado["hilo_dormir"] = threading.Thread(
@@ -1415,7 +1619,9 @@ try:
 
     assert "error" not in resultado, resultado["error"]
     assert resultado["pie"] == f"Versión {__version__}", resultado  # el puente contestó desde dentro de la CSP
-    assert resultado["api"] == ["actualizar", "analizar", "elegir", "version"], resultado  # lo único que la página ve del puente
+    assert resultado["api"] == ["actualizar", "analizar", "elegir", "estado_dinamico", "recomponer", "version"], resultado  # lo único que la página ve del puente
+    assert resultado["tema_inicial"] == ["clasico", "clasico"], resultado
+    assert resultado["tema_wii"] == ["wii", "wii"], resultado
     assert privado == [] and ventana.__version__ == __version__, (privado, ventana.__version__)  # la página no llegó a nada más que a lo expuesto
     assert resultado["falso_elegido"] is None and resultado["falso_visible"] is False, resultado  # el drop de mentira no fijó nada
     assert resultado["falso_aviso"] is False and "No se pudo leer la ruta" in resultado["falso_texto"], resultado  # el aviso sale en el cuadro de mensaje de la página, no en un popup
@@ -1447,6 +1653,9 @@ try:
     assert resultado["fin_durante_din"] == [[False, "Análisis en curso", False, True], "Argos", 1], resultado  # durante el dinámico, ni título de fin ni otro parpadeo
     assert resultado["fin_dinamico"][1:] == [ventana.TITULO_FIN, 2], resultado  # y al acabar, el título y el segundo parpadeo
     comprobar_fin(resultado["fin_din_error"], True, "Análisis dinámico: no realizado")  # la fase «error» del dinámico: círculo rojo
+    estado_nodisp, titulo_nodisp = resultado["nodisp_fin"]
+    comprobar_fin(estado_nodisp, False, "Análisis dinámico: no disponible en este equipo")  # sin Espacio aislado no es un fallo: círculo VERDE, con su línea neutra
+    assert titulo_nodisp == ventana.TITULO_FIN, resultado  # y el título de fin, no el de error
     estado_error, titulo_error, fuera_error = resultado["fin_error_real"]
     comprobar_fin(estado_error, True)  # el «error» de verdad, de Python: círculo rojo, sin línea del dinámico
     assert titulo_error == ventana.TITULO_ERROR == "Argos — error" and fuera_error == [parpadeo_real], resultado
@@ -1454,7 +1663,7 @@ try:
     assert resultado["pestanas"] == ["uno.txt", "azorult.exe", HOSTIL, "nota.jpg"], resultado
     assert resultado["seleccion_inicial"] == ["true", "false", "false", "false"] and resultado["visible"] == 1, resultado  # una pestaña por fichero, la primera abierta
     assert resultado["resumen_uno"].startswith("Veredicto: Sin indicios") and "0,03" in resultado["resumen_uno"], resultado
-    for trozo in ("Sin indicios no es una garantía de que sea seguro", "Notas (no cambian el veredicto):", "EMBER-SIN-UMBRAL: ", "No se pudo comprobar:", "consulta en línea de la huella: omitida (sin red)"):
+    for trozo in ("Sin indicios no es una garantía de que sea seguro", "Notas (no cambian el veredicto):", "CIRCL-CONOCIDO: ", "No se pudo comprobar:", "consulta en línea de la huella: omitida (sin red)"):
         assert trozo in resultado["resumen_uno"], (trozo, resultado["resumen_uno"])
     assert resultado["ember_uno"] == "3%", resultado  # la barra de EMBER, redondeada
     assert "468ffe129c395abf6b21a09efdf261910a95fb98aa982ead73caa7b2b684577e" in resultado["panel_uno"], resultado
@@ -1477,7 +1686,14 @@ try:
     assert resultado["colores_uno"] == [None, "rgb(42, 125, 30)", "rgb(128, 128, 128)"], resultado  # alarma, limpio, no comprobado
     assert resultado["colores_azorult"] == ["rgb(204, 0, 0)", "rgb(42, 125, 30)", "rgb(128, 128, 128)"], resultado
     assert "rgb(43, 210, 58)" in resultado["bloques_uno"] and "rgb(43, 210, 58)" in resultado["bloques_azorult"] and resultado["bloques_texto"] is None, resultado
-    assert "umbral sin calibrar hasta el hito 7" in resultado["resumen_uno"] and "umbral sin calibrar hasta el hito 7" in resultado["resumen_azorult"], resultado  # sin veredicto de EMBER
+    assert "EMBER-ALTO: " not in resultado["resumen_uno"] and "EMBER-ALTO: EMBER2024 puntúa por encima del umbral" in resultado["resumen_azorult"], resultado  # 0,03 no salta; 0,93 sí
+    assert "Prueba: EMBER2024: 0,93 (umbral 0,63; falsos positivos medidos con él: 1,02 %)" in resultado["resumen_azorult"], resultado
+    assert "la raya marca el umbral, 0,63" in resultado["resumen_uno"] and "la raya marca el umbral, 0,63" in resultado["resumen_azorult"], resultado  # la barra dice dónde está el umbral
+    assert "umbral 0,63)" in resultado["panel_uno"] and not any("sin calibrar" in resultado[f"{k}_{n}"] for k in ("resumen", "panel") for n in ("uno", "azorult", "hostil", "texto")), resultado
+    for nombre in ("uno", "azorult", "hostil"):  # la raya del umbral: puesta por CSSOM (la CSP no deja style=""), roja, de 2px, y en el 63 % del relleno
+        propiedad, posicion, color, ancho, desvio, pista = resultado[f"raya_{nombre}"]
+        assert (propiedad, posicion, color, ancho) == ("0.63", "absolute", "rgb(204, 0, 0)", "2px") and abs(desvio) < 0.5 and pista > 100, (nombre, resultado[f"raya_{nombre}"])
+    assert resultado["raya_texto"] is None, resultado  # un no-PE no tiene barra
     assert resultado["pestana_activa"][0] == "rgb(252, 252, 254)" and "rgb(248, 179, 58)" in resultado["pestana_activa"][1], resultado  # la activa, blanca y con la línea naranja arriba
     assert resultado["pestana_inactiva"][0] != "rgb(252, 252, 254)" and resultado["pestana_inactiva"][1] == "none", resultado
     assert "MalwareBazaar" in resultado["resumen_azorult"] and "Microsoft Defender" in resultado["resumen_azorult"], resultado
@@ -1486,7 +1702,7 @@ try:
     assert resultado["ember_hostil"] == "50%" and HOSTIL in resultado["panel_hostil"], resultado  # el texto hostil se pinta como texto
     assert resultado["resumen_texto"].startswith("Veredicto: SOSPECHOSO") and "EXTENSION: La extensión no corresponde al contenido" in resultado["resumen_texto"], resultado
     assert "no es un ejecutable de Windows" in resultado["panel_texto"] and resultado["ember_texto"] is None, resultado  # no-PE: ni EMBER ni estático
-    assert resultado["botones"] == [False] * 7 and resultado["avance_oculto"] is False, resultado  # al terminar se vuelve a poder todo, y el recuadro se queda como «Análisis terminado»
+    assert resultado["botones"] == [False] * 6 + [True] and resultado["avance_oculto"] is False, resultado  # al terminar se vuelve a poder todo, y el recuadro se queda como «Análisis terminado»
     assert resultado["dos_pestanas"] == [["uno.txt", "true"], [HOSTIL, "false"]] and resultado["dos_visible"] == "uno.txt", resultado  # dos miembros: dos pestañas, la primera abierta
     assert resultado["dos_tras_clic"] == [["uno.txt", "false"], [HOSTIL, "true"]] and resultado["dos_visible_tras_clic"] == HOSTIL and resultado["dos_visibles"] == 1, resultado
     # Los veredictos que no tienen la forma esperada: el resumen lo dice y nada más; con una forma buena y un nivel hostil, el nombre sale sin color y todo como texto
@@ -1504,15 +1720,19 @@ try:
     assert resultado["cuadro_escape"] == [True, False], resultado  # Escape también lo cierra
     assert resultado["inyecciones"] == [None, 1, 0], resultado  # ni el script ni la imagen del nombre hostil existen: solo el script de la página
     assert resultado["motor"] == [en_disco, None, True], resultado  # la ruta elegida por Python; sin clave (vacía) y con el interruptor de la página
+    assert resultado["rec_propuesta"] == [[[True, HOSTIL]], "Propuesta: SIN VERIFICAR", 0], resultado["rec_propuesta"]  # una casilla, marcada, solo del componente con evidencias; sin HTML
+    assert resultado["rec_resultado"] == ["SIN VERIFICAR", [str(tmp / "salida.zip"), str(tmp / "salida.json")], 0], resultado["rec_resultado"]  # las rutas, como texto
+    assert resultado["rec_botones"] == [False, True] and resultado["rec_pedidos"] == [(en_disco, None, [HOSTIL], True)], resultado  # se confirmó con lo marcado; el botón de confirmar se esconde
     # El análisis dinámico de punta a punta
     BLOQUEADOS = [True] * 8
-    assert resultado["din_inicial"] == [[False] * 7 + [True], True], resultado  # sin marcar: la casilla libre, los segundos apagados y sin nota
+    assert resultado["din_inicial"] == [[False] * 6 + [True, False], False], resultado  # fija y marcada: los segundos libres y la nota visible
     assert resultado["din_marcado"][:2] == [False, False] and "Espacio aislado" in resultado["din_marcado"][2] and "sin red" in resultado["din_marcado"][2], resultado
     durante = resultado["din_durante"]
     assert durante[0] == BLOQUEADOS and durante[2] is True and "Análisis dinámico: ejecutando la muestra" in durante[1] and re.search(r"— \d+:\d\d$", durante[1]), durante
     assert re.fullmatch(r"ejecutando la muestra.* — \d+:\d\d", durante[3]) and durante[4].endswith("análisis dinámico en curso…"), durante  # el cronómetro, arriba y en la sección
     assert durante[5] == 1 and durante[6] == 2, durante  # el informe estático ya pintado (un panel) y la sección del dinámico tras él
     assert durante[7] is True, durante  # la barra de partes del estático no se enseña: no mide nada del dinámico, solo vale el cronómetro
+    assert durante[8] is True and resultado["informe_tras_din"] is False, resultado  # el informe, oculto mientras corre el Espacio aislado y a la vista cuando llega el «fin» del dinámico
     assert resultado["din_args"] == [[en_disco, None, 45]], resultado  # la ruta es la elegida; sin contraseña; y los segundos de la página
     # El veredicto del fichero: sin indicios mientras corre el Espacio aislado y, al llegar el «fin», malicioso (el host hostil, que un servicio da por malware) con lo dinámico
     veredicto_din, titular_din, icono_din, barra_din = resultado["din_veredicto"]
@@ -1543,23 +1763,40 @@ try:
     assert [p[1] for p in plegables] == [True] * 7, plegables  # con pocas entradas (la de cada sección, los hosts, los indicadores y la guía), abiertos
     assert pie == "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables", pie
     despues = resultado["din_despues"]
-    assert despues[0] == [False] * 8 and despues[1].endswith("; análisis dinámico: tiempo agotado") and despues[2] is False and despues[3] == "", despues  # libre otra vez, con los segundos activos y el recuadro como «Análisis terminado»
-    assert resultado["din_desmarcado"] == [True, True], resultado
+    assert despues[0] == [False] * 6 + [True, False] and despues[1].endswith("; análisis dinámico: tiempo agotado") and despues[2] is False and despues[3] == "", despues  # libre otra vez, con la casilla fija y los segundos activos
+    assert resultado["din_fijo"] == [True, True, False, False], resultado
     assert "como un fichero suelto" in resultado["nota_zip_sin_clave"] and "propio .zip" in resultado["nota_zip_sin_clave"], resultado
     assert "se abre dentro" in resultado["nota_zip_con_clave"] and "solo se admite un fichero" in resultado["nota_zip_con_clave"], resultado
     assert resultado["din_aviso_varios"][0] is False and "varios ficheros" in resultado["din_aviso_varios"][1] and "no se lanzará" in resultado["din_aviso_varios"][1], resultado
     assert resultado["din_terminado"][0] == BLOQUEADOS and resultado["din_terminado"][1].startswith("Análisis dinámico: comprobando") and \
         resultado["din_terminado"][2].endswith("análisis dinámico en curso…"), resultado  # «terminado» con dinamico:true no libera nada
     error = resultado["din_error"]
-    assert error[0] == [False] * 8 and "No se hizo" in error[1] and HOSTIL in error[1] and error[2:4] == ["error", HOSTIL] and error[4].endswith("análisis dinámico: no realizado") and error[5] is False, error
+    assert error[0] == [False] * 6 + [True, False] and "No se hizo" in error[1] and HOSTIL in error[1] and error[2:4] == ["error", HOSTIL] and error[4].endswith("análisis dinámico: no realizado") and error[5] is False, error
     assert resultado["din_inyecciones"] == [None, 0, 1], resultado  # ni el script ni la imagen del texto hostil existen
+    assert resultado["informe_din_terminado"] is True and resultado["informe_din_error"] is False, resultado  # «terminado» con dinamico:true no enseña el informe; la fase «error» del dinámico, sí
+    # El informe solo está a la vista cuando acaba el análisis: oculto al abrir la ventana; de «inicio» al final, oculto (también el de un análisis anterior que estaba a la vista); al acabar, a la vista
+    assert (resultado["informe_inicial"], resultado["informe_fin"]) == (True, False), resultado
+    assert (resultado["informe_inicio"], resultado["informe_partes"], resultado["informe_terminado"]) == (True, True, False), resultado
+    assert resultado["informe_durante"] == [True, True], resultado  # con un análisis de verdad a medias: el informe oculto y solo el recuadro de progreso a la vista
+    assert resultado["informe_error"] == [True, False], resultado  # un error sin ningún fichero analizado: basta el cuadro de error; con alguno, se enseña lo que haya
+    # Sin Espacio aislado (dinamico.disponible falso): dinamico.analizar no se llamó, y es una ausencia y no un fallo
+    cuadro_oculto, seccion_nodisp, barra_nodisp, veredicto_nodisp, informe_oculto_nodisp = resultado["nodisp"]
+    assert resultado["nodisp_llamadas"] == [] and cuadro_oculto is True and informe_oculto_nodisp is False, resultado  # ni se llamó, ni cuadro de error; el informe, a la vista
+    assert "Estado" in seccion_nodisp and "MOTIVO-DE-PRUEBA" in seccion_nodisp and "no disponible en este equipo: no disponible" not in seccion_nodisp, seccion_nodisp  # la línea neutra, con el motivo una sola vez
+    assert barra_nodisp == "Terminado: 1 fichero analizado; veredicto: 1 sin indicios; análisis dinámico: no disponible en este equipo", barra_nodisp  # y la de la barra de estado
+    assert "Veredicto: Sin indicios" in veredicto_nodisp and "análisis dinámico (Espacio aislado): no se ejecutó" in veredicto_nodisp, veredicto_nodisp  # el veredicto lo cuenta en «No se pudo comprobar»
+    assert resultado["nodisp_controles"] == [False] * 6 + [True, False], resultado  # y todo queda libre
+    texto_sin, visible_sin, nota_sin = resultado["sin_espacio"]
+    assert texto_sin == "Análisis dinámico no disponible en este equipo: MOTIVO-DE-PRUEBA" and visible_sin is True, resultado["sin_espacio"]  # a la vista sin analizar nada
+    assert nota_sin.startswith("Este equipo no tiene Espacio aislado"), nota_sin  # y la nota no promete ejecutar la muestra
+    assert resultado["sin_espacio_vuelta"].startswith("La muestra se EJECUTA"), resultado["sin_espacio_vuelta"]  # con el Espacio aislado, la nota de siempre
     assert resultado["act_visible"] is True and resultado["act_texto"] == "CIRCL: 1 MB de 2 MB" and resultado["act_barra"] == "25%", resultado
     assert resultado["act_botones"] == [True] * 7 and resultado["act_sincircl"] == [False], resultado  # durante la actualización no se toca nada
-    assert resultado["act_estado"] == "Actualización terminada" and resultado["act_botones_fin"] == [False] * 7, resultado
+    assert resultado["act_estado"] == "Actualización terminada" and resultado["act_botones_fin"] == [False] * 6 + [True], resultado
     assert resultado["clave_visible_zip"] is True and resultado["error_texto"] == "contraseña incorrecta" and resultado["error_tipo"] == "error", resultado
     assert "Preparando" not in resultado["informe_tras_error"] and "No se pudo hacer el análisis" in resultado["informe_tras_error"], resultado
     assert resultado["error_cuadro"] == ["Argos — Error", "error", "aviso-aceptar", True, '"×"'], resultado  # el error del motor de verdad, en el cuadro rojo
-    assert resultado["botones_tras_error"] == [False] * 7, resultado
+    assert resultado["botones_tras_error"] == [False] * 6 + [True], resultado
     assert resultado["violaciones_nuevas"] == [], resultado  # nada de lo anterior rozó la CSP
     assert resultado["ejecutado"] is False and set(resultado["violaciones"]) == {"script-src-elem", "connect-src"}, resultado
     assert resultado["elegido_tras_hostil"] == notepad, resultado  # las llamadas en bruto a _soltar y _fijar no cambiaron nada
@@ -1634,6 +1871,13 @@ print("RESULTADO" + json.dumps({"avisos": avisos, "renderer": webview.renderer, 
 finally:
     for parche in parches_fuera:
         parche.stop()
+    # configurar_registro dejó abierto tmp/registro/argos-ventana.log (en los loggers argos y pywebview), y Windows no borra un fichero abierto:
+    # sin cerrarlo, rmtree fallaba en silencio y quedaba una carpeta argos-test-ventana-* en TEMP por cada ejecución
+    for nombre in ("argos", "pywebview"):
+        for manejador in logging.getLogger(nombre).handlers[:]:
+            if Path(getattr(manejador, "baseFilename", "")).is_relative_to(tmp):
+                manejador.close()
+                logging.getLogger(nombre).removeHandler(manejador)
     shutil.rmtree(tmp, ignore_errors=True)
 
 print("OK")

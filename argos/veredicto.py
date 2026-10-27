@@ -16,9 +16,14 @@ MOTORES = re.compile(r"(\d{1,6}) de (\d{1,6}) motores lo detectan")
 # ponytail: umbrales sin calibrar. Medido con dos muestras: AZORult dio 60 de 71 y rockyou.txt (inofensivo) dio 1, un falso positivo. Mejorar: ajustarlos con la evaluación del hito 7
 VT_MALICIOSO = 5
 VT_SOSPECHOSO = 2
-# ponytail: sin umbral a propósito: decir «sospechoso» con un número sin haber medido sus falsos positivos sería inventárselo. Mejorar: el paso 7.2 lo calcula con la evaluación;
-# con un número aquí, EMBER-ALTO se activa y EMBER-SIN-UMBRAL se apaga solas
-EMBER_UMBRAL = None
+# Medido con el test de EMBER2024 (PE: Win32, Win64 y .NET; 539.940 muestras sin duplicados), puntuado con el mismo modelo y camino que argos/ember.py
+# (evaluacion/calibrar_ember.py; los números, en evaluacion/calibracion.json). Con 0,63 el FPR es 1,02 %, el TPR 96,8 % y el AUC 0,998; con 0,96, el FPR baja a 0,09 % y el TPR a 88 %.
+# Es UN solo umbral, como el modelo: con él el FPR real de .NET es 2,5 % (el de Win32, 0,7 %). La deriva en el test es leve y casi toda en Win32.
+# EMBER-ALTO es solo «sospechoso» y nunca «malicioso» por sí sola: los benignos de EMBER no son un Windows limpio. Y por debajo del umbral no dice nada, tampoco «limpio»:
+# con el malware evasivo de EMBER2024 (su challenge) 0,63 solo detecta el 58 % (el 23 % en las semanas del periodo de test), así que el 42 % pasa por debajo
+# ponytail: un umbral para los tres tipos de PE. Mejorar: uno por tipo (.NET alcanzaría el 1 % de FPR en 0,86, con un TPR del 94 %) o recalibrarlo con un Windows limpio
+EMBER_UMBRAL = 0.63
+EMBER_FPR = 1.02  # % de los benignos del test de EMBER2024 que puntúan por encima de EMBER_UMBRAL: va en la prueba de EMBER-ALTO
 TOPE_PRUEBA = 300  # caracteres de la prueba de cada regla
 TOPE_NOMBRES = 3  # cuántos nombres (hosts, reglas de YARA...) cita una prueba; el resto solo se cuenta
 INYECCION, INDICIO = limpieza.MARCAS_DE_INYECCION  # con lo que dinamico.informe() empieza la orden de los procesos que añade con ETW
@@ -137,12 +142,7 @@ def _coma(numero):
 
 def _ember_alto(informe, dinamico, indicadores):
     p = _puntuacion_ember(informe)
-    return f"EMBER2024: {_coma(p)} (umbral {_coma(EMBER_UMBRAL)})" if p is not None and EMBER_UMBRAL is not None and p >= EMBER_UMBRAL else None
-
-
-def _ember_sin_umbral(informe, dinamico, indicadores):
-    p = _puntuacion_ember(informe)
-    return f"EMBER2024: {_coma(p)}; el umbral está sin calibrar y no cuenta para el veredicto" if p is not None and EMBER_UMBRAL is None else None
+    return f"EMBER2024: {_coma(p)} (umbral {_coma(EMBER_UMBRAL)}; falsos positivos medidos con él: {_coma(EMBER_FPR)} %)" if p is not None and p >= EMBER_UMBRAL else None
 
 
 def _circl_conocido(informe, dinamico, indicadores):
@@ -244,7 +244,6 @@ REGLAS = (
     ("RED-VISTA", "sospechoso", "La muestra intentó contactar con un host que URLhaus tuvo («visto antes»)", _red_vista),
     ("VT-UNO", "nota", "VirusTotal: un solo motor lo detecta (medido: rockyou.txt dio 1, un falso positivo)", lambda i, d, ind: _virustotal(i, 1, VT_SOSPECHOSO - 1)),
     ("CIRCL-CONOCIDO", "nota", "CIRCL lo conoce como software publicado (no es lo mismo que legítimo)", _circl_conocido),
-    ("EMBER-SIN-UMBRAL", "nota", "EMBER2024 puntúa, pero su umbral está sin calibrar", _ember_sin_umbral),
     ("INDICIO", "nota", "La muestra abrió otro proceso con permiso para inyectar, sin llegar a crearle un hilo", _indicio_de_inyeccion),
     ("RED-INTENTOS", "nota", "La muestra intentó contactar con hosts; en lo consultado, ninguno sale como malo en URLhaus ni ThreatFox", _red_intentos),
     ("RED-VT", "nota", "VirusTotal marca algún host que contactó la muestra", _red_virustotal),

@@ -88,8 +88,8 @@ def con(informe, **cambios):
 # --- 1. notepad: sin indicios, con sus notas y con lo que no se comprobó (ni lo dinámico) ---
 r = decidir(notepad())
 assert r["veredicto"] == "sin indicios" and list(r) == ["veredicto", "reglas", "no_comprobado"], r
-assert ids(r) == ["CIRCL-CONOCIDO", "EMBER-SIN-UMBRAL"] and {x["nivel"] for x in r["reglas"]} == {"nota"}, r
-assert "no es lo mismo que legítimo" in regla(r, "CIRCL-CONOCIDO")["prueba"] and "0,03" in regla(r, "EMBER-SIN-UMBRAL")["prueba"], r
+assert ids(r) == ["CIRCL-CONOCIDO"] and {x["nivel"] for x in r["reglas"]} == {"nota"}, r  # EMBER2024 da 0,03: por debajo de su umbral no dice nada
+assert "no es lo mismo que legítimo" in regla(r, "CIRCL-CONOCIDO")["prueba"], r
 assert r["no_comprobado"] == ["análisis dinámico (Espacio aislado): no se ejecutó"], r
 assert all(set(x) == {"id", "nivel", "que", "prueba"} and all(isinstance(v, str) and v for v in x.values()) for x in r["reglas"])
 assert json.loads(json.dumps(r)) == r
@@ -98,15 +98,15 @@ assert decidir(sin_red)["no_comprobado"][0] == "consulta en línea de la huella:
 
 # --- 2. AZORult: malicioso por MalwareBazaar, Defender y VirusTotal, cada uno con su prueba ---
 r = decidir(azorult())
-assert r["veredicto"] == "malicioso" and ids(r, "malicioso") == ["MB", "DEFENDER", "VT-MALICIOSO"] and ids(r, "sospechoso") == [], r
+assert r["veredicto"] == "malicioso" and ids(r, "malicioso") == ["MB", "DEFENDER", "VT-MALICIOSO"] and ids(r, "sospechoso") == ["EMBER-ALTO"], r  # EMBER2024 da 0,93
 assert regla(r, "MB")["prueba"] == "MalwareBazaar: lista local del 2026-10-16; consulta en línea: MALWARE CONOCIDO (familia AgentTesla, tipo exe)", r
 assert regla(r, "DEFENDER")["prueba"] == "Defender: TrojanSpy:MSIL/AgentTesla.SP!MTB" and regla(r, "VT-MALICIOSO")["prueba"] == "VirusTotal: 60 de 71 motores", r
-assert ids(r) == ["MB", "DEFENDER", "VT-MALICIOSO", "EMBER-SIN-UMBRAL"], r  # el orden es el de la tabla: de más a menos grave
+assert ids(r) == ["MB", "DEFENDER", "VT-MALICIOSO", "EMBER-ALTO"], r  # el orden es el de la tabla: de más a menos grave
 assert "Detect It Easy: no aplicado (Defender bloqueó la copia de la muestra)" in r["no_comprobado"] and "capa: no aplicado (Defender bloqueó la copia de la muestra)" in r["no_comprobado"], r
 assert "firma y suplantación: sin verificar (el fichero está en memoria)" in r["no_comprobado"], r
 # cualquiera de los tres basta; MalwareBazaar basta por la lista local o por la consulta en línea, y su prueba dice cuál
 solo_mb_local = con(notepad(), identificacion=ident(mb=True))
-assert (ids(decidir(solo_mb_local)), decidir(solo_mb_local)["veredicto"]) == (["MB", "CIRCL-CONOCIDO", "EMBER-SIN-UMBRAL"], "malicioso"), decidir(solo_mb_local)
+assert (ids(decidir(solo_mb_local)), decidir(solo_mb_local)["veredicto"]) == (["MB", "CIRCL-CONOCIDO"], "malicioso"), decidir(solo_mb_local)
 assert regla(decidir(solo_mb_local), "MB")["prueba"] == "MalwareBazaar: lista local del 2026-10-16"
 solo_mb_linea = con(notepad(), en_linea=en_linea(mb=("malware", "MALWARE CONOCIDO")))
 assert regla(decidir(solo_mb_linea), "MB")["prueba"] == "MalwareBazaar: consulta en línea: MALWARE CONOCIDO" and decidir(solo_mb_linea)["veredicto"] == "malicioso"
@@ -147,17 +147,18 @@ for estado in ("válida", "sin firma"):  # sin firma no es una firma no válida 
 r = decidir(con(notepad(), en_linea=en_linea(circl=("malware", "MARCADO COMO MALICIOSO por malshare.com"))))
 assert r["veredicto"] == "sospechoso" and regla(r, "CIRCL-MALWARE")["prueba"] == "CIRCL: MARCADO COMO MALICIOSO por malshare.com", r
 
-# --- 6. EMBER2024: sin umbral es una nota («umbral sin calibrar»); con uno, sospechoso por encima y nada por debajo ---
-assert veredicto.EMBER_UMBRAL is None
-r = decidir(azorult())
-assert regla(r, "EMBER-SIN-UMBRAL")["prueba"] == "EMBER2024: 0,93; el umbral está sin calibrar y no cuenta para el veredicto" and "EMBER-ALTO" not in ids(r), r
+# --- 6. EMBER2024: umbral 0,63 (medido con el test de EMBER2024, FPR 1,02 %). Desde ahí, sospechoso y NUNCA malicioso por sí solo; por debajo, nada (tampoco «limpio») ---
+assert (veredicto.EMBER_UMBRAL, veredicto.EMBER_FPR) == (0.63, 1.02)  # lo medido en evaluacion/calibracion.json; si cambian, este test, el README y evaluacion/README.md también
+assert "EMBER-SIN-UMBRAL" not in [regla_[0] for regla_ in veredicto.REGLAS]  # con umbral calibrado, la nota de «sin umbral» ya no existe
 solo_ember = con(texto(), ember={"estado": "ok", "puntuacion": 0.93})
-assert decidir(solo_ember)["veredicto"] == "sin indicios"  # una puntuación alta sin umbral no decide nada
-with mock.patch.object(veredicto, "EMBER_UMBRAL", 0.8):
-    r = decidir(solo_ember)
-    assert r["veredicto"] == "sospechoso" and ids(r) == ["EMBER-ALTO"] and regla(r, "EMBER-ALTO")["prueba"] == "EMBER2024: 0,93 (umbral 0,80)", r
-    assert decidir(con(solo_ember, ember={"estado": "ok", "puntuacion": 0.5}))["veredicto"] == "sin indicios" and ids(decidir(con(solo_ember, ember={"estado": "ok", "puntuacion": 0.5}))) == []
-    assert ids(decidir(con(solo_ember, ember={"estado": "error", "detalle": "x"}))) == []
+r = decidir(solo_ember)
+assert r["veredicto"] == "sospechoso" and ids(r) == ["EMBER-ALTO"] and ids(r, "malicioso") == [], r
+assert regla(r, "EMBER-ALTO")["prueba"] == "EMBER2024: 0,93 (umbral 0,63; falsos positivos medidos con él: 1,02 %)", r  # la puntuación, el umbral y el FPR medido
+assert decidir(azorult())["veredicto"] == "malicioso" and "EMBER-ALTO" in ids(decidir(azorult()), "sospechoso")  # junto a lo malicioso, una regla más
+for puntuacion, salta in ((0.0, False), (0.03, False), (0.5, False), (0.62, False), (0.6299, False), (0.63, True), (0.6301, True), (0.93, True), (1.0, True)):
+    r = decidir(con(solo_ember, ember={"estado": "ok", "puntuacion": puntuacion}))
+    assert (ids(r), r["veredicto"]) == ((["EMBER-ALTO"], "sospechoso") if salta else ([], "sin indicios")), (puntuacion, r)  # 0,62 no salta; 0,63 sí, y ni 1,00 llega a malicioso
+assert ids(decidir(con(solo_ember, ember={"estado": "error", "detalle": "x"}))) == []
 for malo in ({"estado": "ok", "puntuacion": "alto"}, {"estado": "ok", "puntuacion": True}, {"estado": "ok"}, {"estado": "no disponible", "detalle": "falta"}, None, 5):
     assert ids(decidir(con(texto(), ember=malo))) == [], malo
 
@@ -212,7 +213,7 @@ r = decidir(notepad(), din(procesos=[{"pid": "7100", "padre": "python.exe", "ord
 assert r["veredicto"] == "sospechoso" and ids(r, "sospechoso") == ["INYECCION"] and regla(r, "INYECCION")["prueba"] == INYECCION, r
 assert "análisis dinámico (Espacio aislado): no se ejecutó" not in r["no_comprobado"], r
 r = decidir(notepad(), din(procesos=[{"pid": "7100", "padre": "python.exe", "orden": "INDICIO: abrió winlogon.exe (pid 3300) con permiso de crear hilos (0x2)"}]), hosts())
-assert r["veredicto"] == "sin indicios" and ids(r) == ["CIRCL-CONOCIDO", "EMBER-SIN-UMBRAL", "INDICIO"], r  # un indicio sin hilo remoto es una nota
+assert r["veredicto"] == "sin indicios" and ids(r) == ["CIRCL-CONOCIDO", "INDICIO"], r  # un indicio sin hilo remoto es una nota
 # Persistencia: las de la guía de limpieza (registro Run); una inyección o un fichero suelto no lo son
 RUN = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Actualiza"
 registro = [{"operacion": "RegSetValue", "proceso": "reg.exe", "ruta": RUN, "dato": r"%AppData%\upd.exe"}]

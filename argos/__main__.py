@@ -3,7 +3,7 @@ import sys
 from http.client import HTTPException
 from pathlib import Path
 
-from argos import __version__, analisis, dinamico, enlinea, limpieza, listas, recomposicion, veredicto
+from argos import __version__, analisis, dinamico, enlinea, limpieza, listas, mcp, recomposicion, veredicto
 from argos.actualiza import actualizar, avisar
 from argos.estatico import ENTROPIA_ALTA, nombre_firmante
 
@@ -178,10 +178,10 @@ def texto_die(resultado):
 
 
 def texto_ember(resultado):
-    """«0,03 (0 = parece legítimo, 1 = parece malware; umbral sin calibrar hasta el hito 7)»: la puntuación con coma decimal y dos decimales."""
-    # Sin umbral a propósito: decir «sospechoso» a partir de un número sin haber medido sus falsos positivos sería inventárselo (se calibra en el hito 7)
+    """«0,03 (0 = parece legítimo, 1 = parece malware; umbral 0,63)»: la puntuación y el umbral (el de EMBER-ALTO) con coma decimal y dos decimales."""
     puntuacion = f"{resultado['puntuacion']:.2f}".replace(".", ",")
-    return f"{puntuacion} (0 = parece legítimo, 1 = parece malware; umbral sin calibrar hasta el hito 7)"
+    umbral = f"{veredicto.EMBER_UMBRAL:.2f}".replace(".", ",")
+    return f"{puntuacion} (0 = parece legítimo, 1 = parece malware; umbral {umbral})"
 
 
 def mostrar_herramientas(capa, die, puntuacion):
@@ -356,6 +356,7 @@ def main():
     ind = ordenes.add_parser("indicador", help="mira un dominio, una IP o una URL en las listas locales de URLhaus y ThreatFox (abuse.ch) y, en línea, en esos servicios y VirusTotal")
     ind.add_argument("valor", help="un dominio, una IP, ip:puerto o una URL; en línea solo sale su host (de una URL, sin ruta ni consulta)")
     ind.add_argument("--sin-red", action="store_true", help="solo las listas locales: no consulta ningún servicio")
+    ordenes.add_parser("mcp", help="sirve «identifica» y «estatico» a un agente por MCP (stdio); no ejecuta nada")
     for orden, ayuda in (("identifica", "huella, tipo y listas de un fichero"), ("estatico", "mira dentro de un ejecutable sin ejecutarlo")):
         sub = ordenes.add_parser(orden, help=ayuda)
         sub.add_argument("fichero")
@@ -382,6 +383,9 @@ def main():
         return
     if args.orden == "indicador":
         mostrar_indicador(args.valor, args.sin_red)
+        return
+    if args.orden == "mcp":
+        mcp.servir()
         return
     if not Path(args.fichero).is_file():
         parser.error(f"no existe el fichero: {args.fichero}")

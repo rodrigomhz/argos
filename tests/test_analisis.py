@@ -2,6 +2,7 @@
 # falsos donde importa el orden o lo que se llama, y van de verdad con los dos ficheros de texto del zip. No usa la red ni toca tu argos-datos)
 import contextlib
 import hashlib
+import io
 import json
 import tempfile
 from pathlib import Path
@@ -95,7 +96,7 @@ try:
     assert json.loads(json.dumps(informe)) == informe
     assert [valor for _, parte, valor in avisos if parte == "pe"] == [informe["estatico"]["pe"]]  # lo avisado es lo devuelto
     assert [valor for _, parte, valor in avisos if parte == "veredicto"] == [informe["veredicto"]]
-    assert informe["veredicto"]["veredicto"] == "sospechoso" and [r["id"] for r in informe["veredicto"]["reglas"]] == ["YARA", "EMBER-SIN-UMBRAL"], informe["veredicto"]  # las dos reglas de YARA falsas; EMBER sin umbral es una nota
+    assert informe["veredicto"]["veredicto"] == "sospechoso" and [r["id"] for r in informe["veredicto"]["reglas"]] == ["YARA"], informe["veredicto"]  # las dos reglas de YARA falsas; EMBER da 0,03, por debajo de su umbral
 
     # 3. Un miembro de un zip: se analiza una sola copia temporal para firma, Defender, capa y DIE (que se borra), sin la puerta repetida; con la puerta cerrada, nada se escribe
     mixto = zip_aes("mixto.zip", {"nota.txt": b"hola argos", "notepad.exe": Path(notepad).read_bytes()})
@@ -176,7 +177,7 @@ try:
     with contextlib.ExitStack() as pila:
         sustituir(pila, estatico, analizar_pe=reventar, yara=reventar, defender=reventar, verificar_firma=reventar, copia_temporal=reventar)
         sustituir(pila, ember, puntuar=reventar)
-        sustituir(pila, herramientas, analizar=reventar, die=reventar, capa=reventar)
+        sustituir(pila, herramientas, die=reventar, capa=reventar)
         [informe] = analisis.analizar(str(suelto), sin_red=True, secciones=("identificacion",))
         assert set(informe) == {"nombre", "identificacion", "en_linea", "veredicto"} and informe["nombre"] == "suelto.txt", informe
         informes = analisis.analizar(texto, "infected", sin_red=True, secciones=("identificacion",))
@@ -187,12 +188,33 @@ try:
         sustituir(pila, enlinea, consultar=reventar)
         sustituir(pila, analisis, Magika=reventar)
         sustituir(pila, estatico, yara=lambda datos: [], defender=lambda ruta, puerta=True: {"estado": "sin amenazas", "detalle": ""})
-        sustituir(pila, herramientas, analizar=lambda ruta, es_pe, listo: None)
+        sustituir(pila, herramientas, die=lambda ruta: {"estado": "ok", "detectado": {"compilador": [], "lenguaje": [], "empaquetador": []}},
+                  capa=lambda ruta: {"estado": "ok", "capacidades": []})
         [informe] = analisis.analizar(str(suelto), secciones=("estatico",), avisar=avisar)  # sin sin_red: tampoco consulta, porque no se pidió
         assert set(informe) == {"nombre", "estatico", "veredicto"}, informe
         informes = analisis.analizar(texto, "infected", secciones=("estatico",))
         assert [set(i) for i in informes] == [{"nombre", "estatico", "veredicto"}] * 2
     assert [p for _, p, _ in avisos][:4] == ["nombre", "pe", "firma", "suplantacion"]
+
+    # 7. partes: solo se calcula lo pedido, y la terminal y la ventana no cambian (por defecto, todas)
+    avisos.clear()
+    with contextlib.ExitStack() as pila:
+        sustituir(pila, estatico, defender=reventar, yara=reventar, copia_temporal=reventar)
+        sustituir(pila, ember, puntuar=reventar)
+        sustituir(pila, herramientas, die=reventar, capa=reventar)
+        [informe] = analisis.analizar(notepad, sin_red=True, partes=("pe", "firma"), avisar=avisar)
+    e = informe["estatico"]
+    assert e["pe"]["arquitectura"] == "x64 (64 bits)" and e["firma"]["estado"] == "válida", e
+    assert e["defender"] == e["ember"] == e["die"] == e["capa"] == analisis.NO_PEDIDO, e
+    assert e["suplantacion"] is None and e["yara"] is None, e
+    assert [p for _, p, _ in avisos] == ORDEN, avisos  # se avisa de todas, con lo que haya
+    assert any("no pedido" in x for x in informe["veredicto"]["no_comprobado"]), informe["veredicto"]
+    # y con un zip en memoria (io.BytesIO) y clave "", que es como le pasa recomposición lo suyo
+    memoria = io.BytesIO()
+    with pyzipper.AESZipFile(memoria, "w") as z:
+        z.writestr("nota.txt", b"hola")
+    [informe] = analisis.analizar(io.BytesIO(memoria.getvalue()), "", sin_red=True, secciones=("identificacion",))
+    assert informe["nombre"] == "nota.txt" and informe["identificacion"]["bytes"] == 4, informe
 finally:
     for hijo in tmp.iterdir():
         hijo.unlink()

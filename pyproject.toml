@@ -25,9 +25,13 @@ argos = "argos.__main__:main"
 [project.gui-scripts]
 argos-ventana = "argos.ventana:main"
 
+[tool.setuptools.packages.find]
+# evaluacion/ (la calibración de EMBER2024) no es parte del paquete: sin esto setuptools la toma por un segundo paquete y no deja instalar
+include = ["argos*"]
+
 [tool.setuptools.package-data]
 # invitado/analiza.py corre dentro del Espacio aislado (hito 6): no se importa, se copia a su carpeta de entrada
-argos = ["ventana.html", "invitado/analiza.py"]
+argos = ["ventana.html", "invitado/analiza.py", "argos.ico"]
 
 [tool.setuptools.dynamic]
 version = { attr = "argos.__version__" }

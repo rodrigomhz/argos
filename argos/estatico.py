@@ -1,6 +1,7 @@
 import contextlib
 import functools
 import json
+import logging
 import os
 import re
 import subprocess
@@ -10,9 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
 
 import pefile
+import pyzipper
 import yara_x
-
-from argos import herramientas
 
 ARQUITECTURAS = {0x14C: "x86 (32 bits)", 0x8664: "x64 (64 bits)", 0xAA64: "ARM64"}
 # Por encima de esto, una sección parece comprimida o cifrada: indicio de empaquetado
@@ -296,43 +296,31 @@ def copia_temporal(datos, nombre):
         yield ruta
 
 
-def defender_datos(datos, nombre, verificar=False):
-    """(veredicto de Defender, firma o None) de unos bytes que solo están en memoria.
-
-    Se escriben en una carpeta temporal que se borra siempre. Con verificar=True se comprueba también la firma de esa copia.
-    """
-    # ponytail: lee el ajuste y lanza MpCmdRun por cada fichero del zip; mejorar: leer el ajuste una vez y escanear la carpeta entera
-    try:
-        with copia_temporal(datos, nombre) as ruta:
-            return _escanear(ruta), (verificar_firma(ruta) if verificar else None)
-    except SinCopia as sin:
-        return sin.defender, None
-
-
-def analizar_copia(datos, nombre, es_pe):
-    """(veredicto de Defender, firma o None, capa, Detect It Easy) de unos bytes que solo están en memoria, sobre una sola copia en disco."""
-    try:
-        with copia_temporal(datos, nombre) as ruta:
-            return (_escanear(ruta), verificar_firma(ruta) if es_pe else None, *herramientas.analizar(ruta, es_pe))
-    except SinCopia as sin:
-        return sin.defender, None, sin.no_aplicado, sin.no_aplicado
-
-
 REGLAS = Path.home() / "argos-datos" / "reglas"
-REGLAS_ZIP = "yara-forge-rules-core.zip"  # paquete "core" de YARA Forge: lo baja «argos actualiza»
+REGLAS_ASSET = "yara-forge-rules-core.zip"  # el zip que publica YARA Forge
+REGLAS_ZIP = "yara-forge-rules-core.yarz"  # el mismo paquete, cifrado en disco para que Defender no lo cuarentene
+CLAVE_REGLAS = b"argos"  # no es un secreto: solo evita el falso positivo del antivirus
 
 
 @functools.cache  # se compila una sola vez por ejecución, aunque haya muchos ficheros (un zip)
 def cargar_reglas():
-    """Las reglas de YARA Forge compiladas, o None si no se han descargado."""
+    """Las reglas de YARA Forge compiladas, o None si no se han descargado, no se pueden leer o no compilan."""
     ruta = REGLAS / REGLAS_ZIP
     if not ruta.is_file():
         return None
-    with zipfile.ZipFile(ruta) as z:
-        # El zip trae un solo .yar con todas las reglas
-        fuente = z.read(next(n for n in z.namelist() if n.endswith(".yar"))).decode()
-    # ponytail: compila las reglas en cada ejecución (~3,2 s las ~5.000 reglas de core, medido); mejorar: guardarlas ya compiladas con Rules.serialize_into y cargarlas con Rules.deserialize_from
-    return yara_x.compile(fuente)
+    try:
+        with pyzipper.AESZipFile(ruta) as z:
+            z.setpassword(CLAVE_REGLAS)
+            # El zip trae un solo .yar con todas las reglas
+            fuente = z.read(next(n for n in z.namelist() if n.endswith(".yar"))).decode()
+        # ponytail: compila las reglas en cada ejecución (~3,2 s las ~5.000 reglas de core, medido); mejorar: guardarlas ya compiladas con Rules.serialize_into y cargarlas con Rules.deserialize_from
+        return yara_x.compile(fuente)
+    except (OSError, RuntimeError, pyzipper.BadZipFile, zipfile.BadZipFile, StopIteration):
+        return None
+    except yara_x.CompileError:
+        # Unas reglas que no compilan no pueden tumbar el análisis: se registra, con su traza, y es como no tener reglas hasta el próximo «argos actualiza»
+        logging.getLogger("argos").exception("las reglas YARA de %s no compilan", ruta)
+        return None
 
 
 def yara(datos):
