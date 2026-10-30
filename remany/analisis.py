@@ -1,4 +1,4 @@
-"""El motor de Argos: analiza y devuelve datos, no imprime nada. La terminal (__main__) y la ventana usan el mismo."""
+"""El motor de remAny: analiza y devuelve datos, no imprime nada. La terminal (__main__) y la ventana usan el mismo."""
 import contextlib
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import pyzipper
 from magika import Magika
 
-from argos import ember, enlinea, estatico, herramientas, identificacion, listas, veredicto
+from remany import ember, enlinea, estatico, herramientas, identificacion, listas, veredicto
 
 SECCIONES = ("identificacion", "estatico")
 # Las partes del análisis estático, en el orden en que se calculan (de barata a cara): cuelgan de informe["estatico"]

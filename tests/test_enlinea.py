@@ -14,12 +14,12 @@ from pathlib import Path
 
 import pyzipper
 
-from argos import __main__ as principal
-from argos import __version__, actualiza, analisis, enlinea, identificacion
+from remany import __main__ as principal
+from remany import __version__, actualiza, analisis, enlinea, identificacion
 
 CLAVE_MB, CLAVE_VT = "clave-secreta-mb-1234", "clave-secreta-vt-5678"
 HUELLA = "ab" * 32
-for variable in ("ARGOS_ABUSECH_KEY", "ARGOS_VT_KEY"):  # lo que haya en tu entorno no cuenta: cada caso pone lo suyo
+for variable in ("REMANY_ABUSECH_KEY", "REMANY_VT_KEY", "ARGOS_ABUSECH_KEY", "ARGOS_VT_KEY"):  # lo que haya en tu entorno no cuenta (ni las ARGOS_ de antes, que también valen): cada caso pone lo suyo
     os.environ.pop(variable, None)
 
 peticiones = []  # (url, método, cabeceras, datos) de cada petición que «sale»
@@ -68,7 +68,7 @@ NO_FIGURA = {"circl": (404, {"message": "Non existing SHA-256"}), "mb": (200, {"
 
 def consultar(claves=(CLAVE_MB, CLAVE_VT), **respuesta):
     """consultar(HUELLA) con las claves puestas (None: sin poner) y lo que contesta cada servicio (por defecto, «no figura»)."""
-    for variable, clave in zip(("ARGOS_ABUSECH_KEY", "ARGOS_VT_KEY"), claves):
+    for variable, clave in zip(("REMANY_ABUSECH_KEY", "REMANY_VT_KEY"), claves):
         if clave is None:
             os.environ.pop(variable, None)
         else:
@@ -88,7 +88,7 @@ def estado(servicio, **respuesta):
     return consultar(**respuesta)[servicio]
 
 
-# 1. La forma de las peticiones: HTTPS, solo la huella, el User-Agent de Argos y la clave en la cabecera de cada servicio (y CIRCL sin ninguna)
+# 1. La forma de las peticiones: HTTPS, solo la huella, el User-Agent de remAny y la clave en la cabecera de cada servicio (y CIRCL sin ninguna)
 consultar()
 assert [(u, m) for u, m, _, _ in peticiones] == [
     (f"https://hashlookup.circl.lu/lookup/sha256/{HUELLA}", "GET"),
@@ -96,9 +96,9 @@ assert [(u, m) for u, m, _, _ in peticiones] == [
     (f"https://www.virustotal.com/api/v3/files/{HUELLA}", "GET"),
 ], peticiones
 circl_c, mb_c, vt_c = (c for _, _, c, _ in peticiones)
-assert circl_c == {"User-Agent": f"argos/{__version__}"}
-assert mb_c == {"User-Agent": f"argos/{__version__}", "Auth-Key": CLAVE_MB}
-assert vt_c == {"User-Agent": f"argos/{__version__}", "x-apikey": CLAVE_VT}
+assert circl_c == {"User-Agent": f"remany/{__version__}"}
+assert mb_c == {"User-Agent": f"remany/{__version__}", "Auth-Key": CLAVE_MB}
+assert vt_c == {"User-Agent": f"remany/{__version__}", "x-apikey": CLAVE_VT}
 assert [d for _, _, _, d in peticiones] == [None, f"query=get_info&hash={HUELLA}".encode(), None]  # el formulario de MalwareBazaar: solo la consulta y la huella
 
 # 2. CIRCL: no figura, conocido (con o sin nombre y producto), marcado como malicioso, límite y errores
@@ -185,11 +185,11 @@ assert [r["estado"] for r in resultado.values()] == ["error", "no figura", "malw
 resultado = consultar(claves=(None, CLAVE_VT))
 assert [url for url, *_ in peticiones if "mb-api" in url] == [] and len(peticiones) == 2
 r = resultado["MalwareBazaar"]
-assert r["estado"] == "sin clave" and "https://auth.abuse.ch/" in r["detalle"] and "setx ARGOS_ABUSECH_KEY" in r["detalle"] and "terminal nueva" in r["detalle"], r
+assert r["estado"] == "sin clave" and "https://auth.abuse.ch/" in r["detalle"] and "setx REMANY_ABUSECH_KEY" in r["detalle"] and "terminal nueva" in r["detalle"], r
 resultado = consultar(claves=(CLAVE_MB, None))
 assert [url for url, *_ in peticiones if "virustotal" in url] == [] and len(peticiones) == 2
 r = resultado["VirusTotal"]
-assert r["estado"] == "sin clave" and "https://www.virustotal.com/" in r["detalle"] and "perfil" in r["detalle"] and "setx ARGOS_VT_KEY" in r["detalle"], r
+assert r["estado"] == "sin clave" and "https://www.virustotal.com/" in r["detalle"] and "perfil" in r["detalle"] and "setx REMANY_VT_KEY" in r["detalle"], r
 resultado = consultar(claves=("", "   "))
 assert [url for url, *_ in peticiones] == [f"https://hashlookup.circl.lu/lookup/sha256/{HUELLA}"]  # solo CIRCL, que no pide clave
 assert [r["estado"] for r in resultado.values()] == ["no figura", "sin clave", "sin clave"]
@@ -222,19 +222,20 @@ def ficha(nombre):
             "extensiones_esperadas": [], "malwarebazaar": None, "circl": None}
 
 
-tmp = Path(tempfile.mkdtemp(prefix="argos-test-enlinea-"))
+tmp = Path(tempfile.mkdtemp(prefix="remany-test-enlinea-"))
 with pyzipper.AESZipFile(tmp / "m.zip", "w", encryption=pyzipper.WZ_AES) as z:
     z.setpassword(b"infected")
     z.writestr("uno.txt", b"1")
     z.writestr("dos.txt", b"2")
 principal.avisar = lambda: None  # el aviso de datos nuevos es otro asunto (test_aviso)
+principal.migrar_datos = lambda: None  # la migración de la carpeta de datos es otro asunto (test_migracion): este test no mueve la tuya
 identificacion.identificar = lambda ruta: ficha("suelto")
 identificacion.identificar_datos = lambda datos, nombre, magika: ficha(nombre)
 analisis.Magika = lambda: None  # no hace falta el modelo de Magika: la ficha es falsa
 
 
 def lanzar(*opciones):
-    sys.argv = ["argos", "identifica", *opciones]
+    sys.argv = ["remany", "identifica", *opciones]
     salida = io.StringIO()
     with contextlib.redirect_stdout(salida):
         principal.main()
@@ -249,8 +250,8 @@ try:
         assert "En línea (" not in salida and "Listas:  MalwareBazaar" in salida
     enlinea.abrir = abrir_falso
 
-    os.environ.pop("ARGOS_ABUSECH_KEY", None)
-    os.environ.pop("ARGOS_VT_KEY", None)
+    os.environ.pop("REMANY_ABUSECH_KEY", None)
+    os.environ.pop("REMANY_VT_KEY", None)
     respuestas["hashlookup"] = NO_FIGURA["circl"]
     peticiones.clear()
     salida = lanzar(__file__)

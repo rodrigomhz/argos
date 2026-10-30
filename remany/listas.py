@@ -4,10 +4,11 @@ import re
 import struct
 import zipfile
 from datetime import datetime
-from pathlib import Path
 from urllib.parse import urlsplit
 
-CARPETA = Path.home() / "argos-datos" / "listas"
+from remany import DATOS
+
+CARPETA = DATOS / "listas"
 MALWAREBAZAAR = "malwarebazaar-sha256.zip"
 CIRCL = "circl-hashlookup-full.bloom"
 # Indicadores de red (dominios, ip:puerto, URL) de abuse.ch. Cada zip lleva un TSV ordenado con las líneas «clave, coincide, tipo, amenaza, familia, fecha, cuántas»

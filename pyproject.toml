@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "argos"
+name = "remany"
 dynamic = ["version"]
 description = "Analizador local de ficheros sospechosos"
 requires-python = ">=3.12"
@@ -19,19 +19,19 @@ dependencies = [
 ]
 
 [project.scripts]
-argos = "argos.__main__:main"
+remany = "remany.__main__:main"
 
-# gui-scripts: el .exe se crea sin consola, así que argos-ventana.exe abre solo la ventana
+# gui-scripts: el .exe se crea sin consola, así que remany-ventana.exe abre solo la ventana
 [project.gui-scripts]
-argos-ventana = "argos.ventana:main"
+remany-ventana = "remany.ventana:main"
 
 [tool.setuptools.packages.find]
 # evaluacion/ (la calibración de EMBER2024) no es parte del paquete: sin esto setuptools la toma por un segundo paquete y no deja instalar
-include = ["argos*"]
+include = ["remany*"]
 
 [tool.setuptools.package-data]
 # invitado/analiza.py corre dentro del Espacio aislado (hito 6): no se importa, se copia a su carpeta de entrada
-argos = ["ventana.html", "invitado/analiza.py", "argos.ico"]
+remany = ["ventana.html", "invitado/analiza.py", "remany.ico"]
 
 [tool.setuptools.dynamic]
-version = { attr = "argos.__version__" }
+version = { attr = "remany.__version__" }

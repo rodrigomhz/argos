@@ -3,7 +3,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from argos import estatico
+from remany import estatico
 
 notepad = r"C:\Windows\System32\notepad.exe"
 
@@ -59,15 +59,15 @@ for valor in (0, 2):
 assert creadas and all(bandera == subprocess.CREATE_NO_WINDOW for bandera in creadas), creadas  # sin ventana de consola
 
 # MpCmdRun también devuelve 2 cuando falla (aquí, un fichero que no existe): eso no es una amenaza
-assert estatico.defender(r"C:\no\existe\argos.exe")["estado"] == "error"
+assert estatico.defender(r"C:\no\existe\remany.exe")["estado"] == "error"
 
 # Un fichero que viene de un zip: su copia vive en una carpeta temporal que se borra al salir; el nombre "../../escape.txt" no escapa de ella
 temporal = Path(tempfile.gettempdir())
 with estatico.copia_temporal(b"texto inofensivo", "../../escape.txt") as copia:
     assert copia.name == "muestra.txt" and copia.read_bytes() == b"texto inofensivo"
-    assert copia.parent.name.startswith("argos-defender-") and copia.parent.parent.samefile(temporal)
+    assert copia.parent.name.startswith("remany-defender-") and copia.parent.parent.samefile(temporal)
     assert estatico.defender(copia, puerta=False) == {"estado": "sin amenazas", "detalle": ""}  # como lo escanea el motor: copia_temporal ya pasó la puerta
-assert not copia.parent.exists() and not list(temporal.glob("argos-defender-*"))
+assert not copia.parent.exists() and not list(temporal.glob("remany-defender-*"))
 assert not (temporal / "escape.txt").exists() and not (temporal.parent / "escape.txt").exists()  # ni donde caería "../escape.txt" ni "../../escape.txt"
 
 # Código 2 con una amenaza nombrada en la salida (formato real de MpCmdRun, con un nombre inventado) = detectado

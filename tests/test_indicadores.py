@@ -1,4 +1,4 @@
-# Se lanza con: python tests/test_indicadores.py (no usa la red ni toca tu argos-datos ni tus claves: los volcados son zips falsos en una carpeta temporal, los servicios son falsos y las claves, inventadas)
+# Se lanza con: python tests/test_indicadores.py (no usa la red ni toca tu remany-datos ni tus claves: los volcados son zips falsos en una carpeta temporal, los servicios son falsos y las claves, inventadas)
 import contextlib
 import io
 import json
@@ -11,12 +11,12 @@ import socket
 import zipfile
 from pathlib import Path
 
-from argos import __main__ as principal
-from argos import __version__, actualiza, analisis, enlinea, listas
-from argos.actualiza import Pendiente
+from remany import __main__ as principal
+from remany import __version__, actualiza, analisis, enlinea, listas
+from remany.actualiza import Pendiente
 
 CLAVE_AB, CLAVE_VT = "clave-secreta-ab-1234", "clave-secreta-vt-5678"
-for variable in ("ARGOS_ABUSECH_KEY", "ARGOS_VT_KEY"):  # lo que haya en tu entorno no cuenta: cada caso pone lo suyo
+for variable in ("REMANY_ABUSECH_KEY", "REMANY_VT_KEY", "ARGOS_ABUSECH_KEY", "ARGOS_VT_KEY"):  # lo que haya en tu entorno no cuenta (ni las ARGOS_ de antes, que también valen): cada caso pone lo suyo
     os.environ.pop(variable, None)
 
 # 1. analizar(): lo que es un indicador de red bien formado, su forma normal y su host; todo lo demás es ValueError
@@ -149,9 +149,10 @@ def datos(texto):
 
 carpeta_real, reales = listas.CARPETA, {n: getattr(actualiza, n) for n in ("pendiente_reglas", "pendiente_lista", "pendiente_herramienta", "pendiente_capa", "pendiente_modelo",
                                                                        "pendiente_invitado", "pendiente_procmon")}
-abrir_real, claves_reales = enlinea.abrir, {v: os.environ.get(v) for v in ("ARGOS_ABUSECH_KEY", "ARGOS_VT_KEY")}
+abrir_real, claves_reales = enlinea.abrir, {v: os.environ.get(v) for v in ("REMANY_ABUSECH_KEY", "REMANY_VT_KEY")}
 principal.avisar = lambda: None
-with tempfile.TemporaryDirectory(prefix="argos-test-indicadores-") as nombre_tmp:
+principal.migrar_datos = lambda: None  # la migración de la carpeta de datos es otro asunto (test_migracion): este test no mueve la tuya
+with tempfile.TemporaryDirectory(prefix="remany-test-indicadores-") as nombre_tmp:
     tmp = Path(nombre_tmp)
     listas.CARPETA = tmp / "listas"
     listas.CARPETA.mkdir()
@@ -241,7 +242,7 @@ with tempfile.TemporaryDirectory(prefix="argos-test-indicadores-") as nombre_tmp
         for nombre in ("pendiente_reglas", "pendiente_herramienta", "pendiente_capa", "pendiente_modelo", "pendiente_invitado", "pendiente_procmon"):
             setattr(actualiza, nombre, lambda *args, **kwargs: None)
         actualiza.pendiente_lista = lista_falsa
-        os.environ["ARGOS_ABUSECH_KEY"] = CLAVE_AB
+        os.environ["REMANY_ABUSECH_KEY"] = CLAVE_AB
         for nombre in ("URLhaus", "ThreatFox"):
             rechazada[0] = nombre
             llamadas.clear()
@@ -255,11 +256,11 @@ with tempfile.TemporaryDirectory(prefix="argos-test-indicadores-") as nombre_tmp
             assert llamadas == ["MalwareBazaar", "URLhaus", "ThreatFox"][: 2 if nombre == "URLhaus" else 3], llamadas
         for nombre, funcion in reales.items():
             setattr(actualiza, nombre, funcion)
-        os.environ.pop("ARGOS_ABUSECH_KEY")
+        os.environ.pop("REMANY_ABUSECH_KEY")
 
-        # 6. La orden «argos indicador»: lista local, y en línea solo si no se pide --sin-red; todo lo que sale pasa por visible()
+        # 6. La orden «remany indicador»: lista local, y en línea solo si no se pide --sin-red; todo lo que sale pasa por visible()
         def lanzar(*argumentos):
-            sys.argv = ["argos", "indicador", *argumentos]
+            sys.argv = ["remany", "indicador", *argumentos]
             salida = io.StringIO()
             with contextlib.redirect_stdout(salida):
                 principal.main()
@@ -276,7 +277,7 @@ with tempfile.TemporaryDirectory(prefix="argos-test-indicadores-") as nombre_tmp
         assert "ThreatFox (lista del 2026-10-22): EL HOST FIGURA en 2 entradas (ip:puerto, botnet_cc, familia VShell, desde 2026-10-22)" in salida and "URLhaus (lista del 2026-10-22): no figura" in salida, salida
         listas.CARPETA = tmp / "vacia"
         salida = lanzar("example.com", "--sin-red")
-        assert "URLhaus: no disponible (falta urlhaus-indicadores.zip; ejecuta «argos actualiza»)" in salida and "ThreatFox: no disponible (falta threatfox-indicadores.zip" in salida, salida
+        assert "URLhaus: no disponible (falta urlhaus-indicadores.zip; ejecuta «remany actualiza»)" in salida and "ThreatFox: no disponible (falta threatfox-indicadores.zip" in salida, salida
         listas.CARPETA = tmp / "listas"
         for malo in ("ev il", "http://u:p@evil.com/", "\x1b[31mevil.com"):  # mal formado: error, sin traza, sin pedir nada y con el escape escapado
             try:
@@ -332,7 +333,7 @@ with tempfile.TemporaryDirectory(prefix="argos-test-indicadores-") as nombre_tmp
 
         def reputacion(valor="evil.com", claves=(CLAVE_AB, CLAVE_VT), **respuesta):
             """reputacion(valor) con las claves puestas (None: sin poner) y lo que contesta cada servicio (por defecto, «no figura»)."""
-            for variable, clave in zip(("ARGOS_ABUSECH_KEY", "ARGOS_VT_KEY"), claves):
+            for variable, clave in zip(("REMANY_ABUSECH_KEY", "REMANY_VT_KEY"), claves):
                 if clave is None:
                     os.environ.pop(variable, None)
                 else:
@@ -350,14 +351,14 @@ with tempfile.TemporaryDirectory(prefix="argos-test-indicadores-") as nombre_tmp
         def estado(servicio, valor="evil.com", **respuesta):
             return reputacion(valor, **respuesta)[servicio]
 
-        # 7.1 La forma de las peticiones: solo el HOST, la clave en la cabecera de cada servicio y el User-Agent de Argos
+        # 7.1 La forma de las peticiones: solo el HOST, la clave en la cabecera de cada servicio y el User-Agent de remAny
         reputacion("Evil.COM")
         assert [(u, m) for u, m, _, _ in peticiones] == [("https://urlhaus-api.abuse.ch/v1/host/", "POST"), ("https://threatfox-api.abuse.ch/api/v1/", "POST"),
                                                          ("https://www.virustotal.com/api/v3/domains/evil.com", "GET")], peticiones
         uh_c, tf_c, vt_c = (c for _, _, c, _ in peticiones)
-        assert uh_c == {"User-Agent": f"argos/{__version__}", "Auth-Key": CLAVE_AB}
-        assert tf_c == {"User-Agent": f"argos/{__version__}", "Auth-Key": CLAVE_AB, "Content-Type": "application/json"}
-        assert vt_c == {"User-Agent": f"argos/{__version__}", "x-apikey": CLAVE_VT}
+        assert uh_c == {"User-Agent": f"remany/{__version__}", "Auth-Key": CLAVE_AB}
+        assert tf_c == {"User-Agent": f"remany/{__version__}", "Auth-Key": CLAVE_AB, "Content-Type": "application/json"}
+        assert vt_c == {"User-Agent": f"remany/{__version__}", "x-apikey": CLAVE_VT}
         assert peticiones[0][3] == b"host=evil.com" and json.loads(peticiones[1][3]) == {"query": "search_ioc", "search_term": "evil.com", "exact_match": False} and peticiones[2][3] is None
         # De una URL sale el host, nunca la ruta ni la consulta (un identificador, una clave); de ip:puerto, la IP; las IP van a /ip_addresses/; un dominio con acentos, en punycode
         for valor, host, vt in (("https://evil.com/panel/SECRETO123?token=SECRETO456#SECRETO789", "evil.com", "domains/evil.com"), ("http://156.240.41.80:8080/x?clave=SECRETO", "156.240.41.80", "ip_addresses/156.240.41.80"),
@@ -440,9 +441,9 @@ with tempfile.TemporaryDirectory(prefix="argos-test-indicadores-") as nombre_tmp
         assert [r["estado"] for r in resultado.values()] == ["sin clave", "sin clave", "no figura"] and [u for u, *_ in peticiones] == ["https://www.virustotal.com/api/v3/domains/evil.com"], peticiones
         for servicio in ("URLhaus", "ThreatFox"):
             d = resultado[servicio]["detalle"]
-            assert "https://auth.abuse.ch/" in d and "setx ARGOS_ABUSECH_KEY" in d and "terminal nueva" in d, d
+            assert "https://auth.abuse.ch/" in d and "setx REMANY_ABUSECH_KEY" in d and "terminal nueva" in d, d
         resultado = reputacion(claves=(CLAVE_AB, "  "))
-        assert resultado["VirusTotal"]["estado"] == "sin clave" and "setx ARGOS_VT_KEY" in resultado["VirusTotal"]["detalle"] and len(peticiones) == 2
+        assert resultado["VirusTotal"]["estado"] == "sin clave" and "setx REMANY_VT_KEY" in resultado["VirusTotal"]["detalle"] and len(peticiones) == 2
         resultado = reputacion(claves=("", None))
         assert [r["estado"] for r in resultado.values()] == ["sin clave"] * 3 and peticiones == []
 
@@ -459,7 +460,7 @@ with tempfile.TemporaryDirectory(prefix="argos-test-indicadores-") as nombre_tmp
             salida = io.StringIO()
             enlinea.abrir = abrir_falso
             respuestas.update({"urlhaus-api": (200, {"query_status": f"rara {CLAVE_AB}"}), "threatfox-api": ValueError(CLAVE_AB), "virustotal": urllib.error.URLError(CLAVE_VT)})
-            sys.argv = ["argos", "indicador", "evil.com"]
+            sys.argv = ["remany", "indicador", "evil.com"]
             with contextlib.redirect_stdout(salida):
                 principal.main()  # la orden entera, en línea: ni la salida ni stderr llevan una clave
         assert CLAVE_AB not in salida.getvalue() + stderr.getvalue() and CLAVE_VT not in salida.getvalue() + stderr.getvalue()

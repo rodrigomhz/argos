@@ -1,13 +1,12 @@
 import ipaddress
 import json
-import os
 import socket
 import urllib.error
 import urllib.parse
 from http.client import HTTPException
 
-from argos import __version__, listas
-from argos.actualiza import abrir
+from remany import __version__, clave_de_api, listas
+from remany.actualiza import abrir
 
 # Consulta por huella a tres servicios. Solo sale la SHA-256: el fichero no se envía a ningún sitio
 URL_CIRCL = "https://hashlookup.circl.lu/lookup/sha256/{}"  # sin clave
@@ -51,7 +50,7 @@ def _motivo(error):
 
 def _pedir(url, cabeceras=None, datos=None):
     """(código HTTP, JSON o None). Un 4xx o 5xx también es respuesta, y con ellos hablan los servicios; sin respuesta, deja pasar la excepción de la red."""
-    cabeceras = {"User-Agent": f"argos/{__version__}", **(cabeceras or {})}
+    cabeceras = {"User-Agent": f"remany/{__version__}", **(cabeceras or {})}
     try:
         with abrir(url, "POST" if datos else "GET", ESPERA, cabeceras, datos) as r:
             codigo, cuerpo = r.status, r.read()
@@ -234,14 +233,14 @@ COMO_VIRUSTOTAL = "cuenta gratuita en https://www.virustotal.com/, la clave est�
 # (nombre, función, variable de entorno de la clave, cómo conseguirla); el orden es el del informe
 SERVICIOS = (
     ("CIRCL", circl, None, None),
-    ("MalwareBazaar", malwarebazaar, "ARGOS_ABUSECH_KEY", COMO_ABUSECH),
-    ("VirusTotal", virustotal, "ARGOS_VT_KEY", COMO_VIRUSTOTAL),
+    ("MalwareBazaar", malwarebazaar, "REMANY_ABUSECH_KEY", COMO_ABUSECH),
+    ("VirusTotal", virustotal, "REMANY_VT_KEY", COMO_VIRUSTOTAL),
 )
 # Lo mismo para un indicador de red: sus funciones reciben lo que da listas.analizar en vez de una huella
 SERVICIOS_RED = (
-    ("URLhaus", urlhaus, "ARGOS_ABUSECH_KEY", COMO_ABUSECH),
-    ("ThreatFox", threatfox, "ARGOS_ABUSECH_KEY", COMO_ABUSECH),
-    ("VirusTotal", virustotal_red, "ARGOS_VT_KEY", COMO_VIRUSTOTAL),
+    ("URLhaus", urlhaus, "REMANY_ABUSECH_KEY", COMO_ABUSECH),
+    ("ThreatFox", threatfox, "REMANY_ABUSECH_KEY", COMO_ABUSECH),
+    ("VirusTotal", virustotal_red, "REMANY_VT_KEY", COMO_VIRUSTOTAL),
 )
 
 
@@ -274,7 +273,7 @@ def _preguntar(servicios, indicador):
     """consultar() y reputacion(): pregunta a cada servicio con lo que le toque (una huella, un indicador analizado). Nunca lanza ni lleva una clave en un texto."""
     resultados = {}
     for nombre, consulta, variable, como in servicios:
-        clave = (os.environ.get(variable) or "").strip() if variable else None
+        clave = clave_de_api(variable) if variable else None
         if variable and not clave:
             resultados[nombre] = {"estado": "sin clave", "detalle": f"sin clave ({como}; ponla con setx {variable} tu-clave, en una terminal nueva)"}
             continue

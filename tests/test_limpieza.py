@@ -1,10 +1,10 @@
-# Se lanza con: python tests/test_limpieza.py (sin red ni Espacio aislado; los informes reales de tu argos-datos, si están, solo se leen)
+# Se lanza con: python tests/test_limpieza.py (sin red ni Espacio aislado; los informes reales de tu remany-datos, si están, solo se leen)
 import copy
 import json
 import re
 
-from argos import dinamico, limpieza
-from argos.limpieza import AVISO_FINAL, SIN_ORDEN, guia
+from remany import dinamico, limpieza
+from remany.limpieza import AVISO_FINAL, SIN_ORDEN, guia
 
 
 def reg(operacion, ruta, dato=""):
@@ -75,7 +75,7 @@ nada = guia(informe(registro=[
     reg("RegSetValue", SERVICIOS + r"\bam\State\UserSettings\S-1-5-21-1-2-3-504\\Device\HarddiskVolume2\Windows\System32\conhost.exe", "E1 2F"),
     reg("RegSetValue", SERVICIOS + r"\Otro\Start", "2"),
     reg("RegSetValue", SERVICIOS + r"\Otro\Parameters\ImagePath", "x"),
-    reg("RegSetValue", r"HKCU\Software\ArgosPrueba\Valor", "argos"),
+    reg("RegSetValue", r"HKCU\Software\RemanyPrueba\Valor", "remany"),
     reg("RegSetValue", r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunMRU\a", "x"),
 ]))
 assert nada == [guia({})[0]] and len(nada) == 1
@@ -101,13 +101,14 @@ EXTENSIONES = ("exe", "dll", "sys", "ps1", "vbs", "js", "jse", "bat", "cmd", "ln
 dejados = guia(informe(ficheros=[
     *[fic("CreateFile", rf"%Public%\drop.{extension}") for extension in EXTENSIONES],
     fic("CreateFile", r"%Public%\MAYUS.EXE"),
-    fic("CreateFile", "C:\\argos-trabajo\\muestra\\desempaquetado.exe"),  # la carpeta de la muestra: no existe en un equipo real
-    fic("CreateFile", "C:\\argos-trabajo\\otra.dll"),
-    fic("CreateFile", "c:\\ARGOS-TRABAJO\\muestra\\y.exe"),
-    fic("CreateFile", "C:\\argos\\herramientas\\python\\python.exe"),  # la de Argos
-    fic("CreateFile", "C:\\argos\\resultados\\x.js"),
-    fic("CreateFile", "C:\\argos-trabajo-falso\\z.exe"),  # parece, pero NO es la carpeta de la muestra
-    fic("CreateFile", "C:\\argosX\\w.exe"),
+    fic("CreateFile", "C:\\remany-trabajo\\muestra\\desempaquetado.exe"),  # la carpeta de la muestra: no existe en un equipo real
+    fic("CreateFile", "C:\\remany-trabajo\\otra.dll"),
+    fic("CreateFile", "c:\\REMANY-TRABAJO\\muestra\\y.exe"),
+    fic("CreateFile", "C:\\remany\\herramientas\\python\\python.exe"),  # la de remAny
+    fic("CreateFile", "C:\\remany\\resultados\\x.js"),
+    fic("CreateFile", "C:\\argos-trabajo\\muestra\\desempaquetado.exe"), fic("CreateFile", "C:\\argos\\resultados\\x.js"),  # las de cuando la app se llamaba Argos (resultados ya grabados)
+    fic("CreateFile", "C:\\remany-trabajo-falso\\z.exe"),  # parece, pero NO es la carpeta de la muestra
+    fic("CreateFile", "C:\\remanyX\\w.exe"),
     fic("CreateFile", r"%LocalAppData%\Temp\a.tmp"), fic("RenameFile", r"%LocalAppData%\Temp\a.tmp => %LocalAppData%\Temp\a.exe"),  # renombrado a ejecutable
     fic("CreateFile", r"%LocalAppData%\Temp\b.exe"), fic("RenameFile", r"%LocalAppData%\Temp\b.exe => %LocalAppData%\Temp\b.bak"),  # y al revés: ya no es ejecutable
     fic("RenameFile", r"%WinDir%\fontcache.dat => %WinDir%\fontcache.old"),
@@ -116,10 +117,10 @@ dejados = guia(informe(ficheros=[
 ]))
 quedan = [p["que"] for p in dejados if p["que"].startswith(("Ejecutable", "Fichero renombrado"))]
 assert quedan == [f"Ejecutable o script creado por muestra.exe: %Public%\\drop.{extension}" for extension in EXTENSIONES] + [
-    "Ejecutable o script creado por muestra.exe: %Public%\\MAYUS.EXE", "Ejecutable o script creado por muestra.exe: C:\\argos-trabajo-falso\\z.exe",
-    "Ejecutable o script creado por muestra.exe: C:\\argosX\\w.exe", "Fichero renombrado por muestra.exe a ejecutable o script: %LocalAppData%\\Temp\\a.exe",
+    "Ejecutable o script creado por muestra.exe: %Public%\\MAYUS.EXE", "Ejecutable o script creado por muestra.exe: C:\\remany-trabajo-falso\\z.exe",
+    "Ejecutable o script creado por muestra.exe: C:\\remanyX\\w.exe", "Fichero renombrado por muestra.exe a ejecutable o script: %LocalAppData%\\Temp\\a.exe",
 ], quedan
-assert paso(dejados, "", "drop.exe")["como"].endswith('del /f "%Public%\\drop.exe"') and paso(dejados, "", "C:\\argosX")["como"].endswith('del /f "C:\\argosX\\w.exe"')
+assert paso(dejados, "", "drop.exe")["como"].endswith('del /f "%Public%\\drop.exe"') and paso(dejados, "", "C:\\remanyX")["como"].endswith('del /f "C:\\remanyX\\w.exe"')
 otros = [p for p in dejados if p["que"].startswith("Otros ficheros")]
 assert [p["que"] for p in otros] == ["Otros ficheros creados (ni ejecutables ni scripts): 4"], otros  # a.txt, b.txt (B.TXT es el mismo), b.bak y fontcache.old
 assert "informe de Noriben (Noriben_x.txt)" in otros[0]["como"] and "Comando" not in otros[0]["como"]
@@ -202,7 +203,7 @@ assert all(set(p) == {"tecnica", "que", "como"} and all(isinstance(v, str) for v
 assert [p["tecnica"] for p in guia(grande)] == ["T1547.001 Registry Run Keys / Startup Folder", "", "T1055 Process Injection", "", ""]  # persistencias, ficheros, inyección, red, aviso
 assert guia({}) == guia(informe()) == [{"tecnica": "", "que": "Lo que esta guía no cubre", "como": AVISO_FINAL}]
 
-# 6. Informes REALES de argos-datos (si están): la guía de lo que hizo de verdad
+# 6. Informes REALES de remany-datos (si están): la guía de lo que hizo de verdad
 real = dinamico.CARPETA / "20261021-193827"  # argos-prueba.cmd: escribe %Public%\argos-prueba.txt y HKCU\Software\ArgosPrueba\Valor
 if real.exists() and dinamico.informe(real):
     pasos = guia(dinamico.informe(real))

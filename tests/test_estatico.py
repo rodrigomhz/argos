@@ -1,7 +1,7 @@
-# Se lanza con: python tests/test_estatico.py (usa notepad.exe del propio Windows; la parte de las reglas YARA, la última, no usa la red ni los datos de argos-datos: reglas falsas en una carpeta temporal)
+# Se lanza con: python tests/test_estatico.py (usa notepad.exe del propio Windows; la parte de las reglas YARA, la última, no usa la red ni los datos de remany-datos: reglas falsas en una carpeta temporal)
 from pathlib import Path
 
-from argos.estatico import analizar_pe, suplantacion, verificar_firma
+from remany.estatico import analizar_pe, suplantacion, verificar_firma
 
 datos = analizar_pe(Path(r"C:\Windows\System32\notepad.exe").read_bytes())
 assert datos["arquitectura"] == "x64 (64 bits)"
@@ -14,12 +14,12 @@ assert sum(len(f) for f in datos["importaciones"].values()) > 100
 # Lo que no es un ejecutable de Windows no rompe nada: da None
 assert analizar_pe(b"esto no es un ejecutable") is None
 
-# Firma: notepad.exe está firmado por Microsoft (en un catálogo de Windows); el lanzador argos.exe no lleva firma
+# Firma: notepad.exe está firmado por Microsoft (en un catálogo de Windows); el lanzador remany.exe no lleva firma
 import sys
 
 firma = verificar_firma(r"C:\Windows\System32\notepad.exe")
 assert firma["estado"] == "válida" and "Microsoft" in firma["firmante"]
-assert verificar_firma(Path(sys.executable).with_name("argos.exe"))["estado"] == "sin firma"
+assert verificar_firma(Path(sys.executable).with_name("remany.exe"))["estado"] == "sin firma"
 
 # Suplantación: un notepad de verdad no da indicios; su firma va en catálogo, así que no hay zona incrustada que revisar
 assert suplantacion(datos, firma) == []
@@ -30,14 +30,14 @@ datos_mentirosos = {**datos, "version": {"empresa": "Microsoft Corporation", "no
 avisos = suplantacion(datos_mentirosos, {"estado": "válida", "tipo": "incrustada en el fichero", "firmante": "CN=Evil Lda, O=Evil Lda"})
 assert any("suplantación" in a and "Evil Lda" in a for a in avisos), avisos
 
-# Un fabricante legítimo que no está en la lista de Argos y firma lo suyo no es suplantación: no da aviso
+# Un fabricante legítimo que no está en la lista de remAny y firma lo suyo no es suplantación: no da aviso
 datos_nextcloud = {**datos, "version": {"empresa": "Nextcloud GmbH", "nombre_original": "nextcloud.exe"}}
 assert suplantacion(datos_nextcloud, {"estado": "válida", "tipo": "incrustada en el fichero", "firmante": "CN=Nextcloud GmbH, O=Nextcloud GmbH"}) == []
 
 # Sin firma y diciendo ser de Microsoft: también avisa
 assert any("no está firmado" in a for a in suplantacion(datos_mentirosos, {"estado": "sin firma", "tipo": "", "firmante": ""}))
 
-# Zona de firma de verdad: python.exe lleva firma incrustada y está limpio; con bytes pegados al final, Argos los cuenta
+# Zona de firma de verdad: python.exe lleva firma incrustada y está limpio; con bytes pegados al final, remAny los cuenta
 import shutil
 import tempfile
 
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert pe_copia["zona_firma"]["tras"] == 512
     assert any("después de la firma" in a for a in suplantacion(pe_copia, verificar_firma(copia)))
 
-# Las reglas YARA se guardan cifradas en disco (zip AES, clave fija): aquí con reglas falsas en una carpeta temporal, sin red y sin tocar argos-datos
+# Las reglas YARA se guardan cifradas en disco (zip AES, clave fija): aquí con reglas falsas en una carpeta temporal, sin red y sin tocar remany-datos
 import hashlib
 import io
 import logging
@@ -62,11 +62,11 @@ from unittest import mock
 
 import pyzipper
 
-from argos import actualiza, estatico
+from remany import actualiza, estatico
 
 anterior = estatico.REGLAS
 try:
-    with tempfile.TemporaryDirectory(prefix="argos-test-estatico-") as carpeta:
+    with tempfile.TemporaryDirectory(prefix="remany-test-estatico-") as carpeta:
         estatico.REGLAS = Path(carpeta)
         estatico.cargar_reglas.cache_clear()
         assert estatico.cargar_reglas() is None
@@ -92,7 +92,7 @@ try:
             z.setpassword(estatico.CLAVE_REGLAS)
             z.writestr("rota.yar", "rule rota { condition: no_existe }")
         estatico.cargar_reglas.cache_clear()
-        with mock.patch.object(logging.getLogger("argos"), "exception") as registrar:
+        with mock.patch.object(logging.getLogger("remany"), "exception") as registrar:
             assert estatico.cargar_reglas() is None and estatico.yara(b"x") is None
         registrar.assert_called_once()  # una sola vez: cargar_reglas recuerda su resultado
 

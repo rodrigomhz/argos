@@ -3,9 +3,9 @@ import sys
 from http.client import HTTPException
 from pathlib import Path
 
-from argos import __version__, analisis, dinamico, enlinea, limpieza, listas, mcp, recomposicion, veredicto
-from argos.actualiza import actualizar, avisar
-from argos.estatico import ENTROPIA_ALTA, nombre_firmante
+from remany import __version__, analisis, dinamico, enlinea, limpieza, listas, mcp, migrar_datos, recomposicion, veredicto
+from remany.actualiza import actualizar, avisar
+from remany.estatico import ENTROPIA_ALTA, nombre_firmante
 
 
 MOSTRAR_CAPACIDADES = 3  # cuántas capacidades de capa se enseñan; el resto solo se cuenta
@@ -57,12 +57,12 @@ def mostrar(informe):
 
     # Cada lista da None (falta el fichero) o (está, fecha)
     if datos["malwarebazaar"] is None:
-        malware = f": no disponible (falta {listas.MALWAREBAZAAR}; ejecuta «argos actualiza»)"
+        malware = f": no disponible (falta {listas.MALWAREBAZAAR}; ejecuta «remany actualiza»)"
     else:
         esta, fecha = datos["malwarebazaar"]
         malware = f" (lista del {fecha}): " + ("MALWARE CONOCIDO" if esta else "no figura como malware conocido")
     if datos["circl"] is None:
-        legitimo = f": no disponible (falta {listas.CIRCL}; ejecuta «argos actualiza»)"
+        legitimo = f": no disponible (falta {listas.CIRCL}; ejecuta «remany actualiza»)"
     else:
         esta, fecha = datos["circl"]
         # CIRCL (NSRL) recoge software publicado, no software seguro: EICAR figura porque venía en una distribución de Linux
@@ -116,7 +116,7 @@ def mostrar_listas(local, sangria=""):
     for i, (lista, fichero) in enumerate(listas.LISTAS_INDICADORES):
         margen = sangria + ("Listas:  " if i == 0 else "         ")
         if local is None or lista not in local[1]:
-            print(f"{margen}{lista}: no disponible (falta {fichero}; ejecuta «argos actualiza»)")
+            print(f"{margen}{lista}: no disponible (falta {fichero}; ejecuta «remany actualiza»)")
             continue
         textos = [texto_coincidencia(c) for c in local[0] if c["lista"] == lista] or ["no figura"]
         resto = len(textos) - MOSTRAR_COINCIDENCIAS
@@ -140,7 +140,7 @@ def mostrar_defender(antivirus):
 
 def mostrar_yara(coincidencias):
     if coincidencias is None:
-        resultado = "no disponible (ejecuta «argos actualiza»)"
+        resultado = "no disponible (ejecuta «remany actualiza»)"
     elif not coincidencias:
         resultado = "sin coincidencias"
     else:
@@ -155,7 +155,7 @@ def mostrar_herramienta(titulo, resultado, texto):
     if estado == "ok":
         linea = texto(resultado)
     elif estado == "no disponible":
-        linea = "no disponible (ejecuta «argos actualiza»)"
+        linea = "no disponible (ejecuta «remany actualiza»)"
     else:
         linea = estado + (f": {resultado['detalle']}" if resultado["detalle"] else "")
     print(f"{titulo}{linea}")
@@ -260,9 +260,9 @@ def mostrar_indicadores(resultado, sin_red):
 
 
 def mostrar_guia(informe):
-    """La «Guía de limpieza» del dinámico: qué dejaría la muestra en un equipo real y cómo quitarlo a mano. Solo texto: Argos no ejecuta nada de esto."""
+    """La «Guía de limpieza» del dinámico: qué dejaría la muestra en un equipo real y cómo quitarlo a mano. Solo texto: remAny no ejecuta nada de esto."""
     pasos = limpieza.guia(informe)
-    print(f"{'Guía:':<13}qué dejaría la muestra en un equipo real y cómo quitarlo a mano (Argos no ejecuta nada)")
+    print(f"{'Guía:':<13}qué dejaría la muestra en un equipo real y cómo quitarlo a mano (remAny no ejecuta nada)")
     for paso in pasos:
         tecnica = f" [{paso['tecnica']}]" if paso["tecnica"] else ""
         print(visible(f"  {paso['que']}{tecnica}"))
@@ -273,7 +273,7 @@ def mostrar_dinamico(resultado, sin_red=True):
     """Dónde quedaron los resultados, cómo acabó y qué hizo la muestra según Noriben. Todo lo que vuelve del Espacio aislado es dato no fiable: se imprime escapado.
 
     Tras «Estado», el veredicto con lo dinámico (veredicto.decidir; el estático no se hace aquí, y su "no_comprobado" lo dice). Tras «Red», «Indicadores» (los hosts de la
-    muestra contra las listas locales y, salvo con sin_red, en línea) y «Guía de limpieza» (solo texto: Argos no ejecuta nada).
+    muestra contra las listas locales y, salvo con sin_red, en línea) y «Guía de limpieza» (solo texto: remAny no ejecuta nada).
     Por defecto sin red: quien no lo diga no saca ningún host."""
     motivo = f" ({visible(resultado['motivo'])})" if resultado["motivo"] else ""
     print(f"Resultados:  {resultado['resultados']}")
@@ -302,12 +302,12 @@ def mostrar_dinamico(resultado, sin_red=True):
 TEXTO_ESTADO = {
     "NO RECUPERABLE": "no queda nada que se pueda recuperar",
     "SIN CAMBIOS": "no se ha quitado ni recortado nada",
-    "SIN VERIFICAR": "hubo cambios, pero algo de lo que queda no se puede verificar; Argos no lo da por limpio",
+    "SIN VERIFICAR": "hubo cambios, pero algo de lo que queda no se puede verificar; remAny no lo da por limpio",
 }
 
 
 def mostrar_recomposicion(resultado):
-    """El informe de `argos recompone`. Los nombres de los componentes, las evidencias, el firmante y las rutas son datos no fiables: cada línea sale por visible()."""
+    """El informe de `remany recompone`. Los nombres de los componentes, las evidencias, el firmante y las rutas son datos no fiables: cada línea sale por visible()."""
     def decir(texto):
         print(visible(texto))
 
@@ -332,7 +332,7 @@ def mostrar_recomposicion(resultado):
         texto = TEXTO_ESTADO[estado]
     decir(f"Estado: {estado} ({texto})")
     if resultado["propuesta"]:
-        decir("Argos propone quitar (no quita nada por su cuenta): " + " ".join(f'--quitar "{nombre}"' for nombre in resultado["propuesta"]))
+        decir("remAny propone quitar (no quita nada por su cuenta): " + " ".join(f'--quitar "{nombre}"' for nombre in resultado["propuesta"]))
     if resultado["salidas"]:
         decir("Escrito:")
         for salida in resultado["salidas"]:
@@ -343,8 +343,12 @@ def mostrar_recomposicion(resultado):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="argos", description="Analizador local de ficheros sospechosos")
-    parser.add_argument("--version", action="version", version=f"argos {__version__}")
+    try:
+        migrar_datos()  # lo primero, también con --version o --help: la primera orden tras el cambio de nombre pasa los datos
+    except OSError as error:
+        sys.exit(f"error: {error}")
+    parser = argparse.ArgumentParser(prog="remany", description="Analizador local de ficheros sospechosos")
+    parser.add_argument("--version", action="version", version=f"remany {__version__}")
     ordenes = parser.add_subparsers(dest="orden")
     actualiza = ordenes.add_parser("actualiza", help="descarga y pone al día las reglas YARA, las listas, capa, Detect It Easy, el modelo EMBER2024 y lo del análisis dinámico (Python embebible, Noriben, Process Monitor)")
     actualiza.add_argument("--sin-circl", action="store_true", help="no descarga el filtro de CIRCL (1 GB)")
@@ -367,13 +371,13 @@ def main():
     recompone.add_argument("fichero")
     recompone.add_argument("--clave", help="contraseña: abre el fichero como zip y recompone cada fichero de dentro, sin extraerlo")
     recompone.add_argument("--quitar", action="append", default=[], metavar="NOMBRE",
-                           help="quita del zip el fichero con ese nombre (repetible); Argos propone cuáles, pero no quita nada por su cuenta")
+                           help="quita del zip el fichero con ese nombre (repetible); remAny propone cuáles, pero no quita nada por su cuenta")
     recompone.add_argument("--sin-red", action="store_true",
                            help="no comprueba por red si hay datos nuevos ni consulta la huella de cada fichero en CIRCL, MalwareBazaar y VirusTotal")
     args = parser.parse_args()
     if args.orden is None:
         parser.print_help()
-        print("\nPara abrir la ventana, sin terminal: argos-ventana (junto a argos, en la carpeta Scripts del entorno)")
+        print("\nPara abrir la ventana, sin terminal: remany-ventana (junto a remany, en la carpeta Scripts del entorno)")
         return
     if args.orden == "actualiza":
         try:

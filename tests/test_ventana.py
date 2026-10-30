@@ -1,4 +1,4 @@
-# Se lanza con: python tests/test_ventana.py (la parte 4 abre de verdad la ventana, oculta, unos segundos: necesita el WebView2 de Windows. No usa la red ni toca tu argos-datos;
+# Se lanza con: python tests/test_ventana.py (la parte 4 abre de verdad la ventana, oculta, unos segundos: necesita el WebView2 de Windows. No usa la red ni toca tu remany-datos;
 # el motor de análisis se sustituye por uno falso salvo para la contraseña mala de un zip de prueba, y el soltar se simula con lo que hace pywebview al recibir de WebView2
 # los ficheros soltados, porque un arrastre de verdad no se puede hacer desde un test. La parte 5 lanza un Python aparte donde pywebview cree que no hay WebView2.
 # Nunca se abre un cuadro de mensaje ni un diálogo de verdad: aviso_nativo se sustituye siempre. Tampoco se arranca nunca un Espacio aislado: dinamico.analizar,
@@ -30,7 +30,7 @@ import webview
 from webview.dom import _dnd_state
 from webview.event import Event
 
-from argos import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, limpieza, recomposicion, veredicto, ventana
+from remany import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, limpieza, recomposicion, veredicto, ventana
 
 # La CSP de la página, literal tal como estaba en bb0825e (con Windows 95): el estilo XP va con degradados CSS y no necesita nada más
 CSP = "default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'nonce-__NONCE__'; connect-src 'none'; base-uri 'none'; form-action 'none'"
@@ -39,7 +39,8 @@ HOSTIL = "a\"b'c</script><script>window.__xss=1</script>\n\u2028x\\n&amp;<img sr
 EN_DISCO = "o'neil\u2028&amp;{{x}} $(calc) `x`.txt"  # lo más hostil que Windows deja en el nombre de un fichero (sin <>:"/\|?* ni controles)
 HOSTIL_RICO = HOSTIL + " \U0001F600"  # con un emoji, para los informes completos
 PARTES = list(ventana.PARTES)
-tmp = Path(tempfile.mkdtemp(prefix="argos-test-ventana-"))
+ventana.migrar_datos = lambda: None  # la migración de la carpeta de datos es otro asunto (test_migracion): este test no mueve la tuya
+tmp = Path(tempfile.mkdtemp(prefix="remany-test-ventana-"))
 
 
 def _identificacion(sha256, sha1, tamano, malware):
@@ -181,11 +182,11 @@ class VentanaFalsa:
         return self.dialogo
 
     def mensajes(self):
-        """Los mensajes que recibió la página, ya en JSON; limpia la lista. Cada uno tiene que ser exactamente argos.recibir(<JSON en ASCII>)."""
+        """Los mensajes que recibió la página, ya en JSON; limpia la lista. Cada uno tiene que ser exactamente remany.recibir(<JSON en ASCII>)."""
         recibidos = []
         for js in self.js:
-            assert js.startswith("argos.recibir(") and js.endswith(")") and js.isascii() and "\n" not in js, js
-            recibidos.append(json.loads(js[len("argos.recibir("):-1]))
+            assert js.startswith("remany.recibir(") and js.endswith(")") and js.isascii() and "\n" not in js, js
+            recibidos.append(json.loads(js[len("remany.recibir("):-1]))
         self.js.clear()
         return recibidos
 
@@ -199,7 +200,7 @@ def zip_aes(nombre, miembros, clave=b"infected"):
     return str(ruta)
 
 
-def fichero(nombre, contenido=b"hola argos"):
+def fichero(nombre, contenido=b"hola mundo"):
     ruta = tmp / nombre
     ruta.write_bytes(contenido)
     return str(ruta)
@@ -270,7 +271,7 @@ class Registro(logging.Handler):
 
 errores = Registro()
 errores.setFormatter(logging.Formatter("%(levelname)s %(message)s"))  # con exc_info, format() añade la traza
-logging.getLogger("argos").addHandler(errores)
+logging.getLogger("remany").addHandler(errores)
 registro = ventana.registro
 
 try:
@@ -279,7 +280,7 @@ try:
     assert ventana.Puente(VentanaFalsa()).version() == __version__
 
     # 2. La página: CSP cerrada y nada externo ni montado con HTML
-    html = files("argos").joinpath("ventana.html").read_text(encoding="utf-8")
+    html = files("remany").joinpath("ventana.html").read_text(encoding="utf-8")
     csp = re.search(r'http-equiv="Content-Security-Policy" content="([^"]*)"', html).group(1)
     assert csp == CSP, csp  # literal: el cambio de estilo (Windows 95 → XP) no tocó la política
     directivas = {d.split()[0]: d.split()[1:] for d in csp.split("; ")}
@@ -660,18 +661,18 @@ try:
         p4._fijar(otro)
         w4.mensajes()
 
-    # 3j3. El final del análisis se nota fuera de la página: el título (vuelve a «Argos» al empezar otro), el parpadeo del botón de la barra de tareas y, si duró más de
+    # 3j3. El final del análisis se nota fuera de la página: el título (vuelve a «remAny» al empezar otro), el parpadeo del botón de la barra de tareas y, si duró más de
     # SEGUNDOS_PARA_SONAR, el pitido. Los falsos de FlashWindowEx y MessageBeep (arriba) anotan la llamada en `fuera`, y aquí también lo que recibe la página y el título, para ver
     # el orden. El reloj de ventana (ventana.time) es falso: el motor lo adelanta y no se espera de verdad
     reloj = [1000.0]
     w5 = VentanaFalsa()
     p5 = ventana.Puente(w5)
-    w5.evaluate_js = lambda script: fuera.append(("pagina", json.loads(script[len("argos.recibir("):-1])))
+    w5.evaluate_js = lambda script: fuera.append(("pagina", json.loads(script[len("remany.recibir("):-1])))
     w5.set_title = lambda titulo: fuera.append(("titulo", titulo))
     assert p5._fijar(otro)
     PARPADEO = ("parpadeo", HWND_FALSO, 0xF, ctypes.sizeof(ventana._FLASHWINFO))  # FLASHW_ALL (3) | FLASHW_TIMERNOFG (0xC), con el HWND de la ventana
     assert (ventana.FLASHW_ALL, ventana.FLASHW_TIMERNOFG) == (3, 0xC) and ventana.SEGUNDOS_PARA_SONAR == 20
-    FIN, ERROR = ("titulo", "Argos — análisis terminado"), ("titulo", "Argos — error")
+    FIN, ERROR = ("titulo", "remAny — análisis terminado"), ("titulo", "remAny — error")
     ni_parpadeo_ni_pitido = lambda hecho: [h for h in hecho if h[0] in ("parpadeo", "pitido")] == []
 
     def motor_que_tarda(segundos, falla=False):
@@ -692,16 +693,16 @@ try:
         return list(fuera)
 
     with mock.patch.object(ventana, "time", SimpleNamespace(monotonic=lambda: reloj[0])):
-        # un análisis corto (y el justo de 20 s, que no es «más de 20»): «Argos» al empezar; al final el título, el parpadeo y solo después el «terminado» a la página; sin pitido
+        # un análisis corto (y el justo de 20 s, que no es «más de 20»): «remAny» al empezar; al final el título, el parpadeo y solo después el «terminado» a la página; sin pitido
         for segundos in (3, ventana.SEGUNDOS_PARA_SONAR):
             hecho = correr5(motor_que_tarda(segundos), "", True)
-            assert hecho[0] == ("titulo", "Argos") and hecho[1][1]["tipo"] == "inicio" and ni_parpadeo_ni_pitido(hecho[:-3]), hecho  # nada de esto antes del final
+            assert hecho[0] == ("titulo", "remAny") and hecho[1][1]["tipo"] == "inicio" and ni_parpadeo_ni_pitido(hecho[:-3]), hecho  # nada de esto antes del final
             assert hecho[-3:] == [FIN, PARPADEO, ("pagina", {"tipo": "terminado", "ficheros": 1})], hecho
         # uno largo: además el pitido, justo antes de mandar el final
         hecho = correr5(motor_que_tarda(ventana.SEGUNDOS_PARA_SONAR + 1), "", True)
         assert ni_parpadeo_ni_pitido(hecho[:-4]) and hecho[-4:] == [FIN, PARPADEO, ("pitido",), ("pagina", {"tipo": "terminado", "ficheros": 1})], hecho
-        # el título cambia y vuelve a «Argos» con cada análisis nuevo
-        assert [h[1] for h in hecho if h[0] == "titulo"] == ["Argos", "Argos — análisis terminado"]
+        # el título cambia y vuelve a «remAny» con cada análisis nuevo
+        assert [h[1] for h in hecho if h[0] == "titulo"] == ["remAny", "remAny — análisis terminado"]
         # con error del motor (contraseña mala...): título de error y parpadeo, y pitido solo si tardó
         hecho = correr5(motor_que_tarda(2, falla=True), "x", True)
         assert ni_parpadeo_ni_pitido(hecho[:-3]) and hecho[-3:] == [ERROR, PARPADEO, ("pagina", {"tipo": "error", "texto": "contraseña incorrecta"})], hecho
@@ -724,7 +725,7 @@ try:
             assert p5.analizar("", True, True, 30) == {"ok": True}
             assert dentro5.wait(10)
             assert ("pagina", {"tipo": "terminado", "ficheros": 1, "dinamico": True}) in fuera and ("pagina", {"tipo": "dinamico", "fase": "ejecutando"}) in fuera, fuera
-            assert ni_parpadeo_ni_pitido(fuera) and [h for h in fuera if h[0] == "titulo"] == [("titulo", "Argos")], fuera
+            assert ni_parpadeo_ni_pitido(fuera) and [h for h in fuera if h[0] == "titulo"] == [("titulo", "remAny")], fuera
             suelta5.set()
             p5._hilo.join(10)
             assert not p5._hilo.is_alive() and fuera[-1][1]["fase"] == "fin" and fuera[-4:-1] == [FIN, PARPADEO, ("pitido",)], fuera  # 205 s en total
@@ -963,19 +964,19 @@ try:
     # 3s. configurar_registro: el fichero (rotativo, con fecha, nivel y traza), el logger de pywebview, las excepciones sin capturar de cualquier hilo y NINGUNA clave
     carpeta_log = tmp / "log"
     nivel_antes, ganchos_antes = registro.level, (sys.excepthook, threading.excepthook)
-    manejadores_antes = {nombre: list(logging.getLogger(nombre).handlers) for nombre in ("argos", "pywebview")}
-    claves = {"ARGOS_ABUSECH_KEY": "abuse-clave-falsa-0123456789", "ARGOS_VT_KEY": "vt-clave-falsa-9876543210"}
+    manejadores_antes = {nombre: list(logging.getLogger(nombre).handlers) for nombre in ("remany", "pywebview")}
+    claves = {"REMANY_ABUSECH_KEY": "abuse-clave-falsa-0123456789", "REMANY_VT_KEY": "vt-clave-falsa-9876543210"}
     sys.excepthook, threading.excepthook = (lambda *args: None), (lambda args: None)  # lo "anterior": para que la prueba no escriba trazas a la terminal
     try:
-        with mock.patch.object(ventana, "REGISTRO", carpeta_log / "argos-ventana.log"), mock.patch.dict(os.environ, claves):
+        with mock.patch.object(ventana, "REGISTRO", carpeta_log / "remany-ventana.log"), mock.patch.dict(os.environ, claves):
             manejador = ventana.configurar_registro()
             assert isinstance(manejador, logging.handlers.RotatingFileHandler) and (manejador.maxBytes, manejador.backupCount) == (1_000_000, 3)
             registro.info("información de prueba")
-            registro.error("falló con la clave %s", claves["ARGOS_VT_KEY"])
+            registro.error("falló con la clave %s", claves["REMANY_VT_KEY"])
             try:
-                raise OSError(f"HTTP con {claves['ARGOS_ABUSECH_KEY']}")
+                raise OSError(f"HTTP con {claves['REMANY_ABUSECH_KEY']}")
             except OSError:
-                registro.exception("traza con la clave %s", claves["ARGOS_ABUSECH_KEY"])
+                registro.exception("traza con la clave %s", claves["REMANY_ABUSECH_KEY"])
             logging.getLogger("pywebview").error("WebView2 initialization failed: prueba")
 
             def revienta():
@@ -992,15 +993,15 @@ try:
             hilo_salida.start()
             hilo_salida.join()
             manejador.flush()
-            texto_log = (carpeta_log / "argos-ventana.log").read_text(encoding="utf-8")
-        assert re.search(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} INFO argos \[MainThread\] información de prueba$", texto_log, re.M), texto_log
-        assert "ERROR argos" in texto_log and "Traceback (most recent call last)" in texto_log and "OSError: HTTP con" in texto_log, texto_log
+            texto_log = (carpeta_log / "remany-ventana.log").read_text(encoding="utf-8")
+        assert re.search(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} INFO remany \[MainThread\] información de prueba$", texto_log, re.M), texto_log
+        assert "ERROR remany" in texto_log and "Traceback (most recent call last)" in texto_log and "OSError: HTTP con" in texto_log, texto_log
         assert "ERROR pywebview" in texto_log and "WebView2 initialization failed" in texto_log, texto_log
-        assert "CRITICAL argos [hilo-de-prueba] excepción sin capturar en el hilo hilo-de-prueba" in texto_log and "ValueError: fallo-en-un-hilo" in texto_log, texto_log
+        assert "CRITICAL remany [hilo-de-prueba] excepción sin capturar en el hilo hilo-de-prueba" in texto_log and "ValueError: fallo-en-un-hilo" in texto_log, texto_log
         assert "excepción sin capturar\nTraceback" in texto_log and "RuntimeError: fallo-sin-capturar" in texto_log and "hilo-que-sale" not in texto_log, texto_log
         assert not any(clave in texto_log for clave in claves.values()) and texto_log.count("***") == 3, texto_log  # ninguna clave (ni en el mensaje ni en el texto de la excepción), y se nota dónde estaba
         # Sin sitio donde escribir: no revienta, devuelve None y no toca nada más
-        with mock.patch.object(ventana, "REGISTRO", carpeta_log / "argos-ventana.log" / "dentro"):  # «dentro» de un fichero
+        with mock.patch.object(ventana, "REGISTRO", carpeta_log / "remany-ventana.log" / "dentro"):  # «dentro» de un fichero
             ganchos_ahora = (sys.excepthook, threading.excepthook)
             assert ventana.configurar_registro() is None and (sys.excepthook, threading.excepthook) == ganchos_ahora
     finally:
@@ -1063,7 +1064,7 @@ try:
 
     for motor in ("mshtml", "cef"):
         v, avisos, arranques, cortar, cortar_din = main_con(motor)
-        assert avisos == [("Argos", ventana.TEXTO_SIN_WEBVIEW2)], (motor, avisos)
+        assert avisos == [("remAny", ventana.TEXTO_SIN_WEBVIEW2)], (motor, avisos)
         assert ventana.URL_WEBVIEW2 == "https://developer.microsoft.com/microsoft-edge/webview2/" and ventana.URL_WEBVIEW2 in avisos[0][1] and "WebView2 Runtime" in avisos[0][1]
         assert arranques == [{"gui": "edgechromium", "debug": False}], arranques  # gui: PYWEBVIEW_GUI del entorno no puede elegir otro motor
         # la página no se cargó y closed no se lanzó (sus manejadores no corrieron), pero main() corta igualmente al volver de start(): aquí no hay nada en marcha
@@ -1072,7 +1073,7 @@ try:
         errores.lineas.clear()
     # un fallo al cortar se registra, no impide el siguiente cortar y no tapa el aviso de «sin WebView2»
     v, avisos, arranques, cortar, cortar_din = main_con("mshtml", fallo=True)
-    assert avisos == [("Argos", ventana.TEXTO_SIN_WEBVIEW2)] and cortar_din.call_count == 1, (avisos, cortar_din.call_count)
+    assert avisos == [("remAny", ventana.TEXTO_SIN_WEBVIEW2)] and cortar_din.call_count == 1, (avisos, cortar_din.call_count)
     assert any("no se pudo cortar herramientas" in linea and "OSError: fallo-de-prueba" in linea for linea in errores.lineas), errores.lineas
     errores.lineas.clear()
     v, avisos, arranques, cortar, cortar_din = main_con("edgechromium")
@@ -1203,7 +1204,7 @@ try:
                     break
                 time.sleep(0.2)
             resultado["api"] = w.evaluate_js("Object.keys(window.pywebview.api)")
-            w.evaluate_js('try { localStorage.removeItem("argos-tema"); } catch (error) {} aplicarTema("clasico"); null')
+            w.evaluate_js('try { localStorage.removeItem("remany-tema"); } catch (error) {} aplicarTema("clasico"); null')
             resultado["tema_inicial"] = w.evaluate_js('[document.documentElement.dataset.tema, document.getElementById("tema").value]')
             w.evaluate_js('document.getElementById("tema").value = "wii"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
             resultado["tema_wii"] = w.evaluate_js('[document.documentElement.dataset.tema, document.getElementById("tema").value]')
@@ -1387,7 +1388,7 @@ try:
             w.evaluate_js("document.getElementById('dinamico').checked = true; null")  # vuelve el estado fijo para el resto de la prueba
 
             # Pestañas con dos miembros de un zip, con los mensajes que mandaría Python (directo a la página): uno limpio y otro con hasta los ESTADOS hostiles
-            mandar = lambda mensaje: w.evaluate_js(f"argos.recibir({json.dumps(mensaje)}); null")
+            mandar = lambda mensaje: w.evaluate_js(f"remany.recibir({json.dumps(mensaje)}); null")
             mandar({"tipo": "inicio", "partes": PARTES})
             resultado["fin_inicio"] = w.evaluate_js(ESTADO_FIN)[:4]  # otro análisis: el recuadro vuelve a «Análisis en curso»
             resultado["informe_inicio"] = informe_oculto()  # y el informe del análisis anterior, que estaba a la vista, se esconde
@@ -1505,7 +1506,7 @@ try:
                 assert din_dentro.wait(30)
                 esperar(w, "document.getElementById('actividad').textContent.includes('ejecutando la muestra')")
                 resultado["din_veredicto_antes"] = w.evaluate_js("document.querySelector('.resumen-fichero .titular').textContent")  # mientras corre el Espacio aislado, el del estático
-                # Mientras dura el dinámico (el estático ya acabó y mandó su «terminado», con dinamico: true): el recuadro sigue «en curso», el título vuelve a «Argos» y no ha parpadeado nada más
+                # Mientras dura el dinámico (el estático ya acabó y mandó su «terminado», con dinamico: true): el recuadro sigue «en curso», el título vuelve a «remAny» y no ha parpadeado nada más
                 resultado["fin_durante_din"] = [w.evaluate_js(ESTADO_FIN)[:4], titulo_nativo(hwnd), len(fuera)]
                 # Mientras dura: todo bloqueado (los segundos también), la barra de progreso a la vista con la fase y el tiempo, y la sección con la fase; el estático ya está pintado
                 resultado["din_durante"] = w.evaluate_js(f"[{todos_los_controles}, document.getElementById('actividad').textContent, !document.getElementById('avance').hidden, "
@@ -1660,7 +1661,7 @@ try:
                 w.evaluate_js("document.getElementById('analizar').click(); null")
                 assert bloqueado.wait(30)
                 esperar(w, "document.getElementById('actividad').textContent.includes('notepad.exe')")
-                resultado["fin_otro_analisis"] = [w.evaluate_js(ESTADO_FIN)[:4], titulo_nativo(hwnd)]  # y al empezar otro, el recuadro «en curso» y el título «Argos»
+                resultado["fin_otro_analisis"] = [w.evaluate_js(ESTADO_FIN)[:4], titulo_nativo(hwnd)]  # y al empezar otro, el recuadro «en curso» y el título «remAny»
                 resultado["informe_durante"] = [informe_oculto(), w.evaluate_js("!document.getElementById('avance').hidden")]  # con el análisis a medias, de verdad: solo el recuadro de progreso
                 resultado["modos_analizando"] = w.evaluate_js(ESTADO_MODOS)  # y las pestañas deshabilitadas
             # ...con un proceso de herramienta en marcha (un python que duerme 60 s, lanzado por la misma _lanzar que usa capa): cerrar la ventana tiene que matarlo
@@ -1702,19 +1703,19 @@ try:
         print(f"FALLO: la prueba de humo no terminó en {LIMITE} s (¿WebView2 no arranca?)", flush=True)
         os._exit(1)
 
-    # main() configura el registro (a un fichero de tmp, no al de argos-datos) y engancha las excepciones sin capturar: se guarda lo de antes para dejarlo como estaba
+    # main() configura el registro (a un fichero de tmp, no al de remany-datos) y engancha las excepciones sin capturar: se guarda lo de antes para dejarlo como estaba
     nivel_antes, ganchos_antes = registro.level, (sys.excepthook, threading.excepthook)
-    manejadores_antes = {nombre: list(logging.getLogger(nombre).handlers) for nombre in ("argos", "pywebview")}
-    CLAVES_FALSAS = {"ARGOS_ABUSECH_KEY": "abuse-clave-falsa-0123456789", "ARGOS_VT_KEY": "vt-clave-falsa-9876543210"}
+    manejadores_antes = {nombre: list(logging.getLogger(nombre).handlers) for nombre in ("remany", "pywebview")}
+    CLAVES_FALSAS = {"REMANY_ABUSECH_KEY": "abuse-clave-falsa-0123456789", "REMANY_VT_KEY": "vt-clave-falsa-9876543210"}
     vigilante = threading.Timer(LIMITE, cortar)
     vigilante.start()
     try:
         with mock.patch.object(ventana.Puente, "_privado", lambda self: privado.append("llamado"), create=True), mock.patch.object(ventana, "Puente", PuenteDeLaPrueba), \
-                mock.patch.object(ventana, "REGISTRO", tmp / "registro" / "argos-ventana.log"), mock.patch.dict(os.environ, CLAVES_FALSAS):
+                mock.patch.object(ventana, "REGISTRO", tmp / "registro" / "remany-ventana.log"), mock.patch.dict(os.environ, CLAVES_FALSAS):
             ventana.main(comprobar, hidden=True)  # vuelve cuando comprobar() cierra la ventana
     finally:
         vigilante.cancel()
-    manejador_real = next(h for h in registro.handlers if h not in manejadores_antes["argos"])
+    manejador_real = next(h for h in registro.handlers if h not in manejadores_antes["remany"])
 
     assert "error" not in resultado, resultado["error"]
     assert resultado["pie"] == f"Versión {__version__}", resultado  # el puente contestó desde dentro de la CSP
@@ -1724,13 +1725,13 @@ try:
     assert privado == [] and ventana.__version__ == __version__, (privado, ventana.__version__)  # la página no llegó a nada más que a lo expuesto
     assert resultado["falso_elegido"] is None and resultado["falso_visible"] is False, resultado  # el drop de mentira no fijó nada
     assert resultado["falso_aviso"] is False and "No se pudo leer la ruta" in resultado["falso_texto"], resultado  # el aviso sale en el cuadro de mensaje de la página, no en un popup
-    assert resultado["falso_cuadro"] == ["Argos", "rechazado", "aviso-aceptar", True, '"!"'], resultado  # título, tipo, el foco en «Aceptar», lo de detrás inert y el icono de aviso
+    assert resultado["falso_cuadro"] == ["remAny", "rechazado", "aviso-aceptar", True, '"!"'], resultado  # título, tipo, el foco en «Aceptar», lo de detrás inert y el icono de aviso
     assert resultado["cuadro_al_elegir"] == [True, False], resultado  # elegir un fichero cierra el cuadro y lo de detrás deja de ser inert
     assert resultado["elegido"] == en_disco and resultado["nombre_mostrado"] == EN_DISCO, resultado  # el nombre llegó como dato: el literal
     assert resultado["tamano_mostrado"] == "10 bytes" and resultado["clave_visible"] is False, resultado
     assert resultado["resumen"] == "Terminado: 4 ficheros analizados; veredicto: 2 maliciosos, 1 sospechoso, 1 sin indicios", resultado
-    # El final del análisis se nota. El HWND de pywebview es de una ventana de este proceso, con el título «Argos»
-    assert resultado["hwnd"] == [True, True, "Argos"], resultado
+    # El final del análisis se nota. El HWND de pywebview es de una ventana de este proceso, con el título «remAny»
+    assert resultado["hwnd"] == [True, True, "remAny"], resultado
     TERMINADO = re.compile(r"Análisis terminado en \d+ s")
 
     def comprobar_fin(estado, fallo, linea_din=""):
@@ -1743,13 +1744,13 @@ try:
 
     comprobar_fin(resultado["fin_real"], False)  # el «terminado» de verdad, de Python: círculo verde
     titulo_fin, fuera_fin = resultado["fin_real_fuera"]
-    assert titulo_fin == ventana.TITULO_FIN == "Argos — análisis terminado", resultado  # el título de la ventana de Windows
+    assert titulo_fin == ventana.TITULO_FIN == "remAny — análisis terminado", resultado  # el título de la ventana de Windows
     parpadeo_real = ("parpadeo", resultado["hwnd_valor"], 0xF, ctypes.sizeof(ventana._FLASHWINFO))
     assert fuera_fin == [parpadeo_real], resultado  # una vez, con el HWND de la ventana y FLASHW_ALL | FLASHW_TIMERNOFG
     assert resultado["fin_inicio"] == [False, "Análisis en curso", False, True], resultado  # empieza otro: vuelve «en curso»
     comprobar_fin(resultado["fin_terminado"], False)
     comprobar_fin(resultado["fin_dinamico"][0], False, "Análisis dinámico terminado")  # tras un dinámico «fin»: con su línea
-    assert resultado["fin_durante_din"] == [[False, "Análisis en curso", False, True], "Argos", 1], resultado  # durante el dinámico, ni título de fin ni otro parpadeo
+    assert resultado["fin_durante_din"] == [[False, "Análisis en curso", False, True], "remAny", 1], resultado  # durante el dinámico, ni título de fin ni otro parpadeo
     assert resultado["fin_dinamico"][1:] == [ventana.TITULO_FIN, 2], resultado  # y al acabar, el título y el segundo parpadeo
     comprobar_fin(resultado["fin_din_error"], True, "Análisis dinámico: no realizado")  # la fase «error» del dinámico: círculo rojo
     estado_nodisp, titulo_nodisp = resultado["nodisp_fin"]
@@ -1757,8 +1758,8 @@ try:
     assert titulo_nodisp == ventana.TITULO_FIN, resultado  # y el título de fin, no el de error
     estado_error, titulo_error, fuera_error = resultado["fin_error_real"]
     comprobar_fin(estado_error, True)  # el «error» de verdad, de Python: círculo rojo, sin línea del dinámico
-    assert titulo_error == ventana.TITULO_ERROR == "Argos — error" and fuera_error == [parpadeo_real], resultado
-    assert resultado["avance_tras_elegir"] is True and resultado["fin_otro_analisis"] == [[False, "Análisis en curso", False, True], "Argos"], resultado
+    assert titulo_error == ventana.TITULO_ERROR == "remAny — error" and fuera_error == [parpadeo_real], resultado
+    assert resultado["avance_tras_elegir"] is True and resultado["fin_otro_analisis"] == [[False, "Análisis en curso", False, True], "remAny"], resultado
     assert resultado["pestanas"] == ["uno.txt", "azorult.exe", HOSTIL, "nota.jpg"], resultado
     assert resultado["seleccion_inicial"] == ["true", "false", "false", "false"] and resultado["visible"] == 1, resultado  # una pestaña por fichero, la primera abierta
     assert resultado["resumen_uno"].startswith("Veredicto: Sin indicios") and "0,03" in resultado["resumen_uno"], resultado
@@ -1811,7 +1812,7 @@ try:
     assert texto_raro.startswith("Veredicto: MALICIOSO") and texto_raro.count(HOSTIL) == 6 and clases_raras == ["apagado", "apagado", ""] and elementos_raros == 0, resultado["raros_veredicto"][4]
     assert resultado["raros_estado"] == "Terminado: 5 ficheros analizados; no se pudo leer el veredicto", resultado  # y la barra de estado no inventa una cuenta
     assert HOSTIL in resultado["dos_panel_hostil"], resultado  # con los estados también hostiles, el panel los enseña como texto
-    iconos = {"rechazado": ("Argos", '"!"'), "aviso": ("Argos", '"i"'), "error": ("Argos — Error", '"×"')}  # el título y el ::before del círculo de cada cuadro
+    iconos = {"rechazado": ("remAny", '"!"'), "aviso": ("remAny", '"i"'), "error": ("remAny — Error", '"×"')}  # el título y el ::before del círculo de cada cuadro
     for tipo, (titulo_cuadro, icono) in iconos.items():
         abierto, texto_cuadro, oculto, cerrado = resultado["cuadros"][tipo]
         assert abierto == [titulo_cuadro, tipo, "aviso-aceptar", True, icono] and texto_cuadro == HOSTIL and oculto is False, (tipo, resultado["cuadros"][tipo])
@@ -1831,7 +1832,7 @@ try:
     assert resultado["modo_recomponer"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # sin analizar: el panel de recomposición a la vista y los controles de análisis, no
     assert resultado["rec_en_curso"] == modos(True, (True, True), SOLO_RECOMPONER), resultado  # con la propuesta a medias, las dos pestañas deshabilitadas
     assert resultado["rec_tras_tarea"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado
-    assert resultado["rec_reinicio"] == ["Listo para proponer: Argos no quita nada hasta que lo confirmes.", 0, True, 0, [False, True, True]], resultado  # elegir otro fichero reinicia el panel...
+    assert resultado["rec_reinicio"] == ["Listo para proponer: remAny no quita nada hasta que lo confirmes.", 0, True, 0, [False, True, True]], resultado  # elegir otro fichero reinicia el panel...
     assert resultado["modo_tras_otro"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # ...y se queda en la pestaña en que estaba
     assert resultado["modos_vuelta_sin_analizar"] == resultado["modos_tras_elegir"], resultado  # al volver a Analizar, todo como antes de pasar a Recomponer
     assert resultado["modos_tras_analisis"] ==modos(False, a_la_vista=CON_FICHERO | {"avance", "informe"}), resultado  # con el análisis terminado, la recomposición no sale sola
@@ -1918,7 +1919,7 @@ try:
     assert resultado["act_estado"] == "Actualización terminada" and resultado["act_botones_fin"] == [False] * 6 + [True], resultado
     assert resultado["clave_visible_zip"] is True and resultado["error_texto"] == "contraseña incorrecta" and resultado["error_tipo"] == "error", resultado
     assert "Preparando" not in resultado["informe_tras_error"] and "No se pudo hacer el análisis" in resultado["informe_tras_error"], resultado
-    assert resultado["error_cuadro"] == ["Argos — Error", "error", "aviso-aceptar", True, '"×"'], resultado  # el error del motor de verdad, en el cuadro rojo
+    assert resultado["error_cuadro"] == ["remAny — Error", "error", "aviso-aceptar", True, '"×"'], resultado  # el error del motor de verdad, en el cuadro rojo
     assert resultado["botones_tras_error"] == [False] * 6 + [True], resultado
     assert resultado["violaciones_nuevas"] == [], resultado  # nada de lo anterior rozó la CSP
     assert resultado["ejecutado"] is False and set(resultado["violaciones"]) == {"script-src-elem", "connect-src"}, resultado
@@ -1940,8 +1941,8 @@ try:
     assert dinamico._cortado is True and dinamico._instancia is None  # el mismo cierre llamó a dinamico.cortar(): sin Espacio aislado en marcha, solo cierra la puerta
     dinamico._cortado = False
     # El registro: existe, tiene la traza de las llamadas que no encajaban (no la página), el motor elegido y ninguna clave
-    texto_log = (tmp / "registro" / "argos-ventana.log").read_text(encoding="utf-8")
-    assert f"INFO argos [MainThread] Argos {__version__}: arranca la ventana" in texto_log and "pywebview eligió el motor edgechromium" in texto_log, texto_log
+    texto_log = (tmp / "registro" / "remany-ventana.log").read_text(encoding="utf-8")
+    assert f"INFO remany [MainThread] remAny {__version__}: arranca la ventana" in texto_log and "pywebview eligió el motor edgechromium" in texto_log, texto_log
     assert "la página llamó a analizar con argumentos que no encajan (5 posicionales)" in texto_log and "Traceback" in texto_log, texto_log
     assert not any(clave in texto_log for clave in CLAVES_FALSAS.values()), texto_log
     assert sys.excepthook is not ganchos_antes[0] and threading.excepthook is not ganchos_antes[1]  # main() enganchó las excepciones sin capturar
@@ -1960,7 +1961,7 @@ try:
     registro.setLevel(nivel_antes)
     sys.excepthook, threading.excepthook = ganchos_antes
 
-    # 5. Sin WebView2 de verdad (en un Python aparte): pywebview cree que falta .NET 4.6.2, elige MSHTML y Argos no abre la ventana ni carga la página
+    # 5. Sin WebView2 de verdad (en un Python aparte): pywebview cree que falta .NET 4.6.2, elige MSHTML y remAny no abre la ventana ni carga la página
     guion = tmp / "sin_webview2.py"
     guion.write_text('''
 import json, sys, winreg
@@ -1972,9 +1973,10 @@ winreg.QueryValueEx = lambda clave, nombre: (0, winreg.REG_DWORD) if nombre == "
 import webview.platforms.mshtml as mshtml
 mshtml._set_ie_mode = lambda: None  # lo que pywebview escribiría en HKCU al elegir MSHTML: aquí no se toca el registro
 import webview
-from argos import ventana
+from remany import ventana
 
 ventana.REGISTRO = Path(sys.argv[1])
+ventana.migrar_datos = lambda: None  # la migración de la carpeta de datos es otro asunto (test_migracion): este test no mueve la tuya
 avisos = []
 ventana.aviso_nativo = lambda titulo, texto: avisos.append([titulo, texto])  # nunca un cuadro de verdad
 ventana.main(hidden=True)
@@ -1986,7 +1988,7 @@ print("RESULTADO" + json.dumps({"avisos": avisos, "renderer": webview.renderer, 
     assert r.returncode == 0, (r.returncode, r.stdout[-2000:], r.stderr[-2000:])
     salida = json.loads(next(linea for linea in r.stdout.splitlines() if linea.startswith("RESULTADO"))[len("RESULTADO"):])
     assert salida["renderer"] == "mshtml", salida  # el montaje es el bueno: pywebview eligió de verdad MSHTML...
-    assert salida["avisos"] == [["Argos", ventana.TEXTO_SIN_WEBVIEW2]], salida  # ...y Argos paró con el cuadro nativo
+    assert salida["avisos"] == [["remAny", ventana.TEXTO_SIN_WEBVIEW2]], salida  # ...y remAny paró con el cuadro nativo
     assert salida["formulario"] is False and salida["cargada"] is False and salida["mostrada"] is False, salida  # ni formulario, ni página, ni ventana
     assert "MSHTML is deprecated" in r.stderr  # el aviso que pywebview daba solo, y que hasta ahora nadie veía
     registro_sin = sin_log.read_text(encoding="utf-8")
@@ -1994,9 +1996,9 @@ print("RESULTADO" + json.dumps({"avisos": avisos, "renderer": webview.renderer, 
 finally:
     for parche in parches_fuera:
         parche.stop()
-    # configurar_registro dejó abierto tmp/registro/argos-ventana.log (en los loggers argos y pywebview), y Windows no borra un fichero abierto:
-    # sin cerrarlo, rmtree fallaba en silencio y quedaba una carpeta argos-test-ventana-* en TEMP por cada ejecución
-    for nombre in ("argos", "pywebview"):
+    # configurar_registro dejó abierto tmp/registro/remany-ventana.log (en los loggers remany y pywebview), y Windows no borra un fichero abierto:
+    # sin cerrarlo, rmtree fallaba en silencio y quedaba una carpeta remany-test-ventana-* en TEMP por cada ejecución
+    for nombre in ("remany", "pywebview"):
         for manejador in logging.getLogger(nombre).handlers[:]:
             if Path(getattr(manejador, "baseFilename", "")).is_relative_to(tmp):
                 manejador.close()

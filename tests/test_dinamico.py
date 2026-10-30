@@ -1,4 +1,4 @@
-# Se lanza con: python tests/test_dinamico.py (no abre ningún Espacio aislado ni usa la red, y no toca tu argos-datos: wsb, las descargas y Noriben son falsos)
+# Se lanza con: python tests/test_dinamico.py (no abre ningún Espacio aislado ni usa la red, y no toca tu remany-datos: wsb, las descargas y Noriben son falsos)
 import atexit
 import contextlib
 import functools
@@ -23,11 +23,12 @@ from xml.etree import ElementTree as ET
 
 import pyzipper
 
-from argos import __main__ as principal
-from argos import actualiza, dinamico, estatico, herramientas
-from argos.actualiza import Pendiente
+from remany import __main__ as principal
+from remany import actualiza, dinamico, estatico, herramientas
+from remany.actualiza import Pendiente
 
-tmp = Path(tempfile.mkdtemp(prefix="argos-test-dinamico-"))
+principal.migrar_datos = lambda: None  # la migración de la carpeta de datos es otro asunto (test_migracion): este test no mueve la tuya
+tmp = Path(tempfile.mkdtemp(prefix="remany-test-dinamico-"))
 atexit.register(shutil.rmtree, tmp, ignore_errors=True)  # se borra aunque el test falle
 ID = "30f2e31d-88b0-43f9-8ad4-296d95574c79"
 
@@ -40,14 +41,14 @@ for etiqueta in ("VGpu", "AudioInput", "VideoInput", "PrinterRedirection", "Clip
 assert raiz.findtext("ProtectedClient") == "Enable"
 carpetas = {c.findtext("HostFolder"): (c.findtext("SandboxFolder"), c.findtext("ReadOnly")) for c in raiz.iter("MappedFolder")}
 assert carpetas == {
-    str(herr): (r"C:\argos\herramientas", "true"), str(ent): (r"C:\argos\entrada", "true"), str(res): (r"C:\argos\resultados", "false"),
+    str(herr): (r"C:\remany\herramientas", "true"), str(ent): (r"C:\remany\entrada", "true"), str(res): (r"C:\remany\resultados", "false"),
 }, carpetas
 assert [c.findtext("ReadOnly") for c in raiz.iter("MappedFolder")].count("false") == 1  # solo resultados se puede escribir
 assert raiz.findtext("LogonCommand/Command") == dinamico.COMANDO_INVITADO and "analiza.py" in dinamico.COMANDO_INVITADO
 
 # 2. Rutas con caracteres raros: el XML sigue siendo válido, la ruta sale idéntica y ninguna cierra una etiqueta ni añade otra carpeta
 raras = [
-    Path(r"C:\Users\Raúl & Ñoño\<datos>\argos"),
+    Path(r"C:\Users\Raúl & Ñoño\<datos>\remany"),
     Path(r"C:\x]]>&amp;&lt;\'comillas\"dobles\""),
     Path(r"C:\</HostFolder></MappedFolder><MappedFolder><HostFolder>C:\Users\rodri"),  # intento de añadir una carpeta propia
     Path(r"C:\</ReadOnly><ReadOnly>false"),
@@ -94,7 +95,7 @@ except dinamico.ErrorDinamico as error:
         assert trozo in str(error), trozo
 assert not dinamico.CARPETA.exists()
 argv_real = sys.argv
-sys.argv = ["argos", "dinamico", str(zip_cualquiera), "--clave", "x"]
+sys.argv = ["remany", "dinamico", str(zip_cualquiera), "--clave", "x"]
 salida = io.StringIO()
 try:
     with contextlib.redirect_stdout(salida):
@@ -105,13 +106,13 @@ except SystemExit as salida_error:
 assert "Traceback" not in salida.getvalue()
 dinamico.ruta_wsb = lambda: "wsb-falso"
 
-# 4b. Con wsb pero sin las herramientas descargadas: dice que ejecutes «argos actualiza»; con otro Espacio aislado en marcha: no lo toca
+# 4b. Con wsb pero sin las herramientas descargadas: dice que ejecutes «remany actualiza»; con otro Espacio aislado en marcha: no lo toca
 herramientas.INVITADO = tmp / "invitado"
 try:
     dinamico.analizar(zip_cualquiera, "x")
     raise AssertionError("sin herramientas debía fallar")
 except dinamico.ErrorDinamico as error:
-    assert "argos actualiza" in str(error)
+    assert "remany actualiza" in str(error)
 for parte in herramientas.PARTES_INVITADO:
     (herramientas.INVITADO / parte).mkdir(parents=True)
     (herramientas.INVITADO / parte / "version.txt").write_text("1")
@@ -142,7 +143,7 @@ class WsbFalso:
                 return 1, "", "Una característica no está activada"
             self.xml, self.vivo = args[args.index("-c") + 1], True
             carpetas = {c.findtext("SandboxFolder"): Path(c.findtext("HostFolder")) for c in ET.fromstring(self.xml).iter("MappedFolder")}
-            self.entrada, self.resultados = carpetas[r"C:\argos\entrada"], carpetas[r"C:\argos\resultados"]
+            self.entrada, self.resultados = carpetas[r"C:\remany\entrada"], carpetas[r"C:\remany\resultados"]
             return 0, json.dumps({"Id": ID}), ""
         if args[0] == "connect":
             if not self.vivo:  # la instancia ya no existe (la pararon antes)
@@ -191,7 +192,7 @@ except dinamico.ErrorDinamico as error:
 assert "stop" not in wsb.llamadas and "start" not in wsb.llamadas  # el que había no es nuestro: ni se toca ni se intenta otro
 assert not dinamico.CARPETA.exists() and not cerradas  # ni su ventana
 
-# 5. El lanzador entero con el wsb falso. Ok: el invitado se apaga solo y Argos no tiene que pararlo; la entrada temporal se borra
+# 5. El lanzador entero con el wsb falso. Ok: el invitado se apaga solo y remAny no tiene que pararlo; la entrada temporal se borra
 wsb = dinamico._wsb = WsbFalso()
 resultado = dinamico.analizar(zip_cualquiera, "prueba", 30)
 assert resultado["estado"] == "ok" and resultado["motivo"] == "" and resultado["resultados"].parent == dinamico.CARPETA
@@ -202,10 +203,10 @@ cerradas.clear()
 r = dinamico.informe(resultado["resultados"])  # el JSON falso trae enteros y no eventos: ninguno es de la muestra, pero cuentan en los totales
 assert r["informe"] == "Noriben_t.txt" and r["totales"] == {"procesos": 2, "ficheros": 1, "registro": 0, "red": 0}, r
 assert r["procesos"] == r["ficheros"] == r["registro"] == r["red"] == r["hosts"] == [] and r["de_la_muestra"] == {"procesos": 0, "ficheros": 0, "registro": 0, "red": 0}
-# Si el invitado no se apaga solo, pasada la gracia lo para Argos, y no se queda ninguna instancia
+# Si el invitado no se apaga solo, pasada la gracia lo para remAny, y no se queda ninguna instancia
 wsb = dinamico._wsb = WsbFalso(apaga_solo=False)
 assert dinamico.analizar(zip_cualquiera, "prueba", 30)["estado"] == "ok" and wsb.llamadas.count("stop") == 1 and not wsb.vivo
-# Si tarda unos segundos en apagarse solo, Argos espera (la gracia) y no lo para a las bravas
+# Si tarda unos segundos en apagarse solo, remAny espera (la gracia) y no lo para a las bravas
 wsb = dinamico._wsb = WsbFalso(apaga_solo=False, apaga_tras=6)
 assert dinamico.analizar(zip_cualquiera, "prueba", 30)["estado"] == "ok" and "stop" not in wsb.llamadas and not wsb.vivo, wsb.llamadas
 # Error del invitado (contraseña mala...): llega el motivo
@@ -249,7 +250,7 @@ exe_suelto.write_bytes(contenido_exe)
 wsb = dinamico._wsb = WsbFalso(suelto=(exe_suelto.name, contenido_exe))  # las aserciones de «invitado» comprueban la entrada, el nombre y "clave": None
 resultado = dinamico.analizar(exe_suelto, None, 30)
 assert resultado["estado"] == "ok" and not wsb.entrada.exists() and wsb.llamadas[:3] == ["list", "start", "connect"], wsb.llamadas
-# Con el nombre de uno de los ficheros de Argos no se prepara nada (la muestra pisaría el script o la configuración, o ellos a ella): error claro, sin carpeta ni wsb
+# Con el nombre de uno de los ficheros de remAny no se prepara nada (la muestra pisaría el script o la configuración, o ellos a ella): error claro, sin carpeta ni wsb
 carpetas_antes = sorted(dinamico.CARPETA.iterdir())
 for nombre_reservado in ("analiza.py", "Config.JSON"):
     reservado = tmp / nombre_reservado
@@ -394,7 +395,7 @@ dinamico._cortado = False
 cerradas.clear()
 
 # 5a-ter. «wsb start» tiene su propio tiempo máximo (ARRANQUE, mayor que los 60 s de las demás órdenes: el primero tras un rato parado pasó de 60 s) y, si no da un Id
-# legible, Argos no se queda con una máquina sin dueño: busca las instancias nuevas, las para, borra la carpeta de resultados y dice qué pasó
+# legible, remAny no se queda con una máquina sin dueño: busca las instancias nuevas, las para, borra la carpeta de resultados y dice qué pasó
 wsb = dinamico._wsb = WsbFalso()
 dinamico.analizar(zip_cualquiera, "prueba", 30)
 assert wsb.esperas["start"] == dinamico.ARRANQUE == 180 and wsb.esperas["connect"] == 60 and dinamico.MARGEN == 600, wsb.esperas
@@ -498,9 +499,9 @@ cerradas.clear()
 
 
 # 5a-quater. fin.json que llega tarde: la carpeta compartida puede tardar en mostrarse en el anfitrión (medido: el invitado terminó bien, con fin.json «ok», a 3 s del límite
-# y Argos lo dio por «tiempo agotado»). Si tras la espera ya está, valen su estado y su motivo, con la nota de que llegó tarde
+# y remAny lo dio por «tiempo agotado»). Si tras la espera ya está, valen su estado y su motivo, con la nota de que llegó tarde
 def fin_tardio(estado, motivo):
-    """Un aviso que, al llegar «apagando» (la espera ya acabó), deja en resultados el fin.json que el invitado escribió pero que Argos aún no veía."""
+    """Un aviso que, al llegar «apagando» (la espera ya acabó), deja en resultados el fin.json que el invitado escribió pero que remAny aún no veía."""
     def aviso(fase):
         if fase == "apagando":
             (wsb.resultados / "fin.json").write_text(motivo if estado is None else json.dumps({"estado": estado, "motivo": motivo}), encoding="utf-8")
@@ -510,7 +511,7 @@ def fin_tardio(estado, motivo):
 wsb = dinamico._wsb = WsbFalso(fin=None, apaga_solo=False)  # vivo y sin fin.json: tiempo agotado
 resultado = dinamico.analizar(zip_cualquiera, "prueba", 30, maximo=0.2, aviso=fin_tardio("ok", ""))
 assert resultado["estado"] == "ok" and wsb.llamadas.count("stop") == 1, resultado
-assert resultado["motivo"] == "fin.json llegó tarde, cuando Argos ya había dado el análisis por «tiempo agotado» (el invitado no terminó en 0.2 s)", resultado["motivo"]
+assert resultado["motivo"] == "fin.json llegó tarde, cuando remAny ya había dado el análisis por «tiempo agotado» (el invitado no terminó en 0.2 s)", resultado["motivo"]
 wsb = dinamico._wsb = WsbFalso(fin=None, apaga_solo=False)
 resultado = dinamico.analizar(zip_cualquiera, "prueba", 30, maximo=0.2, aviso=fin_tardio("error", "se rompió"))
 assert resultado["estado"] == "error" and resultado["motivo"].startswith("se rompió. fin.json llegó tarde") and "tiempo agotado" in resultado["motivo"], resultado
@@ -582,9 +583,9 @@ impreso = salida.getvalue()
 assert "\x1b" not in impreso and impreso.count("Estado:") == 2 and "falso\\nEstado: ok\\x1b[31m" in impreso, impreso  # 2: la línea real y el eco escapado dentro de ella
 assert "no fiables" in impreso
 
-# 5c-bis. informe(): de todo lo que vio Noriben, solo sale lo del árbol de procesos de la muestra (su raíz lleva C:\argos-trabajo\muestra\ en la orden)
+# 5c-bis. informe(): de todo lo que vio Noriben, solo sale lo del árbol de procesos de la muestra (su raíz lleva C:\remany-trabajo\muestra\ en la orden)
 TOPE_C, TOPE_E = dinamico.TOPE_CADENA, dinamico.TOPE_ENTRADAS
-ORDEN_RAIZ = '%WinDir%\\system32\\cmd.exe  /K "C:\\argos-trabajo\\muestra\\argos-prueba.cmd"'
+ORDEN_RAIZ = '%WinDir%\\system32\\cmd.exe  /K "C:\\remany-trabajo\\muestra\\remany-prueba.cmd"'
 
 
 def evento_proceso(padre, pid, orden, hijo):
@@ -613,22 +614,22 @@ def pantalla(carpeta):
 
 procesos = [
     evento_proceso("msedgewebview2.exe", "3720", '"msedgewebview2.exe" --type=renderer', "5700"),  # ruido de Windows
-    evento_proceso("python.exe", "4000", r"C:\argos-trabajo\lanza-muestra.cmd", "6056"),  # el lanzador de Argos: no es la muestra
+    evento_proceso("python.exe", "4000", r"C:\remany-trabajo\lanza-muestra.cmd", "6056"),  # el lanzador de remAny: no es la muestra
     evento_proceso("cmd.exe", "6056", ORDEN_RAIZ, "5460"),  # la raíz: el lanzador arranca la muestra
-    evento_proceso("cmd.exe", "5460", 'reg  add "HKCU\\Software\\ArgosPrueba" /v Valor /t REG_SZ /d argos /f ', "6960"),  # su hijo
+    evento_proceso("cmd.exe", "5460", 'reg  add "HKCU\\Software\\RemanyPrueba" /v Valor /t REG_SZ /d remany /f ', "6960"),  # su hijo
     evento_proceso("reg.exe", "6960", "conhost.exe 0xffffffff", "7000"),  # su nieto
     evento_proceso("svchost.exe", "1152", "wmiadap.exe /R /T", "7760"),  # más ruido
 ]
 ficheros = [
-    evento("CreateFile", "cmd.exe", "5460", path="%Public%\\argos-prueba.txt", hash_type="SHA256", hash="ab"),
+    evento("CreateFile", "cmd.exe", "5460", path="%Public%\\remany-prueba.txt", hash_type="SHA256", hash="ab"),
     evento("CreateFile", "msedgewebview2.exe", "3720", path="C:\\Windows\\ruido.tmp", hash_type="", hash=""),
     evento("RenameFile", "conhost.exe", "7000", **{"from": "C:\\a.tmp", "to": "C:\\b.exe"}),  # un RenameFile trae from y to, no path
     evento("DeleteFile", "svchost.exe", "1152", path="C:\\ruido2"),
     evento("CreateFolder", "reg.exe", "6960", path="C:\\carpeta"),
 ]
 registro = [
-    evento("RegCreateKey", "reg.exe", "6960", path="HKCU\\Software\\ArgosPrueba"),  # sin data
-    evento("RegSetValue", "reg.exe", "6960", path="HKCU\\Software\\ArgosPrueba\\Valor", data="argos"),
+    evento("RegCreateKey", "reg.exe", "6960", path="HKCU\\Software\\RemanyPrueba"),  # sin data
+    evento("RegSetValue", "reg.exe", "6960", path="HKCU\\Software\\RemanyPrueba\\Valor", data="remany"),
     evento("RegSetValue", "msedgewebview2.exe", "3720", path="HKLM\\ruido", data="1"),
     evento("RegDeleteKey", "svchost.exe", "1152", path="HKLM\\ruido2"),
 ]
@@ -640,13 +641,13 @@ carpeta_ok = noriben_json(tmp / "inf-ok", procesos, ficheros, registro, red, hos
 r = dinamico.informe(carpeta_ok)
 assert r["informe"] == "Noriben_t.txt" and r["recortado"] is False and r["hosts"] == ["203.0.113.5", "10.0.0.1"], r
 assert [(p["pid"], p["padre"]) for p in r["procesos"]] == [("5460", "cmd.exe"), ("6960", "cmd.exe"), ("7000", "reg.exe")], r["procesos"]
-assert r["procesos"][0]["orden"] == ORDEN_RAIZ and "ArgosPrueba" in r["procesos"][1]["orden"]  # la raíz (con el lanzador de padre) y sus descendientes
+assert r["procesos"][0]["orden"] == ORDEN_RAIZ and "RemanyPrueba" in r["procesos"][1]["orden"]  # la raíz (con el lanzador de padre) y sus descendientes
 assert [(f["operacion"], f["proceso"], f["ruta"]) for f in r["ficheros"]] == [
-    ("CreateFile", "cmd.exe", "%Public%\\argos-prueba.txt"), ("RenameFile", "conhost.exe", "C:\\a.tmp => C:\\b.exe"), ("CreateFolder", "reg.exe", "C:\\carpeta"),
+    ("CreateFile", "cmd.exe", "%Public%\\remany-prueba.txt"), ("RenameFile", "conhost.exe", "C:\\a.tmp => C:\\b.exe"), ("CreateFolder", "reg.exe", "C:\\carpeta"),
 ], r["ficheros"]
 assert r["registro"] == [
-    {"operacion": "RegCreateKey", "proceso": "reg.exe", "ruta": "HKCU\\Software\\ArgosPrueba", "dato": ""},
-    {"operacion": "RegSetValue", "proceso": "reg.exe", "ruta": "HKCU\\Software\\ArgosPrueba\\Valor", "dato": "argos"},
+    {"operacion": "RegCreateKey", "proceso": "reg.exe", "ruta": "HKCU\\Software\\RemanyPrueba", "dato": ""},
+    {"operacion": "RegSetValue", "proceso": "reg.exe", "ruta": "HKCU\\Software\\RemanyPrueba\\Valor", "dato": "remany"},
 ], r["registro"]
 assert r["red"] == [{"protocolo": "TCP", "direccion": "Send", "proceso": "conhost.exe", "servidor": "203.0.113.5:80"}], r["red"]
 assert r["totales"] == {"procesos": 6, "ficheros": 5, "registro": 4, "red": 2}  # todos los eventos del JSON, no solo los de la muestra
@@ -658,18 +659,22 @@ impreso = pantalla(carpeta_ok)
 for cabecera in ("Procesos:    3 de la muestra (de 6 en total)", "Ficheros:    3 de la muestra (de 5 en total)", "Registro:    2 de la muestra (de 4 en total)",
                  "Red:         1 de la muestra (de 2 en total)", "Noriben_t.txt"):
     assert cabecera in impreso, (cabecera, impreso)
-assert f"  5460  {ORDEN_RAIZ}  (padre: cmd.exe)\n" in impreso and "  RegSetValue  reg.exe  HKCU\\Software\\ArgosPrueba\\Valor  =  argos\n" in impreso, impreso
-assert "  RegCreateKey  reg.exe  HKCU\\Software\\ArgosPrueba\n" in impreso and "  TCP Send  conhost.exe  203.0.113.5:80\n" in impreso, impreso
+assert f"  5460  {ORDEN_RAIZ}  (padre: cmd.exe)\n" in impreso and "  RegSetValue  reg.exe  HKCU\\Software\\RemanyPrueba\\Valor  =  remany\n" in impreso, impreso
+assert "  RegCreateKey  reg.exe  HKCU\\Software\\RemanyPrueba\n" in impreso and "  TCP Send  conhost.exe  203.0.113.5:80\n" in impreso, impreso
 assert "Guía:        qué dejaría la muestra en un equipo real" in impreso and "Lo que esta guía no cubre" in impreso, impreso  # la guía de limpieza, solo texto
 assert not any(ruido in impreso for ruido in ("msedgewebview2", "svchost", "ruido", "lanza-muestra", "10.0.0.1")), impreso
 assert "no fiables" in impreso
 
 # Las mayúsculas de la ruta de la muestra no cuentan; la carpeta sí tiene que ser entera (ni «muestra» a secas, ni «muestra-otra», ni el lanzador son la muestra)
-r = dinamico.informe(noriben_json(tmp / "inf-may", [evento_proceso("cmd.exe", "1", r'"c:\ARGOS-TRABAJO\Muestra\X.EXE" /s', "2")],
+r = dinamico.informe(noriben_json(tmp / "inf-may", [evento_proceso("cmd.exe", "1", r'"c:\REMANY-TRABAJO\Muestra\X.EXE" /s', "2")],
                                   [evento("CreateFile", "x.exe", "2", path="C:\\a", hash_type="", hash="")]))
 assert [p["pid"] for p in r["procesos"]] == ["2"] and [f["ruta"] for f in r["ficheros"]] == ["C:\\a"], r
-r = dinamico.informe(noriben_json(tmp / "inf-no", [evento_proceso("a", "1", r"C:\argos-trabajo\muestra", "2"), evento_proceso("a", "1", r"C:\argos-trabajo\muestra-otra\x.exe", "3"),
-                                                   evento_proceso("a", "1", r"C:\argos-trabajo\lanza-muestra.cmd", "4")], [evento("CreateFile", "x", "1", path="p")]))
+# Los resultados grabados cuando la app se llamaba Argos llevan la carpeta con el nombre de entonces: la muestra se sigue encontrando
+r = dinamico.informe(noriben_json(tmp / "inf-antes", [evento_proceso("cmd.exe", "1", r'"C:\argos-trabajo\muestra\x.exe" /s', "2")],
+                                  [evento("CreateFile", "x.exe", "2", path="C:\\a", hash_type="", hash="")]))
+assert [p["pid"] for p in r["procesos"]] == ["2"] and [f["ruta"] for f in r["ficheros"]] == ["C:\\a"], r
+r = dinamico.informe(noriben_json(tmp / "inf-no", [evento_proceso("a", "1", r"C:\remany-trabajo\muestra", "2"), evento_proceso("a", "1", r"C:\remany-trabajo\muestra-otra\x.exe", "3"),
+                                                   evento_proceso("a", "1", r"C:\remany-trabajo\lanza-muestra.cmd", "4")], [evento("CreateFile", "x", "1", path="p")]))
 assert r["procesos"] == [] and r["ficheros"] == [] and r["totales"]["procesos"] == 3, r
 # Sin eventos de la muestra (la carpeta 192806 de la prueba real, de antes del lanzador) o sin Noriben_*.txt: listas vacías, no un error
 r = dinamico.informe(noriben_json(tmp / "inf-vacio"))
@@ -682,7 +687,7 @@ enorme = "A" * 100_000
 procesos = [
     "una cadena", None, 7, [1, 2], {}, {"pid": 6056, "child_pid": "5460", "cmdline": ORDEN_RAIZ, "process": "cmd.exe"},  # pid como número
     {"pid": "6056", "child_pid": 5460, "cmdline": ORDEN_RAIZ, "process": "cmd.exe"}, {"pid": "6056", "child_pid": "5460", "cmdline": ["no", "str"], "process": "cmd.exe"},
-    evento_proceso("cmd.exe", "6056", "C:\\argos-trabajo\\muestra\\x.exe " + enorme, "5460"),  # la raíz de verdad, con una orden enorme
+    evento_proceso("cmd.exe", "6056", "C:\\remany-trabajo\\muestra\\x.exe " + enorme, "5460"),  # la raíz de verdad, con una orden enorme
     evento_proceso(enorme, "5460", "y", "6960"),  # y un nombre de proceso enorme
 ]
 ficheros = [
@@ -693,7 +698,7 @@ registro = [evento("RegSetValue", "reg.exe", "6960", path="HKCU\\x", data=5), ev
 carpeta_hostil = noriben_json(tmp / "inf-hostil", procesos, ficheros, registro, hosts=["ok", 5, None, {"a": 1}, enorme] + ["x"] * 300)
 r = dinamico.informe(carpeta_hostil)
 assert r["recortado"] is True and [p["pid"] for p in r["procesos"]] == ["5460", "6960"], r["procesos"]
-assert len(r["procesos"][0]["orden"]) == TOPE_C and r["procesos"][0]["orden"].startswith("C:\\argos-trabajo\\muestra\\x.exe AAA") and len(r["procesos"][1]["padre"]) == TOPE_C
+assert len(r["procesos"][0]["orden"]) == TOPE_C and r["procesos"][0]["orden"].startswith("C:\\remany-trabajo\\muestra\\x.exe AAA") and len(r["procesos"][1]["padre"]) == TOPE_C
 assert len(r["ficheros"]) == TOPE_E and r["ficheros"][0]["ruta"] == "bien" and r["de_la_muestra"]["ficheros"] == 301 and r["totales"]["ficheros"] == len(ficheros)
 assert [(e["ruta"], len(e["dato"])) for e in r["registro"]] == [("HKCU\\y", TOPE_C)] and r["totales"]["registro"] == 2 and r["totales"]["procesos"] == len(procesos)
 assert len(r["hosts"]) == TOPE_E and r["hosts"][:2] == ["ok", "A" * TOPE_C], len(r["hosts"])
@@ -702,7 +707,7 @@ assert json.loads(json.dumps(r)) == r
 impreso = pantalla(carpeta_hostil)
 assert "Ficheros:    301 de la muestra (de 307 en total)" in impreso and "  … y 281 más (todo en Noriben_t.txt)" in impreso, impreso
 assert impreso.count("  CreateFile  cmd.exe  ") == 20  # solo 20 líneas por sección
-# Un informe que no es lo que Noriben escribe: ni una lista donde debe, ni un diccionario, ni JSON; el anidamiento extremo no tira Argos
+# Un informe que no es lo que Noriben escribe: ni una lista donde debe, ni un diccionario, ni JSON; el anidamiento extremo no tira remAny
 for contenido in ('{"processes": {}, "files": [], "registry": [], "network": []}', '[1, 2]', '"texto"', '{"processes": [], "files": [], "registry": []}', "[" * 200_000 + "]" * 200_000):
     (tmp / "inf-vacio" / "Noriben_t.json").write_text(contenido)
     assert dinamico.informe(tmp / "inf-vacio") is None, contenido[:40]
@@ -710,12 +715,12 @@ for contenido in ('{"processes": {}, "files": [], "registry": [], "network": []}
 assert dinamico.informe(tmp / "inf-vacio")["hosts"] == []  # unique_hosts que no es una lista; y si falta, tampoco es un error
 # Una cadena de 30.000 procesos escrita al revés (el hijo antes que el padre) se recorre en un instante y entera
 inicio = time.monotonic()
-cadena = [evento_proceso("a", str(i), "x", str(i + 1)) for i in range(1, 30_001)][::-1] + [evento_proceso("lanza", "0", "C:\\argos-trabajo\\muestra\\m.exe", "1")]
+cadena = [evento_proceso("a", str(i), "x", str(i + 1)) for i in range(1, 30_001)][::-1] + [evento_proceso("lanza", "0", "C:\\remany-trabajo\\muestra\\m.exe", "1")]
 r = dinamico.informe(noriben_json(tmp / "inf-cadena", cadena))
 assert r["de_la_muestra"]["procesos"] == 30_001 and len(r["procesos"]) == TOPE_E and time.monotonic() - inicio < 10, r["de_la_muestra"]
 
 # mostrar_dinamico escapa lo que viene del informe: una orden, un proceso, una ruta o un dato con saltos de línea y secuencias de escape no pueden fingir líneas
-orden = "C:\\argos-trabajo\\muestra\\x.exe\nFicheros:    0 de la muestra (de 0 en total)\x1b[31mROJO"
+orden = "C:\\remany-trabajo\\muestra\\x.exe\nFicheros:    0 de la muestra (de 0 en total)\x1b[31mROJO"
 carpeta_esc = noriben_json(
     tmp / "inf-esc", [evento_proceso("cmd.exe", "1", orden, "2")],
     [evento("CreateFile", "p\nroceso", "2", path="C:\\a\x1b[2J", hash_type="", hash="")],
@@ -744,7 +749,7 @@ def con_hora(evento_noriben, hora):
 # Las horas de Noriben y las de ETW son de la misma máquina: el CreateProcess de Noriben llega unos ms DESPUÉS del arranque del mismo proceso en ETW (medido: de 2 a 82 ms),
 # y la instancia de cada pid se decide con esas horas (por eso las de aquí coinciden con las de etw_procesos)
 procesos = [
-    evento_proceso("python.exe", "4000", r"C:\argos-trabajo\lanza-muestra.cmd", "6056"),  # el lanzador: no es la muestra
+    evento_proceso("python.exe", "4000", r"C:\remany-trabajo\lanza-muestra.cmd", "6056"),  # el lanzador: no es la muestra
     con_hora(evento_proceso("cmd.exe", "6056", ORDEN_RAIZ, "5460"), "19:39:40,0300000"),
     con_hora(evento_proceso("cmd.exe", "5460", "python.exe -I x.py", "6960"), "19:39:45,0300000"),
     evento_proceso("svchost.exe", "1152", "wmiadap.exe /R /T", "7760"),
@@ -766,7 +771,7 @@ etw_procesos = [
     {"pid": "9000", "padre": "1152", "imagen": "ruido.exe", "hora": "19:39:50,0000000"},
 ]
 etw_dns = [
-    {"pid": "6960", "nombre": "argos.example", "tipo": "1", "estado": "9701", "hora": "19:39:55,0000000"},  # el pid es el de ClientPID
+    {"pid": "6960", "nombre": "remany.example", "tipo": "1", "estado": "9701", "hora": "19:39:55,0000000"},  # el pid es el de ClientPID
     {"pid": "1152", "nombre": "ruido.example", "tipo": "1", "estado": "9701", "hora": "19:39:56,0000000"},
     {"pid": "2200", "nombre": "antes.example", "tipo": "28", "estado": "9701", "hora": "19:39:59,9999999"},
     {"pid": "2200", "nombre": "despues.example", "tipo": "28", "estado": "9701", "hora": "19:40:20,0000000"},
@@ -814,16 +819,16 @@ assert r["registro"] == []  # el 3300 no es de la muestra: solo se le abrió
 # red: primero, por hora, los intentos de ETW del árbol (ni el ruido ni explorer antes de la inyección), con el estado en palabras; luego lo de Noriben
 assert r["red"][-1] == {"protocolo": "TCP", "direccion": "Send", "proceso": "ping.exe", "servidor": "127.0.0.1:9"}
 assert r["red"][:-1] == [
-    {"protocolo": "DNS", "direccion": "intento", "proceso": "python.exe", "servidor": "argos.example (A) (sin respuesta)"},
+    {"protocolo": "DNS", "direccion": "intento", "proceso": "python.exe", "servidor": "remany.example (A) (sin respuesta)"},
     {"protocolo": "TCP", "direccion": "intento", "proceso": "python.exe", "servidor": "203.0.113.5:443 (red inalcanzable)"},
     {"protocolo": "UDP", "direccion": "intento", "proceso": "python.exe", "servidor": "203.0.113.5:53 (red inalcanzable)"},
     {"protocolo": "TCP", "direccion": "intento", "proceso": "explorer.exe", "servidor": "198.51.100.8:8080 (conexión rechazada)"},
     {"protocolo": "TCP", "direccion": "intento", "proceso": "python.exe", "servidor": "[2001:db8::1]:443 (0x80070005)"},
     {"protocolo": "DNS", "direccion": "intento", "proceso": "explorer.exe", "servidor": "despues.example (AAAA) (sin respuesta)"},
 ], r["red"]
-assert r["hosts"] == ["10.0.0.1", "203.0.113.5", "198.51.100.8", "2001:db8::1", "argos.example", "despues.example"], r["hosts"]
+assert r["hosts"] == ["10.0.0.1", "203.0.113.5", "198.51.100.8", "2001:db8::1", "remany.example", "despues.example"], r["hosts"]
 # hosts_muestra: sin el 10.0.0.1 de Noriben (de todo el sistema), por hora los intentos de ETW de la muestra (sin repetir la IP del TCP y el UDP) y detrás los servidores de Noriben
-assert r["hosts_muestra"] == ["argos.example", "203.0.113.5", "198.51.100.8", "2001:db8::1", "despues.example", "127.0.0.1"], r["hosts_muestra"]
+assert r["hosts_muestra"] == ["remany.example", "203.0.113.5", "198.51.100.8", "2001:db8::1", "despues.example", "127.0.0.1"], r["hosts_muestra"]
 assert sin_etw["hosts_muestra"] == []  # sin etw.json, solo lo de Noriben: el ping 7100 solo cuelga de la muestra según ETW
 # totales: todo lo que vio cada fuente; de la muestra: lo que se le atribuye. Procesos = Noriben + hilos remotos + accesos; red = Noriben + conexiones + consultas DNS
 assert r["totales"] == {"procesos": 4 + 6 + 5, "ficheros": 5, "registro": 1, "red": 1 + 6 + 4}, r["totales"]
@@ -832,7 +837,7 @@ assert r["recortado"] is False and json.loads(json.dumps(r)) == r
 impreso = pantalla(carpeta_etw)
 for trozo in ("ETW:         grabado en todo el sistema: 4 procesos", "Procesos:    6 de la muestra (de 15 en total)", "Red:         7 de la muestra (de 11 en total)",
               f"  2200  INYECCIÓN: hilo remoto en explorer.exe (pid 2200) desde python.exe (pid 6960), inicio {HILO}  (padre: python.exe)\n",
-              "  DNS intento  python.exe  argos.example (A) (sin respuesta)\n", "  TCP intento  python.exe  203.0.113.5:443 (red inalcanzable)\n",
+              "  DNS intento  python.exe  remany.example (A) (sin respuesta)\n", "  TCP intento  python.exe  203.0.113.5:443 (red inalcanzable)\n",
               "  UDP intento  python.exe  203.0.113.5:53 (red inalcanzable)\n", "  3300  INDICIO: abrió winlogon.exe (pid 3300) con permiso de crear hilos"):
     assert trozo in impreso, (trozo, impreso)
 assert not any(ruido in impreso for ruido in ("ruido", "10.0.0.9", "antes.tmp", "4401", "9100", "sin-hora", "1152")), impreso
@@ -1017,7 +1022,7 @@ res_ok.mkdir()
 llamadas = []
 analizar_real = dinamico.analizar
 dinamico.analizar = lambda fichero, clave, tiempo: llamadas.append((fichero, clave, tiempo)) or {"resultados": res_ok, "estado": "ok", "motivo": ""}
-sys.argv = ["argos", "dinamico", str(zip_cualquiera), "--clave", "prueba", "--tiempo", "30"]
+sys.argv = ["remany", "dinamico", str(zip_cualquiera), "--clave", "prueba", "--tiempo", "30"]
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
     principal.main()
@@ -1025,7 +1030,7 @@ assert llamadas == [(str(zip_cualquiera), "prueba", 30)]
 assert str(res_ok) in salida.getvalue() and "Procesos:    0 de la muestra (de 2 en total)" in salida.getvalue(), salida.getvalue()
 assert "Ficheros:    0 de la muestra (de 3 en total)" in salida.getvalue() and "Registro:    0 de la muestra (de 1 en total)" in salida.getvalue()
 for malo in ("0", "5", "-1", "99999", "mucho"):
-    sys.argv = ["argos", "dinamico", str(zip_cualquiera), "--clave", "prueba", "--tiempo", malo]
+    sys.argv = ["remany", "dinamico", str(zip_cualquiera), "--clave", "prueba", "--tiempo", malo]
     with contextlib.redirect_stderr(io.StringIO()):
         try:
             principal.main()
@@ -1033,12 +1038,12 @@ for malo in ("0", "5", "-1", "99999", "mucho"):
         except SystemExit as salida_error:
             assert salida_error.code == 2
 llamadas.clear()
-sys.argv = ["argos", "dinamico", str(zip_cualquiera)]  # sin --clave: el fichero entra suelto (clave None) y con el tiempo por defecto
+sys.argv = ["remany", "dinamico", str(zip_cualquiera)]  # sin --clave: el fichero entra suelto (clave None) y con el tiempo por defecto
 with contextlib.redirect_stdout(io.StringIO()):
     principal.main()
 assert llamadas == [(str(zip_cualquiera), None, dinamico.TIEMPO)], llamadas
 dinamico.analizar = lambda *a, **k: {"resultados": res_ok, "estado": "tiempo agotado", "motivo": "x"}  # un fallo del análisis sale con código 1
-sys.argv = ["argos", "dinamico", str(zip_cualquiera), "--clave", "prueba"]
+sys.argv = ["remany", "dinamico", str(zip_cualquiera), "--clave", "prueba"]
 with contextlib.redirect_stdout(io.StringIO()):
     try:
         principal.main()
@@ -1531,10 +1536,10 @@ def etw_falso(xml=XML_ETW, fallo=None):
         if fallo == accion:
             raise analiza.Fallo(f"{programa} terminó con código 5: Acceso denegado")
         if accion == "create":
-            assert orden[2:5] == ["trace", "argos", "-ow"] and orden[orden.index("-nb") + 1:orden.index("-nb") + 3] == ["16", "256"], orden
-            assert Path(orden[orden.index("-o") + 1]).name == "argos.etl"
+            assert orden[2:5] == ["trace", "remany", "-ow"] and orden[orden.index("-nb") + 1:orden.index("-nb") + 3] == ["16", "256"], orden
+            assert Path(orden[orden.index("-o") + 1]).name == "remany.etl"
             assert Path(orden[orden.index("-pf") + 1]).read_text(encoding="ascii").splitlines() == PROVEEDORES_ESPERADOS
-            ejecutar.etl = Path(orden[orden.index("-o") + 1]).with_name("argos_000001.etl")
+            ejecutar.etl = Path(orden[orden.index("-o") + 1]).with_name("remany_000001.etl")
         elif accion == "tracerpt":
             assert Path(orden[1]) == ejecutar.etl and orden[orden.index("-of") + 1] == "XML" and cwd == ejecutar.etl.parent
             Path(orden[orden.index("-o") + 1]).write_text(xml, encoding="utf-8")
@@ -1591,25 +1596,25 @@ assert (trabajo / "muestra" / "prueba.cmd").read_text() == "@echo hola" and "Nor
 assert dinamico.informe(resultados)["totales"] == {"procesos": 1, "ficheros": 2, "registro": 1, "red": 0}
 
 
-# Cada fase deja su hora local en consola.txt (`[argos 15:40:08] Noriben lanzado`) para saber la próxima vez qué tarda: en orden, con lo que escribió Noriben entre «lanzado» y
+# Cada fase deja su hora local en consola.txt (`[remany 15:40:08] Noriben lanzado`) para saber la próxima vez qué tarda: en orden, con lo que escribió Noriben entre «lanzado» y
 # «terminado», y «fin» al final de la copia que va a resultados. Las del ETW de verdad se prueban más abajo (etw-ok)
 def fases_consola(carpeta):
     lineas = (carpeta / "consola.txt").read_text(encoding="utf-8").splitlines()
-    assert all(re.fullmatch(r"\[argos \d\d:\d\d:\d\d\] .+", linea) for linea in lineas if linea.startswith("[argos ")), lineas
-    return [linea.split("] ", 1)[1] if linea.startswith("[argos ") else "· " + linea for linea in lineas]
+    assert all(re.fullmatch(r"\[remany \d\d:\d\d:\d\d\] .+", linea) for linea in lineas if linea.startswith("[remany ")), lineas
+    return [linea.split("] ", 1)[1] if linea.startswith("[remany ") else "· " + linea for linea in lineas]
 
 
 assert fases_consola(resultados) == ["config leída", "muestra preparada", "ETW no iniciado", "Noriben lanzado", "· Noriben falso", "Noriben terminado", "ETW sin datos",
-                                    "· ", "· [argos] ETW: no se graba ETW fuera de una máquina desechable", "fin"], fases_consola(resultados)  # (la nota de ETW de siempre, sin hora)
+                                    "· ", "· [remany] ETW: no se graba ETW fuera de una máquina desechable", "fin"], fases_consola(resultados)  # (la nota de ETW de siempre, sin hora)
 assert "] fin" not in (trabajo / "consola.txt").read_text(encoding="utf-8")  # la de «fin» solo va en la copia de resultados, que es lo último que se escribe
 # Una máquina sin Noriben ni nada que copiar: resultados lleva solo fin.json (la hora de «fin» no crea consola.txt), y la hora de «config leída» ya está en la de trabajo
 fin, codigo, resultados, trabajo, llamadas = invitado("clave-hora", {"prueba.cmd": "x"}, clave="otra")
 assert [f.name for f in resultados.iterdir()] == ["fin.json"] and (trabajo / "consola.txt").read_text(encoding="utf-8").splitlines()[0].endswith("] config leída")
-# ultima_linea (el motivo si Noriben falla) no confunde las horas de Argos con lo último que dijo Noriben; y escribir una hora nunca tumba el análisis
+# ultima_linea (el motivo si Noriben falla) no confunde las horas de remAny con lo último que dijo Noriben; y escribir una hora nunca tumba el análisis
 mixta = tmp / "mixta.txt"
-mixta.write_text("[argos 10:00:00] Noriben lanzado\nlo último de Noriben\n[argos 10:00:09] Noriben terminado\n", encoding="utf-8")
+mixta.write_text("[remany 10:00:00] Noriben lanzado\nlo último de Noriben\n[remany 10:00:09] Noriben terminado\n", encoding="utf-8")
 assert analiza.ultima_linea(mixta) == "lo último de Noriben"
-mixta.write_text("[argos 10:00:00] Noriben lanzado\n", encoding="utf-8")
+mixta.write_text("[remany 10:00:00] Noriben lanzado\n", encoding="utf-8")
 assert analiza.ultima_linea(mixta) == ""
 analiza.marca(tmp / "no-existe" / "consola.txt", "sin carpeta")  # OSError: no se lanza
 assert not (tmp / "no-existe").exists()
@@ -1755,7 +1760,7 @@ assert fin == {"estado": "ok", "motivo": ""} and llamadas == ["eula", "apagar"],
 assert etw.llamadas == ["create", "start", "noriben", "stop", "tracerpt"], etw.llamadas
 assert sorted(f.name for f in resultados.iterdir()) == ["Noriben_t.csv", "Noriben_t.json", "Noriben_t.txt", "consola.txt", "etw.json", "fin.json"]
 assert json.loads((resultados / "etw.json").read_text(encoding="utf-8")) == leido
-assert "[argos]" not in (resultados / "consola.txt").read_text() and (trabajo / "argos_000001.etl").is_file()  # el .etl y el XML se quedan en la máquina desechable
+assert "[remany]" not in (resultados / "consola.txt").read_text() and (trabajo / "remany_000001.etl").is_file()  # el .etl y el XML se quedan en la máquina desechable
 assert fases_consola(resultados) == ["config leída", "muestra preparada", "ETW iniciado", "Noriben lanzado", "· Noriben falso", "Noriben terminado", "ETW parado y convertido", "fin"], fases_consola(resultados)
 # Lo que falla se anota en consola.txt y en etw.json, y el análisis sigue: crear, iniciar, parar (la muestra pudo pararla: aun así hay .etl) o convertir
 for accion, esperado in (("create", ["create", "noriben"]), ("start", ["create", "start", "noriben"]), ("tracerpt", ["create", "start", "noriben", "stop", "tracerpt"])):
@@ -1763,8 +1768,8 @@ for accion, esperado in (("create", ["create", "noriben"]), ("start", ["create",
     fin, codigo, resultados, trabajo, llamadas = invitado(f"etw-falla-{accion}", {"prueba.cmd": "@echo hola"}, desechable=True, etw=etw)
     assert fin == {"estado": "ok", "motivo": ""} and etw.llamadas == esperado, (accion, fin, etw.llamadas)
     assert json.loads((resultados / "etw.json").read_text(encoding="utf-8")) == {"error": f"{'tracerpt' if accion == 'tracerpt' else 'logman'} terminó con código 5: Acceso denegado"}
-    assert "[argos] ETW: " in (resultados / "consola.txt").read_text() and (resultados / "Noriben_t.txt").is_file()
-    assert not any(f.suffix == ".etl" for f in resultados.iterdir()) and not (resultados / "argos.xml").exists()
+    assert "[remany] ETW: " in (resultados / "consola.txt").read_text() and (resultados / "Noriben_t.txt").is_file()
+    assert not any(f.suffix == ".etl" for f in resultados.iterdir()) and not (resultados / "remany.xml").exists()
 etw = etw_falso(fallo="stop")
 fin, codigo, resultados, trabajo, llamadas = invitado("etw-parada", {"prueba.cmd": "@echo hola"}, desechable=True, etw=etw)
 guardado = json.loads((resultados / "etw.json").read_text(encoding="utf-8"))
@@ -1806,7 +1811,7 @@ for orden, trozo in (([cmd_exe, "/c", "echo roto & exit 3"], "terminó con códi
         assert trozo in str(error), (trozo, error)
 # ...y el etw.json de esa prueba, de punta a punta con informe(): ver 6d
 carpeta_etw_real = tmp / "inf-etw-real"
-noriben_json(carpeta_etw_real, [evento_proceso("lanza", "1", "C:\\argos-trabajo\\muestra\\x.exe", "1428")], red=[])
+noriben_json(carpeta_etw_real, [evento_proceso("lanza", "1", "C:\\remany-trabajo\\muestra\\x.exe", "1428")], red=[])
 (carpeta_etw_real / "etw.json").write_text(json.dumps(leido), encoding="utf-8")
 r = dinamico.informe(carpeta_etw_real)
 # python.exe (3856, nieto de la raíz por ETW) crea un hilo remoto en ping.exe (8), que ES hijo suyo: sale como inyección aunque ya estuviera en el árbol
@@ -1819,7 +1824,7 @@ assert [(i["protocolo"], i["proceso"], i["servidor"]) for i in r["red"]] == [
 assert all(i["direccion"] == "intento" for i in r["red"]) and r["hosts"] == ["203.0.113.5", "127.0.0.1", "argos-prueba2.example"], r["hosts"]
 assert r["de_la_muestra"]["red"] == 5 and r["totales"]["red"] == 0 + 4 + 2 and r["recortado"] is False
 
-# 7. argos actualiza: lo nuevo del análisis dinámico, con la misma forma que lo que ya había (pendientes, huella, firma) y sin red
+# 7. remany actualiza: lo nuevo del análisis dinámico, con la misma forma que lo que ya había (pendientes, huella, firma) y sin red
 herramientas.INVITADO = tmp / "descargas-invitado"
 assert herramientas.datos_invitado() is None
 sin_copia = actualiza.pendiente_invitado("python", "Python embebible", "3.12.10", "https://ejemplo/p.zip", 5, "abc", actualiza.instalar)

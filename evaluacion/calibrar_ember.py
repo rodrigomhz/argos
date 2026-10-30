@@ -1,12 +1,12 @@
-"""Calibra el umbral de EMBER2024_PE con el test de EMBER2024 (Argos, hito 7, paso 7.2).
+"""Calibra el umbral de EMBER2024_PE con el test de EMBER2024 (remAny, hito 7, paso 7.2).
 
-Uso (Windows, venv de Argos; -I porque lee datos descargados):
+Uso (Windows, venv de remAny; -I porque lee datos descargados):
     C:\\Users\\rodri\\venvs\\argos\\Scripts\\python.exe -I calibrar.py [descargar|puntuar|calcular|todo]
 
 Etapas, todas idempotentes (relanzar no repite lo ya hecho):
   descargar  thrember.download_dataset: test de Win32, Win64 y Dot_Net + challenge, en datos/ (solo caracteristicas, no hay ficheros PE)
   puntuar    vectoriza cada registro con PEFeatureExtractor.process_raw_features y puntua con el MISMO modelo y el MISMO modo que
-             argos/ember.py (Booster.predict sobre float32; predict_sample hace feature_vector = process_raw_features(raw_features(bytes)))
+             remany/ember.py (Booster.predict sobre float32; predict_sample hace feature_vector = process_raw_features(raw_features(bytes)))
   calcular   umbrales al 1 % y 0,1 % de FPR, TPR, AUC, challenge, deriva semanal -> calibracion.json
 
 El script vive fuera de datos/ a proposito: nada de lo descargado se importa ni se ejecuta.
@@ -29,8 +29,8 @@ DATOS = AQUI / "datos"  # jsonl descomprimidos del dataset
 PARCIALES = AQUI / "parciales"  # una puntuacion por jsonl (.npz) + medidas.json
 MEDIDAS = PARCIALES / "medidas.json"
 SALIDA = AQUI / "calibracion.json"
-MODELO = Path.home() / "argos-datos" / "modelos" / "EMBER2024_PE.model"
-SHA256_MODELO = "4252027863492ac138785c8c18576f43dad77d00faddc14e8c0072e8db419f99"  # el de argos/ember.py
+MODELO = Path.home() / "remany-datos" / "modelos" / "EMBER2024_PE.model"
+SHA256_MODELO = "4252027863492ac138785c8c18576f43dad77d00faddc14e8c0072e8db419f99"  # el de remany/ember.py
 TIPOS = ("Win32", "Win64", "Dot_Net")  # lo que cubre el modelo PE
 INICIO = dt.date(2023, 9, 24)  # domingo de la semana 0 del dataset; el test son las semanas 52 a 63
 OBJETIVOS = {"1%": 0.01, "0.1%": 0.001}
@@ -143,7 +143,7 @@ def puntuar():
     if not pendientes:
         return
     sha = hashlib.sha256(MODELO.read_bytes()).hexdigest()
-    assert sha == SHA256_MODELO, f"el modelo no es el de argos/ember.py: {sha}"
+    assert sha == SHA256_MODELO, f"el modelo no es el de remany/ember.py: {sha}"
     _iniciar()
     assert _MOD.num_feature() == _EXT.dim, (_MOD.num_feature(), _EXT.dim)
     pendientes.sort(key=lambda f: -f.stat().st_size)  # los grandes primero: el reparto entre procesos queda mas parejo
@@ -255,7 +255,7 @@ def calcular():
     res["test"]["umbrales"] = {k: v | {"0.5": _en(0.5, ben[k], mal[k])} for k, v in res["test"]["umbrales"].items()}
     res["test"]["auc"] = {k: _auc(T["label"][m & (T["label"] >= 0)], T["score"][m & (T["label"] >= 0)]) for k, m in sub.items()}
 
-    # umbral unico del conjunto PE aplicado a cada tipo: lo que ve Argos, que tiene un solo umbral
+    # umbral unico del conjunto PE aplicado a cada tipo: lo que ve remAny, que tiene un solo umbral
     t_pe = {o: res["test"]["umbrales"]["PE"][o]["umbral"] for o in OBJETIVOS}
     res["test"]["umbral_pe_aplicado_a_cada_tipo"] = {o: {k: _en(t_pe[o], ben[k], mal[k]) for k in sub} for o in OBJETIVOS}
 
@@ -307,7 +307,7 @@ def calcular():
         ch["por_periodo_PE"][nombre] = {"n": int(len(s))} | {f"detectado_{o}": float(np.mean(s >= t_pe[o])) for o in OBJETIVOS}
     res["challenge"] = ch
 
-    # las dos puntuaciones medidas con Argos (redondeadas a 2 decimales: se da tambien el margen +-0,005)
+    # las dos puntuaciones medidas con remAny (redondeadas a 2 decimales: se da tambien el margen +-0,005)
     res["puntuaciones_argos"] = {}
     for nombre, s in (("notepad.exe", 0.03), ("AZORult", 0.93)):
         res["puntuaciones_argos"][nombre] = {

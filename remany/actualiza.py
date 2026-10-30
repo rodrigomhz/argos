@@ -24,8 +24,8 @@ from pathlib import Path
 import capa.version
 import pyzipper
 
-from argos import ember, estatico, herramientas, listas
-from argos.estatico import CLAVE_REGLAS, REGLAS, REGLAS_ASSET, REGLAS_ZIP
+from remany import DATOS, clave_de_api, ember, estatico, herramientas, listas
+from remany.estatico import CLAVE_REGLAS, REGLAS, REGLAS_ASSET, REGLAS_ZIP
 
 # La última versión publicada de YARA Forge (paquete "core"), por la API de GitHub y sin cuenta
 API_YARA_FORGE = "https://api.github.com/repos/YARAHQ/yara-forge/releases/latest"
@@ -33,12 +33,12 @@ API_YARA_FORGE = "https://api.github.com/repos/YARAHQ/yara-forge/releases/latest
 API_DIE = "https://api.github.com/repos/horsicq/DIE-engine/releases/latest"
 # El nombre del zip de Windows cambia con la versión: die_win64_portable_3.21_x64.zip
 ZIP_DIE = r"die_win64_portable_[\d.]+_x64\.zip"
-# capa (Mandiant, Apache-2.0) llega con Argos por pip (flare-capa), pero el paquete no trae sus reglas ni sus firmas FLIRT: se bajan de los repositorios
+# capa (Mandiant, Apache-2.0) llega con remAny por pip (flare-capa), pero el paquete no trae sus reglas ni sus firmas FLIRT: se bajan de los repositorios
 # oficiales y SIEMPRE del tag de la librería instalada, porque unas reglas más nuevas pueden usar funciones que esta librería no entiende. {} = el tag, p. ej. v9.4.0
 URL_REGLAS_CAPA = "https://codeload.github.com/mandiant/capa-rules/zip/refs/tags/{}"
 API_FIRMAS_CAPA = "https://api.github.com/repos/mandiant/capa/contents/sigs?ref={}"
-# Lo que corre dentro del Espacio aislado (hito 6, argos/dinamico.py). Ninguna de las tres se puede redistribuir con el repositorio: las baja este comando
-# Python embebible (python.org, PSF License): la misma versión menor que el venv de Argos (3.12). python.org solo publica el MD5 del zip (coincide con el
+# Lo que corre dentro del Espacio aislado (hito 6, remany/dinamico.py). Ninguna de las tres se puede redistribuir con el repositorio: las baja este comando
+# Python embebible (python.org, PSF License): la misma versión menor que el venv de remAny (3.12). python.org solo publica el MD5 del zip (coincide con el
 # de esta descarga); la SHA-256 es la medida al bajarlo por primera vez. Sus ejecutables llevan firma de la Python Software Foundation (comprobada a mano)
 PYTHON_VERSION = "3.12.10"
 URL_PYTHON = f"https://www.python.org/ftp/python/{PYTHON_VERSION}/python-{PYTHON_VERSION}-embed-amd64.zip"
@@ -69,7 +69,7 @@ ESPERA = 30  # segundos sin recibir nada antes de rendirse (no es el tiempo tota
 ESPERA_AVISO = 5  # lo mismo para el aviso de antes de analizar: no debe hacer esperar al análisis
 CADA = 24 * 3600  # segundos entre dos comprobaciones del aviso
 VERSION_REGLAS = REGLAS / "version.txt"
-ULTIMA_COMPROBACION = REGLAS.parent / "ultima-comprobacion"  # en argos-datos, junto a reglas y listas; solo importa su fecha
+ULTIMA_COMPROBACION = DATOS / "ultima-comprobacion"  # junto a reglas y listas; solo importa su fecha
 
 # Un dato desactualizado o ausente: lo que hace falta para avisar (nombre, motivo, tamaño) y para descargarlo (url, destino)
 # version solo la llevan las reglas y las herramientas: es lo que se anota al terminar
@@ -273,7 +273,7 @@ def pendiente_lista(nombre, fichero, url, espera, instalador=None):
 
 def clave_abusech():
     """La Auth-Key de abuse.ch (la misma del modo conectado) o "" si no está puesta."""
-    return (os.environ.get("ARGOS_ABUSECH_KEY") or "").strip()
+    return clave_de_api("REMANY_ABUSECH_KEY")
 
 
 def comprobar(sin_circl, espera=ESPERA):
@@ -294,7 +294,7 @@ def comprobar(sin_circl, espera=ESPERA):
                 if error.code not in (401, 403):
                     raise
                 # sin url ni clave en el texto, y sin encadenar el error (que lleva la url)
-                raise OSError(f"{nombre} no acepta la clave de ARGOS_ABUSECH_KEY (HTTP {error.code}): revísala en https://auth.abuse.ch/") from None
+                raise OSError(f"{nombre} no acepta la clave de REMANY_ABUSECH_KEY (HTTP {error.code}): revísala en https://auth.abuse.ch/") from None
     if not sin_circl:
         pendientes.append(pendiente_lista("CIRCL", listas.CIRCL, URL_CIRCL, espera))
     # Las herramientas, al final: si una falla (p. ej. Defender bloquea la descarga), lo demás ya está al día
@@ -314,11 +314,11 @@ def descomprimir(ruta_zip, carpeta):
     """Descomprime un zip en carpeta; si alguna ruta de dentro se saliese de ella, no extrae nada."""
     try:
         z = zipfile.ZipFile(ruta_zip)
-    except zipfile.BadZipFile as error:  # no es un OSError, y sin esto «argos actualiza» acabaría con una traza
+    except zipfile.BadZipFile as error:  # no es un OSError, y sin esto «remany actualiza» acabaría con una traza
         # Un zip cortado no tiene directorio central (está al final): es lo que da la integridad cuando la descarga no anuncia su tamaño
         raise OSError(f"el zip descargado está cortado o corrupto: {error}") from error
     except OSError as error:  # Windows Defender lo borra o lo bloquea al terminar de escribirlo si lo detecta como amenaza
-        raise OSError(f"no se pudo abrir el zip recién descargado (¿lo ha bloqueado Windows Defender? Argos no cambia sus ajustes): {error}") from error
+        raise OSError(f"no se pudo abrir el zip recién descargado (¿lo ha bloqueado Windows Defender? remAny no cambia sus ajustes): {error}") from error
     with z:
         base = carpeta.resolve()
         for nombre in z.namelist():  # el nombre lo escribe quien hizo el zip: "../x" o "C:/x" escaparían de la carpeta
@@ -350,8 +350,8 @@ def instalar(p, progreso=None, preparar=None):
 
 
 def preparar_python(carpeta):
-    """Al Python embebible le añade pyzipper y su dependencia (Cryptodome, de pycryptodomex), copiados del venv de Argos: el invitado los necesita para abrir el zip AES."""
-    # Por qué copiar del venv y no bajar de PyPI: ya están instalados (pyzipper es dependencia de Argos y arrastra pycryptodomex), son los que Argos usa y
+    """Al Python embebible le añade pyzipper y su dependencia (Cryptodome, de pycryptodomex), copiados del venv de remAny: el invitado los necesita para abrir el zip AES."""
+    # Por qué copiar del venv y no bajar de PyPI: ya están instalados (pyzipper es dependencia de remAny y arrastra pycryptodomex), son los que remAny usa y
     # prueba, no hay otra descarga que verificar y la licencia (pyzipper MIT; pycryptodomex BSD y dominio público) permite copiarlos: sus dist-info, con
     # las licencias, van con ellos. Cryptodome trae sus .pyd cp37-abi3 win_amd64, que valen para este Python 3.12 de 64 bits
     # ponytail: vale mientras el venv sea Windows de 64 bits (el embebible es amd64). Con otra arquitectura habría que bajar las ruedas de PyPI para la del invitado
@@ -433,11 +433,11 @@ def instalar_malwarebazaar(p, progreso=None):
                     elif linea.strip():
                         # Mejor fallar que guardar una lista que nunca encuentra nada: sin la línea de columnas no se sabe cuál es cada columna
                         if not columnas:
-                            raise OSError("el volcado de MalwareBazaar cambió de formato (una fila antes de la línea de columnas): Argos no sabe leerlo")
+                            raise OSError("el volcado de MalwareBazaar cambió de formato (una fila antes de la línea de columnas): remAny no sabe leerlo")
                         # La huella es la 2.ª columna; el split corta antes del nombre de fichero (más a la derecha), que puede traer comillas
                         partes = linea.split(b'"', 4)
                         if len(partes) < 4 or len(partes[3]) != 64:
-                            raise OSError("el volcado de MalwareBazaar cambió de formato (una fila sin la SHA-256 donde debía): Argos no sabe leerlo")
+                            raise OSError("el volcado de MalwareBazaar cambió de formato (una fila sin la SHA-256 donde debía): remAny no sabe leerlo")
                         huellas.write(partes[3] + b"\n")
                         filas += 1
             if not filas:  # una lista vacía sustituiría a una buena
@@ -497,7 +497,7 @@ def instalar_indicadores(p, progreso=None, formato=None):
                     elif linea.strip():
                         # Mejor fallar que guardar una lista que nunca encuentra nada: sin la línea de columnas no se sabe cuál es cada columna
                         if not con_columnas:
-                            raise OSError(f"el volcado de {p.nombre} cambió de formato (una fila antes de la línea de columnas): Argos no sabe leerlo")
+                            raise OSError(f"el volcado de {p.nombre} cambió de formato (una fila antes de la línea de columnas): remAny no sabe leerlo")
                         try:
                             # csv fila a fila: unas comillas rotas en una fila no se tragan las siguientes. skipinitialspace: ThreatFox separa con «", "»
                             fila = leer(next(csv.reader([linea], skipinitialspace=True), []))
@@ -513,7 +513,7 @@ def instalar_indicadores(p, progreso=None, formato=None):
                             cuantas, desde = entradas.get((clave, coincide, tipo, amenaza, familia), (0, fecha))
                             entradas[clave, coincide, tipo, amenaza, familia] = (cuantas + 1, min(desde, fecha) if fecha else desde)
             if not leidas:  # una lista vacía sustituiría a una buena
-                raise OSError(f"el volcado de {p.nombre} no trae ningún dominio, IP ni URL que Argos sepa leer (¿cambió de formato?)")
+                raise OSError(f"el volcado de {p.nombre} no trae ningún dominio, IP ni URL que remAny sepa leer (¿cambió de formato?)")
             with zipfile.ZipFile(nuevo, "w", zipfile.ZIP_DEFLATED) as salida, salida.open(listas.INDICADORES, "w") as tsv:
                 tsv.write(f"{actualizada}\n# Indicadores de red leídos: {leidas}\n# clave, coincide (e: él mismo; h: su host), tipo, amenaza, familia, fecha, cuántas\n".encode())
                 for (clave, coincide, tipo, amenaza, familia), (cuantas, fecha) in sorted(entradas.items()):
@@ -539,7 +539,7 @@ def actualizar(sin_circl=False, pendientes=None, evento=None):
         print("CIRCL: omitido (--sin-circl)")
     if not clave_abusech():  # comprobar() no pregunta a las listas de abuse.ch sin clave
         omitida = ("MalwareBazaar, URLhaus y ThreatFox: omitidas (falta la clave gratuita de abuse.ch: consíguela en https://auth.abuse.ch/ "
-                   "y ponla con setx ARGOS_ABUSECH_KEY tu-clave, en una terminal nueva)")
+                   "y ponla con setx REMANY_ABUSECH_KEY tu-clave, en una terminal nueva)")
         if evento:
             evento({"estado": "mensaje", "texto": omitida})
         else:
@@ -596,4 +596,4 @@ def avisar():
         except (OSError, HTTPException) as error:  # la descarga sí la pidió el usuario: si falla, se lo dice y sigue con el análisis
             print(f"error: no se pudo actualizar: {error}")
     else:
-        print("Para actualizar cuando quieras: argos actualiza")
+        print("Para actualizar cuando quieras: remany actualiza")

@@ -14,7 +14,7 @@ from pathlib import Path, PureWindowsPath
 import pefile
 import pyzipper
 
-from argos import analisis, estatico, herramientas
+from remany import analisis, estatico, herramientas
 
 SEGURIDAD = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
 NOTA = "la reconstrucción no cambia el veredicto del análisis"
@@ -180,7 +180,7 @@ def _escribir(ruta, clave, suelto, verificado, finales, resultado):
     salida = ruta.with_name(base + (ruta.suffix if suelto and verificado else ".zip"))
     ya = [s.name for s in (salida, manifiesto) if s.exists()]
     if ya:
-        raise ErrorRecomposicion(f"ya existe {', '.join(ya)}: Argos no sobrescribe; bórralo o muévelo y repite")
+        raise ErrorRecomposicion(f"ya existe {', '.join(ya)}: remAny no sobrescribe; bórralo o muévelo y repite")
     resultado["salidas"] = [str(salida), str(manifiesto)]
     if suelto and verificado:
         with open(salida, "xb") as f:
@@ -216,7 +216,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None):
     ruta = Path(ruta).absolute()  # para que las rutas que se imprimen y van al manifiesto no dependan de la carpeta de trabajo
     suelto = clave is None
     if suelto:
-        # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de Argos (--clave es obligatoria para abrir paquetes).
+        # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de remAny (--clave es obligatoria para abrir paquetes).
         # Tampoco se abren los instaladores autoextraíbles (NSIS, Inno): en v1 son un solo componente. Y el fichero entero va a memoria, como en «estatico»
         piezas = [(ruta.name, ruta.read_bytes())]
     else:
@@ -234,7 +234,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None):
     # (nombre, antes, decisión, bytes que se quedan, motivo); todo se mide sobre los bytes finales, ya recortados, en una sola pasada del motor
     decididos = [(nombre, antes, *_decidir(antes, nombre in quitar)) for nombre, antes in piezas]
     if herramientas.cortado():  # cerrar la ventana a mitad de una recomposición: no se sigue midiendo ni se escribe nada
-        raise ErrorRecomposicion("Argos se está cerrando")
+        raise ErrorRecomposicion("remAny se está cerrando")
     informes = _informes([(nombre, final) for nombre, _, _, final, _ in decididos], sin_red)
     fichas, finales = [], []  # finales: (nombre, bytes) de lo que queda
     for (nombre, antes, decision, final, motivo), informe in zip(decididos, informes, strict=True):
@@ -251,7 +251,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None):
         "fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "estado": estado,
         "componentes": fichas,
-        # Argos propone, no quita: solo sale lo que el usuario nombre con --quitar (en un fichero suelto no hay nada que proponer)
+        # remAny propone, no quita: solo sale lo que el usuario nombre con --quitar (en un fichero suelto no hay nada que proponer)
         "propuesta": [] if suelto else [f["nombre"] for f in fichas if f["evidencias"] and f["decision"] != "quitado"],
         "salidas": [],
         "no_escrito": no_escrito,
@@ -287,7 +287,7 @@ def recomponer(ruta, clave, quitar, sin_red, avisar=None):
     finales = resultado.pop("_finales")
     if resultado["estado"] in ("VERIFICADO", "SIN VERIFICAR"):
         if herramientas.cortado():
-            raise ErrorRecomposicion("Argos se está cerrando")
+            raise ErrorRecomposicion("remAny se está cerrando")
         puerta = estatico._puerta()  # escribir la salida en el disco es lo que haría que Windows la enviase a Microsoft con el envío automático activado
         if puerta:
             resultado["no_escrito"] = estatico.motivo_puerta(puerta)

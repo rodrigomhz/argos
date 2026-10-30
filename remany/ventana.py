@@ -1,4 +1,4 @@
-"""La ventana de Argos: una página local dentro de WebView2 (pywebview), sin servidor HTTP y sin red.
+"""La ventana de remAny: una página local dentro de WebView2 (pywebview), sin servidor HTTP y sin red.
 
 El HTML va como cadena (html=), no como url=: con url pywebview levanta un servidor HTTP en 127.0.0.1 que cualquier proceso del equipo podría consultar.
 Con debug=False WebView2 no abre herramientas de desarrollo, menú contextual ni atajos del navegador (F12, Ctrl+P...).
@@ -25,13 +25,13 @@ import webview
 import webview.util
 from webview.dom import _dnd_state
 
-from argos import __version__, actualiza, analisis, enlinea, herramientas, limpieza, recomposicion, veredicto
-from argos import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
+from remany import DATOS, __version__, actualiza, analisis, enlinea, herramientas, limpieza, migrar_datos, nombres_de_clave, recomposicion, veredicto
+from remany import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 
-registro = logging.getLogger("argos")
-# argos-ventana.exe no tiene consola (pythonw: sys.stderr puede ser None), así que el registro va a un fichero. Solo lo configura main(): la terminal sigue como estaba
-REGISTRO = Path.home() / "argos-datos" / "argos-ventana.log"
-# La página oficial de descarga de WebView2 Runtime (redirige a su versión en el idioma del usuario). Solo se enseña como texto: Argos no abre nada por su cuenta
+registro = logging.getLogger("remany")
+# remany-ventana.exe no tiene consola (pythonw: sys.stderr puede ser None), así que el registro va a un fichero. Solo lo configura main(): la terminal sigue como estaba
+REGISTRO = DATOS / "remany-ventana.log"
+# La página oficial de descarga de WebView2 Runtime (redirige a su versión en el idioma del usuario). Solo se enseña como texto: remAny no abre nada por su cuenta
 URL_WEBVIEW2 = "https://developer.microsoft.com/microsoft-edge/webview2/"
 LIMITE_CLAVE = 256  # caracteres de la contraseña de un zip; la página no es de fiar y no hay motivo para aceptar más
 LIMITE_QUITAR = 200  # componentes que se pueden pedir quitar de una vez; un zip normal no llega
@@ -40,9 +40,9 @@ ESPERA_MOSTRAR = 10  # segundos: si «loaded» no ha enseñado la ventana para e
 # Las partes que el motor avisa por cada fichero, en orden (la página pinta la lista antes de que llegue la primera); el veredicto, la última
 PARTES = ("identificacion", "en_linea", *analisis.PARTES_ESTATICAS, "veredicto")
 # El título de la ventana: el de siempre y los que se ponen al acabar un análisis (Calvo no se enteraba de que había terminado)
-TITULO = "Argos"
-TITULO_FIN = "Argos — análisis terminado"
-TITULO_ERROR = "Argos — error"
+TITULO = "remAny"
+TITULO_FIN = "remAny — análisis terminado"
+TITULO_ERROR = "remAny — error"
 SEGUNDOS_PARA_SONAR = 20  # el pitido solo suena si el análisis duró más: uno más corto acaba mientras el usuario aún mira la ventana
 
 # Las rutas que WebView2 ha entregado de verdad en un soltar. La página NO puede dar una ruta a Python, pero pywebview 6.2.1 no lo garantiza por sí solo (medido):
@@ -132,14 +132,15 @@ class _FormatoSinClaves(logging.Formatter):
     def format(self, record):
         texto = super().format(record)
         for _, _, variable, _ in enlinea.SERVICIOS:
-            clave = (os.environ.get(variable) or "").strip() if variable else ""
-            if clave:
-                texto = texto.replace(clave, "***")
+            for nombre in nombres_de_clave(variable) if variable else ():  # las REMANY_ y las ARGOS_ de antes: valen las dos, y ninguna llega al fichero
+                clave = (os.environ.get(nombre) or "").strip()
+                if clave:
+                    texto = texto.replace(clave, "***")
         return texto
 
 
 def configurar_registro():
-    """El logger «argos» (y el de pywebview, con sus errores de WebView2) al fichero REGISTRO, y las excepciones sin capturar de cualquier hilo también.
+    """El logger «remany» (y el de pywebview, con sus errores de WebView2) al fichero REGISTRO, y las excepciones sin capturar de cualquier hilo también.
 
     Devuelve el manejador, o None si no se puede escribir en el fichero (la ventana abre igual).
     """
@@ -150,7 +151,7 @@ def configurar_registro():
         # ponytail: sin sitio donde escribir (carpeta de solo lectura, disco lleno...) las trazas se pierden como hasta ahora. Mejorar: avisar en la ventana
         return None
     manejador.setFormatter(_FormatoSinClaves("%(asctime)s %(levelname)s %(name)s [%(threadName)s] %(message)s"))
-    for nombre in ("argos", "pywebview"):
+    for nombre in ("remany", "pywebview"):
         logging.getLogger(nombre).addHandler(manejador)
     registro.setLevel(logging.INFO)
     # ponytail: dos ventanas abiertas a la vez pelean por el fichero y Windows no deja rotarlo mientras otro proceso lo tiene abierto (esa línea se pierde)
@@ -199,8 +200,8 @@ def parpadear(ventana):
 
 
 TEXTO_SIN_WEBVIEW2 = (
-    "Argos necesita Microsoft Edge WebView2 Runtime (y .NET Framework 4.6.2 o posterior) para abrir su ventana, y no lo encuentra.\n\n"
-    f"Instálalo desde esta página de Microsoft y vuelve a abrir Argos:\n{URL_WEBVIEW2}\n\n"
+    "remAny necesita Microsoft Edge WebView2 Runtime (y .NET Framework 4.6.2 o posterior) para abrir su ventana, y no lo encuentra.\n\n"
+    f"Instálalo desde esta página de Microsoft y vuelve a abrir remAny:\n{URL_WEBVIEW2}\n\n"
     "Puedes copiar este texto con Ctrl+C."
 )
 
@@ -328,7 +329,7 @@ class Puente:
         """Fija el fichero elegido (una ruta de fiar: del soltar o del diálogo) y avisa a la página. True si lo fijó."""
         try:
             if os.path.isdir(ruta):
-                return self._rechazar("Eso es una carpeta: Argos analiza ficheros, suelta uno solo")
+                return self._rechazar("Eso es una carpeta: remAny analiza ficheros, suelta uno solo")
             tamano = os.path.getsize(ruta)
             es_zip = pyzipper.is_zipfile(ruta)  # por el contenido, no por la extensión
         except OSError as error:
@@ -345,13 +346,13 @@ class Puente:
         return False
 
     def _enviar(self, mensaje):
-        """Manda un mensaje a la página: argos.recibir(<JSON>). El valor va SIEMPRE por json.dumps, nunca formateado a mano dentro del JS: el nombre de un fichero
+        """Manda un mensaje a la página: remany.recibir(<JSON>). El valor va SIEMPRE por json.dumps, nunca formateado a mano dentro del JS: el nombre de un fichero
         o de un miembro de un zip es del atacante, y json.dumps (ASCII puro) escapa las comillas, los saltos de línea, \\u2028 y todo lo demás."""
         cerrada = self._ventana.events.closed.is_set
         if cerrada():
             return
         try:
-            self._ventana.evaluate_js(f"argos.recibir({json.dumps(mensaje)})")
+            self._ventana.evaluate_js(f"remany.recibir({json.dumps(mensaje)})")
         except Exception:
             if not cerrada():  # con la ventana cerrándose a medias, que no pueda avisar es lo esperado
                 registro.exception("no se pudo avisar a la página")
@@ -503,7 +504,7 @@ class Puente:
             final = {"tipo": "recompone", "fase": "error", "texto": str(error)}
         except Exception:  # la traza al registro; a la página, un error genérico
             registro.exception("falló la recomposición de %s", ruta)
-            final = {"tipo": "recompone", "fase": "error", "texto": "Error inesperado durante la recomposición (la traza está en la salida de errores de Argos)"}
+            final = {"tipo": "recompone", "fase": "error", "texto": "Error inesperado durante la recomposición (la traza está en la salida de errores de remAny)"}
         finally:
             with self._cerrojo:
                 self._ocupado = False
@@ -519,16 +520,21 @@ class Puente:
 
 def pagina():
     """El HTML de ventana.html con un nonce nuevo para la CSP: solo el script y el estilo que lo llevan se ejecutan."""
-    html = files("argos").joinpath("ventana.html").read_text(encoding="utf-8")
+    html = files("remany").joinpath("ventana.html").read_text(encoding="utf-8")
     return html.replace("__NONCE__", secrets.token_urlsafe(16))
 
 
 def main(func=None, **opciones):
     """Abre la ventana y no vuelve hasta que se cierra. func y opciones (hidden=True...) son solo para la prueba de humo."""
-    configurar_registro()
-    registro.info("Argos %s: arranca la ventana", __version__)
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Rodrigo.Argos")
+        migrar_datos()  # antes del registro: escribir en DATOS la crearía vacía y la migración ya no se haría
+    except OSError as error:
+        aviso_nativo(TITULO, str(error))  # sin la ventana: seguir con una carpeta de datos vacía bajaría GB de nuevo
+        return
+    configurar_registro()
+    registro.info("remAny %s: arranca la ventana", __version__)
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Rodrigo.remAny")
     except Exception:
         pass
     # La ventana se crea oculta y se muestra al cargar, después de poner el icono: si se muestra antes, Windows usa el icono de python.exe en la barra de tareas.
@@ -551,15 +557,15 @@ def main(func=None, **opciones):
         except Exception:
             registro.exception("no se pudo mostrar la ventana")
 
-    # La ventana nace oculta y la enseña «loaded»; si la página no llegara a cargar, Argos seguiría vivo sin ventana que cerrar: el vigía la enseña igual.
+    # La ventana nace oculta y la enseña «loaded»; si la página no llegara a cargar, remAny seguiría vivo sin ventana que cerrar: el vigía la enseña igual.
     # Arranca con WebView2 (exigir_edge) y se cancela al volver start(): la ventana ya no existe
     vigia = threading.Timer(ESPERA_MOSTRAR, mostrar)
     vigia.daemon = True
 
     def poner_icono():
-        """Pone el ojo de Argos en la barra de título y la barra de tareas, en vez del icono de Python."""
+        """Pone el logo de remAny en la barra de título y la barra de tareas, en vez del icono de Python."""
         try:
-            ruta = Path(__file__).with_name("argos.ico")
+            ruta = Path(__file__).with_name("remany.ico")
             if not ruta.is_file() or ventana.native is None:
                 return
             hwnd = int(ventana.native.Handle.ToInt64())
@@ -592,7 +598,7 @@ def main(func=None, **opciones):
     # (_is_chromium, winforms.py:68-127) CAE EN SILENCIO a MSHTML, el motor de Internet Explorer, que no entiende la CSP (winforms.py:130-155: solo un aviso «MSHTML is
     # deprecated» al logger de pywebview, sin excepción). Medido en el código instalado:
     # - gui="edgechromium" NO fuerza nada en Windows: guilib.py:128 solo mira si es 'qt', y winforms.py:131 solo lo usa para no usar WebView2 si es 'mshtml'. Sí sirve
-    #   para que la variable de entorno PYWEBVIEW_GUI (guilib.py:92-98, solo se lee si no se pasa gui) no pueda bajar a Argos a mshtml o cef;
+    #   para que la variable de entorno PYWEBVIEW_GUI (guilib.py:92-98, solo se lee si no se pasa gui) no pueda bajar a remAny a mshtml o cef;
     # - lo que sí permite parar es el evento initialized: window.py:212 lo lanza con el motor elegido (gui.renderer) ANTES de crear el formulario y de cargar la página,
     #   __init__.py:282-284 hace que start() vuelva sin abrir nada si un manejador devuelve False, y window.py:167 lo declara con should_lock (se ejecuta en el momento,
     #   no en un hilo). Ojo: event.py:48-49 se traga las excepciones de un manejador y entonces NO aborta, así que este solo compara y registra: el aviso va después de start().
@@ -627,4 +633,4 @@ def main(func=None, **opciones):
             registro.exception("al cerrar: no se pudo cortar %s", nombre)
     if motores and motores[0] != "edgechromium":
         registro.error("sin WebView2 no se abre la ventana (pywebview eligió %s)", motores[0])
-        aviso_nativo("Argos", TEXTO_SIN_WEBVIEW2)
+        aviso_nativo("remAny", TEXTO_SIN_WEBVIEW2)

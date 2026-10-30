@@ -1,7 +1,7 @@
 """Análisis dinámico (hito 6): ejecuta la muestra en un Windows Sandbox («Espacio aislado de Windows») con Noriben y Process Monitor.
 
 El anfitrión NUNCA descomprime la muestra: al Espacio aislado entra tal cual (el zip cifrado, o sin contraseña el fichero suelto), en una carpeta de solo lectura,
-y se abre DENTRO (argos/invitado/analiza.py). Lo que vuelve por la carpeta de resultados lo ha podido escribir la propia muestra: es dato NO fiable, solo se lee como texto.
+y se abre DENTRO (remany/invitado/analiza.py). Lo que vuelve por la carpeta de resultados lo ha podido escribir la propia muestra: es dato NO fiable, solo se lee como texto.
 
 Con la red apagada Process Monitor no ve las consultas DNS ni las conexiones que fallan; ETW (el seguimiento de eventos de Windows) sí. El invitado graba una sesión
 ETW mientras corre la muestra y deja un etw.json compacto: informe() lo une a lo de Noriben (intentos de red) y sigue a la muestra cuando se inyecta en otro proceso.
@@ -29,9 +29,9 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 
-from argos import herramientas
+from remany import DATOS, herramientas
 
-CARPETA = Path.home() / "argos-datos" / "dinamico"  # un subdirectorio por análisis: es la carpeta de resultados de ese análisis
+CARPETA = DATOS / "dinamico"  # un subdirectorio por análisis: es la carpeta de resultados de ese análisis
 SCRIPT_INVITADO = Path(__file__).with_name("invitado") / "analiza.py"
 TIEMPO = 60  # segundos que Noriben deja a Process Monitor grabando si no se pide otra cosa
 TIEMPO_MINIMO, TIEMPO_MAXIMO = 10, 900  # Noriben con 0 espera a un Ctrl-C que nadie dará; y 15 minutos ya es mucho para una prueba de concepto
@@ -39,7 +39,7 @@ MARGEN = 600  # s por encima del tiempo pedido: arrancar el Espacio aislado, des
 # Medido con el equipo cargado: 340 s en total con tiempo 40, de ellos 210 s (3,5 min) solo hasta que arrancó Noriben (la noche anterior, ~1 min). Con 300 el límite cayó 3 s antes del fin
 ARRANQUE = 180  # s máximos de «wsb start». Medido: ~24 s (start y connect) con el equipo en calma; el primero tras un rato parado pasó de 60 s (con vmwp y vmmemCmSnapshot, 880 MB, en marcha)
 ESPERA_NUEVAS = 30  # s que, tras un «wsb start» sin Id, se sigue buscando la instancia que aún se esté creando, para pararla
-GRACIA = 90  # s que se le dan al Espacio aislado para apagarse solo tras escribir fin.json (medido: ~35 s); pasado eso, Argos lo para
+GRACIA = 90  # s que se le dan al Espacio aislado para apagarse solo tras escribir fin.json (medido: ~35 s); pasado eso, remAny lo para
 PAUSA = 2  # s entre comprobaciones de fin.json y de si la instancia sigue viva
 MEMORIA = 4096  # MB del Espacio aislado
 TOPE_LECTURA = 64 * 1024 * 1024  # un registro de Noriben mayor que esto no se lee: el que escribe ahí puede ser la muestra
@@ -48,7 +48,7 @@ TOPE_CADENA = 500  # caracteres que se conservan de cada texto del informe de No
 TOPE_ENTRADAS = 200  # entradas que se conservan de cada lista del informe de Noriben
 TOPE_ETW = 2000  # entradas que se leen de cada lista de etw.json (lo escribe el invitado, o sea la muestra, si quiere)
 HORA = re.compile(r"([0-9]{1,2}):([0-9]{2}):([0-9]{2})[,.]([0-9]{1,9})")  # «H:MM:SS,fffffff»: la hora local, como la escriben Noriben y el invitado
-# Los campos de texto de cada lista de etw.json (además de «hora»), tal como los deja argos/invitado/analiza.py
+# Los campos de texto de cada lista de etw.json (además de «hora»), tal como los deja remany/invitado/analiza.py
 CAMPOS_ETW = {
     "procesos": ("pid", "padre", "imagen"),
     "dns": ("pid", "nombre", "tipo", "estado"),
@@ -64,7 +64,7 @@ ESTADOS = {
     9701: "sin respuesta", 9501: "sin respuesta", 9003: "el nombre no existe", 1460: "tiempo agotado",
 }
 TIPOS_DNS = {"1": "A", "2": "NS", "5": "CNAME", "12": "PTR", "15": "MX", "16": "TXT", "28": "AAAA", "33": "SRV"}
-# Lo que se enseña de cada tipo de evento: (nombre en el informe de Argos, clave en el JSON de Noriben, {campo de Argos: campo de Noriben})
+# Lo que se enseña de cada tipo de evento: (nombre en el informe de remAny, clave en el JSON de Noriben, {campo de remAny: campo de Noriben})
 SECCIONES = (
     ("procesos", "processes", {"pid": "child_pid", "padre": "process", "orden": "cmdline"}),
     ("ficheros", "files", {"operacion": "operation", "proceso": "process", "ruta": "path"}),
@@ -73,20 +73,24 @@ SECCIONES = (
 )
 
 # Rutas DENTRO del Espacio aislado. La carpeta de trabajo (donde se descomprime) es local de la máquina y no se comparte con nadie
-INVITADO_HERRAMIENTAS = r"C:\argos\herramientas"
-INVITADO_ENTRADA = r"C:\argos\entrada"
-INVITADO_RESULTADOS = r"C:\argos\resultados"
-INVITADO_TRABAJO = r"C:\argos-trabajo"
+INVITADO_HERRAMIENTAS = r"C:\remany\herramientas"
+INVITADO_ENTRADA = r"C:\remany\entrada"
+INVITADO_RESULTADOS = r"C:\remany\resultados"
+INVITADO_TRABAJO = r"C:\remany-trabajo"
+# Las carpetas de trabajo y raíz con el nombre de cuando la app se llamaba Argos: los resultados que ya hay en DATOS / "dinamico" se grabaron con ellas dentro del Espacio
+# aislado, y informe() y limpieza.guia() tienen que seguir entendiéndolos. Solo se leen: el Espacio aislado nuevo ya no las usa
+INVITADO_TRABAJO_ANTES = r"C:\argos-trabajo"
+INVITADO_RAIZ_ANTES = r"C:\argos"
 # Python embebido (sin instalar nada) → el script que se copió a la carpeta de entrada. -I: sin variables PYTHON* ni carpeta actual en el path
 COMANDO_INVITADO = rf"{INVITADO_HERRAMIENTAS}\python\python.exe -I {INVITADO_ENTRADA}\analiza.py {INVITADO_ENTRADA} {INVITADO_RESULTADOS}"
-# Los ficheros de Argos en la carpeta de entrada: una muestra suelta con uno de estos nombres (sin mirar mayúsculas: NTFS no las distingue) los pisaría
-NOMBRES_DE_ARGOS = ("analiza.py", "config.json")
+# Los ficheros de remAny en la carpeta de entrada: una muestra suelta con uno de estos nombres (sin mirar mayúsculas: NTFS no las distingue) los pisaría
+NOMBRES_DE_REMANY = ("analiza.py", "config.json")
 
-# El Id del Espacio aislado que Argos tiene en marcha, y si ya no se deja arrancar otro: cortar() los usa al cerrar la ventana a medias de un análisis
+# El Id del Espacio aislado que remAny tiene en marcha, y si ya no se deja arrancar otro: cortar() los usa al cerrar la ventana a medias de un análisis
 _instancia = None
 _cortado = False
 _cerrojo = threading.Lock()  # protege _instancia y _cortado; analizar() lo tiene cogido durante «wsb start» (de ~5 s a ARRANQUE s medidos), así que cortar() nunca se cruza con una instancia a medio crear
-CERRANDO = "Argos se está cerrando: no se arranca otro Espacio aislado"
+CERRANDO = "remAny se está cerrando: no se arranca otro Espacio aislado"
 
 SIN_SANDBOX = (
     "no está disponible el Espacio aislado de Windows (Windows Sandbox), que necesita la orden wsb.exe de Windows 11 24H2 o posterior, en edición "
@@ -109,7 +113,7 @@ def disponible():
     if ruta_wsb() is None:
         return False, SIN_SANDBOX
     if herramientas.datos_invitado() is None:
-        return False, "faltan herramientas del análisis dinámico (Python embebible, Noriben o Process Monitor): ejecuta «argos actualiza»"
+        return False, "faltan herramientas del análisis dinámico (Python embebible, Noriben o Process Monitor): ejecuta «remany actualiza»"
     return True, ""
 
 
@@ -135,15 +139,15 @@ def _wsb(*args, espera=60):
 def _cerrar_ventana(id_):
     """Cierra la ventana (WindowsSandboxRemoteSession.exe) que abrió «wsb connect» para ESTA instancia."""
     # Al apagarse la máquina, la ventana deja un cuadro de error («El entorno remoto se está cerrando») que espera un clic (medido: 3 min sin tocarlo),
-    # y Argos no puede dejarla abierta ni esperar a nadie. Se distingue por su línea de órdenes (--id <id>): otra ventana de otro Espacio aislado no se toca
+    # y remAny no puede dejarla abierta ni esperar a nadie. Se distingue por su línea de órdenes (--id <id>): otra ventana de otro Espacio aislado no se toca
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", id_):  # el Id va a un -like de PowerShell: solo un GUID
         return
     orden = (
         "Get-CimInstance Win32_Process -Filter \"Name='WindowsSandboxRemoteSession.exe'\" | "
-        "Where-Object { $_.CommandLine -like \"*--id $env:ARGOS_ID*\" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
+        "Where-Object { $_.CommandLine -like \"*--id $env:REMANY_ID*\" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
     )
     try:
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", orden], env={**os.environ, "ARGOS_ID": id_}, creationflags=herramientas.SIN_VENTANA, timeout=30)
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", orden], env={**os.environ, "REMANY_ID": id_}, creationflags=herramientas.SIN_VENTANA, timeout=30)
     except (subprocess.TimeoutExpired, OSError):
         pass  # ponytail: es solo limpiar una ventana; si PowerShell no puede, la ventana queda hasta que alguien pulse «Cerrar»
 
@@ -197,7 +201,7 @@ def configuracion(herramientas_anfitrion, entrada, resultados):
 def preparar_entrada(entrada, fichero, clave, tiempo):
     """Deja en la carpeta de entrada: la muestra tal cual (copiada, no abierta: el zip CIFRADO, o con clave None el fichero suelto con su nombre), el script del invitado y config.json."""
     muestra = "muestra.zip" if clave is not None else Path(fichero).name  # el nombre de un fichero suelto ya es válido en Windows, y su extensión decide cómo se abre
-    shutil.copyfile(fichero, entrada / muestra)  # primero la muestra: los ficheros de Argos se escriben después, así que nada de lo que lleve el nombre de uno los sustituye
+    shutil.copyfile(fichero, entrada / muestra)  # primero la muestra: los ficheros de remAny se escriben después, así que nada de lo que lleve el nombre de uno los sustituye
     shutil.copyfile(SCRIPT_INVITADO, entrada / "analiza.py")
     config = {
         "muestra": muestra, "clave": clave, "tiempo": tiempo, "herramientas": INVITADO_HERRAMIENTAS, "trabajo": INVITADO_TRABAJO,
@@ -232,8 +236,8 @@ def _leer_fin(resultados):
 
 def _esperar(id_, resultados, maximo):
     """(estado, motivo) del análisis: lo de fin.json, o «sin respuesta» si el Espacio aislado desapareció sin él, o «tiempo agotado»."""
-    # ponytail: la carpeta de resultados es escribible desde dentro mientras corre la muestra, así que una muestra que sepa de Argos puede escribir un fin.json
-    # falso antes de tiempo (Argos esperaría la gracia y pararía con los registros a medias) o llenar el disco del anfitrión. Mejorar: compartir resultados
+    # ponytail: la carpeta de resultados es escribible desde dentro mientras corre la muestra, así que una muestra que sepa de remAny puede escribir un fin.json
+    # falso antes de tiempo (remAny esperaría la gracia y pararía con los registros a medias) o llenar el disco del anfitrión. Mejorar: compartir resultados
     # solo al final con `wsb share`, o una cuota
     limite = time.monotonic() + maximo
     while time.monotonic() < limite:
@@ -296,8 +300,8 @@ def _arrancar(config, en_marcha):
 
 
 def cortar():
-    """Para el Espacio aislado que Argos tenga en marcha y no deja arrancar otro (ErrorDinamico). Es irreversible a propósito, como herramientas.cortar:
-    se llama al cerrar la ventana y el proceso de Argos termina justo después. Vuelve cuando la instancia ya no existe (o ErrorDinamico si no hubo manera)."""
+    """Para el Espacio aislado que remAny tenga en marcha y no deja arrancar otro (ErrorDinamico). Es irreversible a propósito, como herramientas.cortar:
+    se llama al cerrar la ventana y el proceso de remAny termina justo después. Vuelve cuando la instancia ya no existe (o ErrorDinamico si no hubo manera)."""
     # ponytail: si la ventana se cierra justo durante «wsb connect», la ventana del Espacio aislado puede quedarse con su cuadro de error (la máquina sí se para)
     global _cortado
     with _cerrojo:  # si analizar() está en mitad de «wsb start», esto espera a que termine: la instancia que cree ya tendrá su Id apuntado y se para aquí
@@ -325,14 +329,14 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
     if ruta_wsb() is None:
         raise ErrorDinamico(SIN_SANDBOX)
     if herramientas.datos_invitado() is None:
-        raise ErrorDinamico("faltan herramientas del análisis dinámico (Python embebible, Noriben o Process Monitor): ejecuta «argos actualiza»")
-    if clave is None and Path(fichero).name.lower() in NOMBRES_DE_ARGOS:
-        raise ErrorDinamico(f"el fichero se llama {Path(fichero).name}, como uno de los de Argos en la carpeta de entrada del Espacio aislado: cámbiale el nombre")
+        raise ErrorDinamico("faltan herramientas del análisis dinámico (Python embebible, Noriben o Process Monitor): ejecuta «remany actualiza»")
+    if clave is None and Path(fichero).name.lower() in NOMBRES_DE_REMANY:
+        raise ErrorDinamico(f"el fichero se llama {Path(fichero).name}, como uno de los de remAny en la carpeta de entrada del Espacio aislado: cámbiale el nombre")
     en_marcha = _ids()
     if en_marcha:  # Windows solo deja uno; el que hay no es nuestro y no se toca
         raise ErrorDinamico(f"ya hay un Espacio aislado de Windows en marcha ({en_marcha[0]}) y Windows solo permite uno: ciérralo y repite")
     resultados = nueva_carpeta_resultados()
-    with tempfile.TemporaryDirectory(prefix="argos-entrada-") as entrada:  # copia de la muestra (con su clave, el zip cifrado): se borra al terminar
+    with tempfile.TemporaryDirectory(prefix="remany-entrada-") as entrada:  # copia de la muestra (con su clave, el zip cifrado): se borra al terminar
         preparar_entrada(Path(entrada), fichero, clave, tiempo)
         if aviso:
             aviso("arrancando")
@@ -369,7 +373,7 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
     if estado in ("tiempo agotado", "sin respuesta"):  # la carpeta compartida puede tardar en mostrar en el anfitrión lo que el invitado ya escribió (medido: fin.json «ok» y todo lo demás a 3 s del límite)
         fin = _leer_fin(resultados)
         if fin:
-            tarde = f"fin.json llegó tarde, cuando Argos ya había dado el análisis por «{estado}» ({motivo})"
+            tarde = f"fin.json llegó tarde, cuando remAny ya había dado el análisis por «{estado}» ({motivo})"
             estado, motivo = fin[0], f"{fin[1]}. {tarde}" if fin[1] else tarde
     return {"resultados": resultados, "estado": estado, "motivo": motivo}
 
@@ -487,7 +491,7 @@ def informe(resultados):
     # ponytail: se supone que Procmon apunta el CreateProcess a la vez o después del arranque de ETW (medido: de 2 a 82 ms después, en 5 de 5 procesos); si fuera antes,
     # una raíz caería en la instancia anterior de su pid (mejorar: el arranque más cercano). Los procesos que cree uno inyectado no entran (se podrían seguir desde su
     # hora de inyección). El informe completo de Noriben sigue teniéndolo todo
-    marca = (INVITADO_TRABAJO + "\\muestra\\").lower()
+    marcas = tuple((carpeta + "\\muestra\\").lower() for carpeta in (INVITADO_TRABAJO, INVITADO_TRABAJO_ANTES))
     arbol, hijos, raices, pendientes = {}, {}, set(), []  # hijos: instancia del padre → las de sus hijos
 
     def incluir(pid, arranque, desde):  # mete la instancia en el árbol, con la hora más temprana que se le conozca; True si era nueva
@@ -502,7 +506,7 @@ def informe(resultados):
             hora = _segundos(texto(evento, "timestamp"))  # la del CreateProcess de Noriben
             nodo = (hijo, instancia(hijo, hora))
             hijos.setdefault((padre, instancia(padre, hora)), []).append(nodo)
-            if marca in orden.lower():
+            if any(marca in orden.lower() for marca in marcas):
                 raices.add(hijo)
                 if incluir(*nodo, -math.inf):
                     pendientes.append(nodo)
@@ -586,10 +590,10 @@ def informe(resultados):
         intentos.sort(key=lambda intento: intento[0])
         # En los totales entra todo lo que vio ETW de cada tipo (de todo el sistema), igual que todos los eventos de Noriben
         adicionales = {"procesos": len(etw["hilos_remotos"]) + len(etw["accesos"]), "red": len(etw["red"]) + len(etw["dns"])}
-    extras = {"procesos": hallazgos, "red": [intento for _, intento, _ in intentos]}  # lo que no viene de Noriben, con los campos de Argos
+    extras = {"procesos": hallazgos, "red": [intento for _, intento, _ in intentos]}  # lo que no viene de Noriben, con los campos de remAny
     hosts_noriben = []  # los servidores de red de Noriben que son de la muestra (los apunta propios)
 
-    def propios(nombre, campos):  # los eventos de Noriben de la muestra, con los campos de Argos
+    def propios(nombre, campos):  # los eventos de Noriben de la muestra, con los campos de remAny
         for evento in eventos[nombre]:
             pid = texto(evento, "pid")  # el de quien hizo el evento; en procesos, el padre: se quedan también los que crean las raíces
             if pid is None or not (pertenece(pid, _segundos(texto(evento, "timestamp"))) or (nombre == "procesos" and texto(evento, "child_pid") in raices)):

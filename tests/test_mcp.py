@@ -2,7 +2,7 @@
 import json
 from unittest import mock
 
-from argos import analisis, mcp
+from remany import analisis, mcp
 
 llamadas = []
 
@@ -22,7 +22,7 @@ def texto(respuesta):
 
 with mock.patch.object(mcp.analisis, "informes", falso_informes):
     inicio = mcp.responder(mensaje(1, "initialize", {"protocolVersion": mcp.PROTOCOLO}))
-    assert inicio["result"]["serverInfo"]["name"] == "argos"
+    assert inicio["result"]["serverInfo"]["name"] == "remany"
     assert inicio["result"]["protocolVersion"] == mcp.PROTOCOLO
 
     assert mcp.responder({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None

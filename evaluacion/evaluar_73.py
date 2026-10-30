@@ -1,8 +1,8 @@
-"""Evaluación 7.3 de Argos, opción 1: muestras de MalwareBazaar y benignos del propio Windows, solo capas en memoria.
+"""Evaluación 7.3 de remAny, opción 1: muestras de MalwareBazaar y benignos del propio Windows, solo capas en memoria.
 
 No usa Defender, capa ni DIE (necesitan el fichero en disco); mide listas locales, YARA, EMBER2024 y el veredicto.
-Las muestras se bajan como zip cifrado de MalwareBazaar (contraseña infected) a argos-datos/evaluacion-7.3/malware/,
-fuera de Nextcloud; no se extraen ni se ejecutan: las lee el motor de Argos en memoria.
+Las muestras se bajan como zip cifrado de MalwareBazaar (contraseña infected) a remany-datos/evaluacion-7.3/malware/,
+fuera de Nextcloud; no se extraen ni se ejecutan: las lee el motor de remAny en memoria.
 """
 import argparse
 import io
@@ -14,9 +14,9 @@ from datetime import date
 
 import pyzipper
 
-from argos import analisis, veredicto
+from remany import DATOS, analisis, clave_de_api, veredicto
 
-CARPETA = os.path.join(os.path.expanduser("~"), "argos-datos", "evaluacion-7.3")
+CARPETA = os.path.join(DATOS, "evaluacion-7.3")
 MALWARE = os.path.join(CARPETA, "malware")
 MUESTRAS = os.path.join(CARPETA, "muestras.json")
 SALIDA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resultados-7.3.json")
@@ -27,7 +27,7 @@ PARTES = ("pe", "yara", "ember")  # lo único que se puede medir sin escribir la
 
 
 def _pedir(query, clave, **datos):
-    from argos.actualiza import abrir
+    from remany.actualiza import abrir
 
     datos = urllib.parse.urlencode({"query": query, **datos}).encode()
     with abrir(API, "POST", 60, {"Auth-Key": clave}, datos) as r:
@@ -42,9 +42,9 @@ def _json(respuesta, que):
 
 
 def descargar(limite=100):
-    clave = os.environ.get("ARGOS_ABUSECH_KEY", "").strip()
+    clave = clave_de_api("REMANY_ABUSECH_KEY")
     if not clave:
-        raise SystemExit("error: falta ARGOS_ABUSECH_KEY")
+        raise SystemExit("error: falta REMANY_ABUSECH_KEY")
     os.makedirs(MALWARE, exist_ok=True)
     elegidas, vistos = [], set()
     for familia in FAMILIAS:
@@ -154,7 +154,7 @@ def evaluar():
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Evaluación 7.3 de Argos (opción 1: capas en memoria)")
+    parser = argparse.ArgumentParser(description="Evaluación 7.3 de remAny (opción 1: capas en memoria)")
     parser.add_argument("etapa", nargs="?", choices=("descargar", "evaluar", "todo"), default="todo")
     parser.add_argument("--limite", type=int, default=100, help="muestras de malware a descargar (100 por defecto)")
     args = parser.parse_args()

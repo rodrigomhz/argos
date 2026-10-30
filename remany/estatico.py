@@ -14,6 +14,8 @@ import pefile
 import pyzipper
 import yara_x
 
+from remany import DATOS
+
 ARQUITECTURAS = {0x14C: "x86 (32 bits)", 0x8664: "x64 (64 bits)", 0xAA64: "ARM64"}
 # Por encima de esto, una sección parece comprimida o cifrada: indicio de empaquetado
 ENTROPIA_ALTA = 7.0
@@ -126,12 +128,12 @@ def verificar_firma(ruta):
     """Pregunta a Windows (Get-AuthenticodeSignature) si el fichero está firmado, por quién y si la firma es válida."""
     # La ruta va en una variable de entorno y no dentro de la orden, para que un nombre raro no pueda inyectar código
     orden = (
-        "$s = Get-AuthenticodeSignature -LiteralPath $env:ARGOS_RUTA; "
+        "$s = Get-AuthenticodeSignature -LiteralPath $env:REMANY_RUTA; "
         "@{estado=[string]$s.Status; tipo=[string]$s.SignatureType; firmante=$s.SignerCertificate.Subject} | ConvertTo-Json"
     )
     salida = subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", orden],
-        capture_output=True, text=True, env={**os.environ, "ARGOS_RUTA": str(ruta)}, check=True, creationflags=SIN_VENTANA,
+        capture_output=True, text=True, env={**os.environ, "REMANY_RUTA": str(ruta)}, check=True, creationflags=SIN_VENTANA,
     ).stdout
     firma = json.loads(salida)
     return {
@@ -202,7 +204,7 @@ def consentimiento_muestras():
 
 
 def _puerta():
-    """None si se puede usar Defender; si no, el resultado que hay que mostrar. Argos nunca cambia el ajuste."""
+    """None si se puede usar Defender; si no, el resultado que hay que mostrar. remAny nunca cambia el ajuste."""
     try:
         consentimiento = consentimiento_muestras()
     except (subprocess.CalledProcessError, ValueError):  # sin Defender, o PowerShell no puede leer el ajuste
@@ -216,7 +218,7 @@ def _puerta():
 
 def _escanear(ruta):
     """Escanea un fichero con MpCmdRun (la orden de Defender); -DisableRemediation: no borra ni pone en cuarentena nada."""
-    # ponytail: sin timeout; si el servicio de Defender se cuelga, Argos espera. Mejorar: timeout= y tratar TimeoutExpired como error
+    # ponytail: sin timeout; si el servicio de Defender se cuelga, remAny espera. Mejorar: timeout= y tratar TimeoutExpired como error
     # abspath: MpCmdRun no entiende rutas relativas (falla con 0x80508023)
     # errors="replace": la salida va en la página de códigos de la consola y solo leemos su parte ASCII
     r = subprocess.run(
@@ -251,12 +253,12 @@ def _amenaza_registrada(carpeta):
     # muestra real (AZORult, 2026-10-19), aunque luego sí estaba apuntada. Por eso se reintenta hasta 10 veces, una por segundo, dentro de PowerShell
     orden = (
         "for ($i = 0; $i -lt 10; $i++) { "
-        "$d = Get-MpThreatDetection | Where-Object { $_.Resources -like ('*' + $env:ARGOS_CARPETA + '*') } | Select-Object -First 1; "
+        "$d = Get-MpThreatDetection | Where-Object { $_.Resources -like ('*' + $env:REMANY_CARPETA + '*') } | Select-Object -First 1; "
         "if ($d) { (Get-MpThreat -ThreatID $d.ThreatID).ThreatName; break }; Start-Sleep -Seconds 1 }"
     )
     return subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", orden],
-        capture_output=True, text=True, env={**os.environ, "ARGOS_CARPETA": carpeta}, creationflags=SIN_VENTANA,
+        capture_output=True, text=True, env={**os.environ, "REMANY_CARPETA": carpeta}, creationflags=SIN_VENTANA,
     ).stdout.strip()
 
 
@@ -271,10 +273,10 @@ class SinCopia(Exception):
 
 
 def motivo_puerta(puerta):
-    """Por qué Argos no escribe una muestra en el disco, a partir de lo que devuelve _puerta()."""
+    """Por qué remAny no escribe una muestra en el disco, a partir de lo que devuelve _puerta()."""
     if puerta["estado"] == "omitido":
-        return "Argos no escribe la muestra en disco con el envío automático de muestras activado"
-    return "Argos no puede comprobar el envío automático de muestras de Windows y no escribe la muestra en disco"
+        return "remAny no escribe la muestra en disco con el envío automático de muestras activado"
+    return "remAny no puede comprobar el envío automático de muestras de Windows y no escribe la muestra en disco"
 
 
 @contextlib.contextmanager
@@ -283,7 +285,7 @@ def copia_temporal(datos, nombre):
     puerta = _puerta()  # antes de escribir: guardar el fichero en el disco es lo que haría que Windows lo enviase a Microsoft
     if puerta:
         raise SinCopia(puerta, motivo_puerta(puerta))
-    with tempfile.TemporaryDirectory(prefix="argos-defender-") as carpeta:
+    with tempfile.TemporaryDirectory(prefix="remany-defender-") as carpeta:
         ruta = Path(carpeta) / _nombre_seguro(nombre)
         try:
             ruta.write_bytes(datos)
@@ -296,10 +298,10 @@ def copia_temporal(datos, nombre):
         yield ruta
 
 
-REGLAS = Path.home() / "argos-datos" / "reglas"
+REGLAS = DATOS / "reglas"
 REGLAS_ASSET = "yara-forge-rules-core.zip"  # el zip que publica YARA Forge
 REGLAS_ZIP = "yara-forge-rules-core.yarz"  # el mismo paquete, cifrado en disco para que Defender no lo cuarentene
-CLAVE_REGLAS = b"argos"  # no es un secreto: solo evita el falso positivo del antivirus
+CLAVE_REGLAS = b"argos"  # no es un secreto: solo evita el falso positivo del antivirus. Sigue siendo la de cuando la app se llamaba Argos: las reglas ya cifradas en disco la usan
 
 
 @functools.cache  # se compila una sola vez por ejecución, aunque haya muchos ficheros (un zip)
@@ -318,8 +320,8 @@ def cargar_reglas():
     except (OSError, RuntimeError, pyzipper.BadZipFile, zipfile.BadZipFile, StopIteration):
         return None
     except yara_x.CompileError:
-        # Unas reglas que no compilan no pueden tumbar el análisis: se registra, con su traza, y es como no tener reglas hasta el próximo «argos actualiza»
-        logging.getLogger("argos").exception("las reglas YARA de %s no compilan", ruta)
+        # Unas reglas que no compilan no pueden tumbar el análisis: se registra, con su traza, y es como no tener reglas hasta el próximo «remany actualiza»
+        logging.getLogger("remany").exception("las reglas YARA de %s no compilan", ruta)
         return None
 
 

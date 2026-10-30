@@ -1,5 +1,5 @@
 # Se lanza con: python tests/test_veredicto.py (sin red ni Espacio aislado: informes falsos con la forma real de analisis.informes y de dinamico.informe; los informes reales de tu
-# argos-datos, si están, solo se leen; las listas locales se apartan y el nombre de un fichero de prueba no se abre nunca)
+# remany-datos, si están, solo se leen; las listas locales se apartan y el nombre de un fichero de prueba no se abre nunca)
 import contextlib
 import copy
 import io
@@ -9,9 +9,9 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from argos import __main__ as principal
-from argos import analisis, dinamico, limpieza, listas, veredicto
-from argos.veredicto import decidir
+from remany import __main__ as principal
+from remany import analisis, dinamico, limpieza, listas, veredicto
+from remany.veredicto import decidir
 
 listas.CARPETA = Path("carpeta-que-no-existe")  # sin listas: el test no depende de las de tu equipo
 RAIZ = Path(__file__).resolve().parent.parent
@@ -50,7 +50,7 @@ def notepad():
 
 
 def azorult():
-    """Como el de azorult.zip, que Argos lee en memoria: MalwareBazaar, Defender y VirusTotal (60 de 71) dicen malware; firma sin verificar, DIE y capa sin aplicar."""
+    """Como el de azorult.zip, que remAny lee en memoria: MalwareBazaar, Defender y VirusTotal (60 de 71) dicen malware; firma sin verificar, DIE y capa sin aplicar."""
     informe = notepad()
     informe.update(nombre="7de2c1bf.exe", identificacion=ident(mb=True), en_linea=en_linea(
         mb=("malware", "MALWARE CONOCIDO (familia AgentTesla, tipo exe)"), vt=("malware", "60 de 71 motores lo detectan (etiqueta sugerida: trojan.msil/agenttesla)")))
@@ -174,16 +174,16 @@ r = decidir(con(notepad(), identificacion={**ident(circl=True), "malwarebazaar":
     "VirusTotal": servicio("límite")}, defender={"estado": "omitido", "detalle": "el envío automático de muestras está activado"}, yara=None,
     ember={"estado": "error", "detalle": "ValueError: x"}, capa={"estado": "tiempo agotado", "detalle": "más de 300 s"}, die={"estado": "no disponible", "detalle": ""}))
 assert r["veredicto"] == "sin indicios", r
-for esperado in ("lista local de MalwareBazaar: no disponible (ejecuta «argos actualiza»)", "MalwareBazaar: sin clave", "VirusTotal: límite",
-                 "Microsoft Defender: omitido (el envío automático de muestras está activado)", "YARA: reglas no disponibles (ejecuta «argos actualiza»)",
+for esperado in ("lista local de MalwareBazaar: no disponible (ejecuta «remany actualiza»)", "MalwareBazaar: sin clave", "VirusTotal: límite",
+                 "Microsoft Defender: omitido (el envío automático de muestras está activado)", "YARA: reglas no disponibles (ejecuta «remany actualiza»)",
                  "EMBER2024: error (ValueError: x)", "capa: tiempo agotado (más de 300 s)", "Detect It Easy: no disponible"):
     assert esperado in r["no_comprobado"], (esperado, r["no_comprobado"])
 assert not any("CIRCL" in t for t in r["no_comprobado"]) and not any("sin clave (" in t for t in r["no_comprobado"]), r  # el consejo largo de la clave se queda en la terminal
 r = decidir(con(notepad(), en_linea={"CIRCL": servicio("error", "sin conexión (URLError)"), "MalwareBazaar": servicio("no figura"), "VirusTotal": servicio("conocido")}))
 assert "CIRCL: error (sin conexión (URLError))" in r["no_comprobado"], r
-assert "firma: estado «UnknownError» que Argos no interpreta" in decidir(con(notepad(), firma={"estado": "UnknownError", "tipo": "", "firmante": ""}))["no_comprobado"]
+assert "firma: estado «UnknownError» que remAny no interpreta" in decidir(con(notepad(), firma={"estado": "UnknownError", "tipo": "", "firmante": ""}))["no_comprobado"]
 assert decidir(texto())["no_comprobado"] == ["análisis dinámico (Espacio aislado): no se ejecutó"]  # un no-PE: capa y EMBER «no aplica» no son un límite
-# secciones que no se ejecutaron (argos identifica, o un informe parcial)
+# secciones que no se ejecutaron (remany identifica, o un informe parcial)
 solo_ident = {"nombre": "x", "identificacion": ident(), "en_linea": None}
 assert decidir(solo_ident)["no_comprobado"] == ["consulta en línea de la huella: omitida (sin red)", "análisis estático (firma, Defender, YARA, EMBER2024...): no se ejecutó",
                                                "análisis dinámico (Espacio aislado): no se ejecutó"], decidir(solo_ident)
@@ -234,8 +234,8 @@ assert r["veredicto"] == "malicioso" and "URLhaus: HOST CON MALWARE" in regla(r,
 VISTO = ("visto antes", "estuvo en URLhaus: 4 URL, ninguna activa")
 r = decidir(notepad(), din(hosts_muestra=["example.com"]), hosts(fila("example.com", urlhaus=VISTO)))
 assert r["veredicto"] == "sospechoso" and ids(r, "sospechoso") == ["RED-VISTA"] and ids(r, "malicioso") == [] and "RED-INTENTOS" not in ids(r), r  # «visto antes» no es malware
-r = decidir(notepad(), din(hosts_muestra=["argos-prueba.example", "203.0.113.5"]), hosts(fila("argos-prueba.example"), fila("203.0.113.5")))
-assert r["veredicto"] == "sin indicios" and regla(r, "RED-INTENTOS")["prueba"] == "La muestra intentó contactar con 2 hosts: argos-prueba.example, 203.0.113.5", r
+r = decidir(notepad(), din(hosts_muestra=["remany-prueba.example", "203.0.113.5"]), hosts(fila("remany-prueba.example"), fila("203.0.113.5")))
+assert r["veredicto"] == "sin indicios" and regla(r, "RED-INTENTOS")["prueba"] == "La muestra intentó contactar con 2 hosts: remany-prueba.example, 203.0.113.5", r
 assert regla(r, "RED-INTENTOS")["nivel"] == "nota" and r["no_comprobado"] == [], r
 r = decidir(notepad(), din(hosts_muestra=["a.example"]), hosts(fila("a.example", vt=("malware", "3 de 90 motores lo detectan"))))
 assert r["veredicto"] == "sin indicios" and ids(r)[-2:] == ["RED-INTENTOS", "RED-VT"], r  # VirusTotal por host: una nota
@@ -269,13 +269,13 @@ r = decidir(notepad(), din(hosts_muestra=["a.example", "b.example"]), hosts(
     {**fila("b.example", locales=[[], {"URLhaus": "2026-10-22"}]), "en_linea": {"URLhaus": servicio("sin clave"), "ThreatFox": servicio("error", "respuesta inesperada (HTTP 500)"), "VirusTotal": servicio("no figura")}}))
 assert r["no_comprobado"] == ["hosts de la muestra, URLhaus: sin clave", "hosts de la muestra, ThreatFox: sin clave", "hosts de la muestra, VirusTotal: límite",
                               "hosts de la muestra, ThreatFox: error (respuesta inesperada (HTTP 500))",
-                              "hosts de la muestra: listas locales de ThreatFox no disponibles (ejecuta «argos actualiza»)"], r["no_comprobado"]
+                              "hosts de la muestra: listas locales de ThreatFox no disponibles (ejecuta «remany actualiza»)"], r["no_comprobado"]
 assert decidir(notepad(), din(hosts_muestra=["a.example"]), None)["no_comprobado"] == ["hosts de la muestra: no se pudieron contrastar"]
 assert decidir(notepad(), din(hosts_muestra=["a.example"]), hosts(fila("a.example", sin_listas=True)))["no_comprobado"] == \
-    ["hosts de la muestra: listas locales de ThreatFox, URLhaus no disponibles (ejecuta «argos actualiza»)"]
+    ["hosts de la muestra: listas locales de ThreatFox, URLhaus no disponibles (ejecuta «remany actualiza»)"]
 assert decidir(notepad(), din(), hosts())["no_comprobado"] == []  # sin hosts, nada que contrastar
 
-# --- 10. Informes REALES de argos-datos (si están): la inyección de argos-red-inyeccion.cmd sale como sospechosa y sus intentos de red como nota ---
+# --- 10. Informes REALES de remany-datos (si están): la inyección de argos-red-inyeccion.cmd sale como sospechosa y sus intentos de red como nota ---
 real = dinamico.CARPETA / "20261023-153614"
 if real.exists() and dinamico.informe(real):
     informe_real = dinamico.informe(real)
@@ -298,7 +298,7 @@ with tempfile.TemporaryDirectory() as carpeta:
     assert list(informe_motor)[-1] == "veredicto" and avisos[-1] == "veredicto", (list(informe_motor), avisos)
     sin_el = {k: v for k, v in informe_motor.items() if k != "veredicto"}
     assert informe_motor["veredicto"] == decidir(sin_el) and informe_motor["veredicto"]["veredicto"] == "sin indicios", informe_motor["veredicto"]
-    assert "lista local de MalwareBazaar: no disponible (ejecuta «argos actualiza»)" in informe_motor["veredicto"]["no_comprobado"], informe_motor["veredicto"]
+    assert "lista local de MalwareBazaar: no disponible (ejecuta «remany actualiza»)" in informe_motor["veredicto"]["no_comprobado"], informe_motor["veredicto"]
     assert json.loads(json.dumps(informe_motor)) == informe_motor
 
 # --- 12. Partes None, formas raras y estados raros: no revienta, nunca inventa una alarma y siempre es JSON ---

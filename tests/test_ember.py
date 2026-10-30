@@ -1,5 +1,5 @@
 # Se lanza con: python tests/test_ember.py (las partes 1 a 4 no necesitan nada ni usan la red; la 5 necesita el modelo EMBER2024 descargado con
-# «argos actualiza», usa notepad.exe del propio Windows y carga thrember y LightGBM (~4 s). No escribe en tu argos-datos)
+# «remany actualiza», usa notepad.exe del propio Windows y carga thrember y LightGBM (~4 s). No escribe en tu remany-datos)
 import atexit
 import contextlib
 import hashlib
@@ -10,13 +10,13 @@ import tempfile
 import warnings
 from pathlib import Path
 
-from argos import __main__ as principal
-from argos import actualiza, analisis, ember
-from argos.actualiza import Pendiente
+from remany import __main__ as principal
+from remany import actualiza, analisis, ember
+from remany.actualiza import Pendiente
 
 notepad = r"C:\Windows\System32\notepad.exe"
 carpeta_real, huella_real, tamano_real = ember.CARPETA, ember.SHA256, ember.TAMANO
-tmp = Path(tempfile.mkdtemp(prefix="argos-test-ember-"))
+tmp = Path(tempfile.mkdtemp(prefix="remany-test-ember-"))
 atexit.register(shutil.rmtree, tmp, ignore_errors=True)  # se borra aunque el test falle
 
 # 1. Qué hay pendiente del modelo, con la carpeta y la huella esperada redirigidas a un temporal y SIN red: sin copia, con una huella mala y al día
@@ -59,7 +59,7 @@ bajada = tmp / "bajada" / ember.MODELO
 nuevo = Pendiente("modelo EMBER2024", "no hay copia", len(modelo_falso), fuente.as_uri(), bajada, huella=ember.SHA256)
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
-    actualiza.actualizar(pendientes=[nuevo])  # lo que lanza «argos actualiza»: tiene que pasar la huella a descargar()
+    actualiza.actualizar(pendientes=[nuevo])  # lo que lanza «remany actualiza»: tiene que pasar la huella a descargar()
 assert bajada.read_bytes() == modelo_falso and [f.name for f in bajada.parent.iterdir()] == [ember.MODELO]  # ni .parte
 assert "modelo EMBER2024: descargando" in salida.getvalue() and "modelo EMBER2024: hecho" in salida.getvalue()
 
@@ -117,7 +117,7 @@ def linea(resultado):
 
 assert linea({"estado": "ok", "puntuacion": 0.0289}) == "EMBER2024:     0,03 (0 = parece legítimo, 1 = parece malware; umbral 0,63)"
 assert linea({"estado": "ok", "puntuacion": 0.5}).startswith("EMBER2024:     0,50 (") and linea({"estado": "ok", "puntuacion": 1.0}).startswith("EMBER2024:     1,00 (")
-assert linea({"estado": "no disponible", "detalle": "falta x"}) == "EMBER2024:     no disponible (ejecuta «argos actualiza»)"
+assert linea({"estado": "no disponible", "detalle": "falta x"}) == "EMBER2024:     no disponible (ejecuta «remany actualiza»)"
 assert linea({"estado": "error", "detalle": "IndexError: x"}) == "EMBER2024:     error: IndexError: x"
 assert linea(analisis.puntuar_ember(b"hola", False)) == "EMBER2024:     no aplica: solo ejecutables de Windows (PE)"
 
@@ -134,8 +134,8 @@ assert salida.getvalue() == "esto sí sale\n" and [str(a.message) for a in aviso
 
 # 5. Con el modelo de verdad: notepad.exe parece legítimo
 ember.CARPETA, ember.SHA256, ember.TAMANO = carpeta_real, huella_real, tamano_real
-assert (ember.CARPETA / ember.MODELO).is_file(), "falta el modelo EMBER2024: ejecuta «argos actualiza»"
-assert actualiza.pendiente_modelo() is None, "la copia del modelo no coincide con la huella publicada: ejecuta «argos actualiza»"
+assert (ember.CARPETA / ember.MODELO).is_file(), "falta el modelo EMBER2024: ejecuta «remany actualiza»"
+assert actualiza.pendiente_modelo() is None, "la copia del modelo no coincide con la huella publicada: ejecuta «remany actualiza»"
 datos = Path(notepad).read_bytes()
 resultado = ember.puntuar(datos)  # bytes en memoria, como los de un miembro de un zip
 assert resultado["estado"] == "ok" and 0 <= resultado["puntuacion"] < 0.5, resultado

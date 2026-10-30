@@ -1,18 +1,20 @@
 """Guía de limpieza (hito 6): qué persistencias y ficheros dejaría la muestra en un equipo REAL y cómo quitarlos a mano.
 
-Argos NUNCA limpia nada por su cuenta: este módulo solo devuelve texto. El Espacio aislado se tira entero al terminar; la guía es para quien ejecutó la muestra
+remAny NUNCA limpia nada por su cuenta: este módulo solo devuelve texto. El Espacio aislado se tira entero al terminar; la guía es para quien ejecutó la muestra
 en su equipo de verdad. Parte del dict de dinamico.informe(), que en buena parte lo escribió la propia muestra (rutas, nombres y datos): es dato NO fiable.
 Por eso una orden de consola solo se sugiere si todo lo que lleva es de un juego corto de caracteres (ver _seguro); si no, solo la instrucción en palabras.
 """
 import ntpath
 import re
 
-from argos import dinamico
+from remany import dinamico
 
 # Lo que se puede lanzar (o lanza a otro: .lnk, .hta) y la muestra deja en el disco
 EJECUTABLES = frozenset((".exe", ".dll", ".sys", ".ps1", ".vbs", ".js", ".jse", ".bat", ".cmd", ".lnk", ".hta", ".scr"))
-# Las carpetas de DENTRO del Espacio aislado (la de la muestra y la de Argos): en un equipo real no existen. Con la barra final: «C:\argos-trabajo-x» no es de Argos
-CARPETAS_DE_ARGOS = tuple(carpeta.lower() + "\\" for carpeta in (dinamico.INVITADO_TRABAJO, ntpath.dirname(dinamico.INVITADO_ENTRADA)))
+# Las carpetas de DENTRO del Espacio aislado (la de la muestra y la de remAny, y sus nombres de cuando la app se llamaba Argos, que llevan los resultados ya grabados):
+# en un equipo real no existen. Con la barra final: «C:\remany-trabajo-x» no es de remAny
+CARPETAS_DE_REMANY = tuple(carpeta.lower() + "\\" for carpeta in (
+    dinamico.INVITADO_TRABAJO, ntpath.dirname(dinamico.INVITADO_ENTRADA), dinamico.INVITADO_TRABAJO_ANTES, dinamico.INVITADO_RAIZ_ANTES))
 MARCAS_DE_INYECCION = ("INYECCIÓN: ", "INDICIO: ")  # con lo que empieza la orden de los procesos que añade dinamico.informe() con ETW
 TOPE_HOSTS = 20  # hosts que se nombran en el paso de la red
 # Las variables que Noriben pone en las rutas (generalize_vars_init); cmd.exe las expande solo, así que una ruta que empieza por una vale en una orden
@@ -172,12 +174,12 @@ def guia(informe):
     """La guía de limpieza a partir de lo que devolvió dinamico.informe(): una lista de {"tecnica": "T1547.001 …" o "", "que": texto, "como": instrucción manual}.
 
     Sin repetir y en un orden estable: persistencias (registro, luego ficheros), ejecutables y scripts que deja la muestra, cuántos ficheros más creó, inyecciones,
-    intentos de red y, siempre la última, AVISO_FINAL. Solo texto: Argos no ejecuta nada de esto. Los nombres que vienen de la muestra van con los caracteres de control escapados.
+    intentos de red y, siempre la última, AVISO_FINAL. Solo texto: remAny no ejecuta nada de esto. Los nombres que vienen de la muestra van con los caracteres de control escapados.
     """
     pasos = list(_persistencias_registro(informe.get("registro", ())))
     dejados, otros = [], 0
     for ruta, proceso, renombrado in _ficheros_dejados(informe.get("ficheros", ())):
-        if ruta.lower().startswith(CARPETAS_DE_ARGOS):
+        if ruta.lower().startswith(CARPETAS_DE_REMANY):
             continue
         for regla in PERSISTENCIAS_FICHEROS:
             cuadra = regla[0].fullmatch(ruta)

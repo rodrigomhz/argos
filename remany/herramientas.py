@@ -3,19 +3,20 @@ import json
 import subprocess
 import sys
 import threading
-from pathlib import Path
 
-CARPETA = Path.home() / "argos-datos" / "herramientas"
+from remany import DATOS
+
+CARPETA = DATOS / "herramientas"
 # La ventana es un .exe de GUI (sin consola): los hijos de consola (capa, DIE, taskkill) no deben abrir una ventana negra
 SIN_VENTANA = subprocess.CREATE_NO_WINDOW
-# Carpeta de cada herramienta descargada → su ejecutable: la baja «argos actualiza». capa no está: viene con Argos por pip y solo se bajan sus reglas y firmas (datos_capa)
+# Carpeta de cada herramienta descargada → su ejecutable: la baja «remany actualiza». capa no está: viene con remAny por pip y solo se bajan sus reglas y firmas (datos_capa)
 EJECUTABLES = {"die": "diec.exe"}
 # Segundos que se le deja a cada una antes de darla por colgada.
 # DIE (medido con notepad.exe): 0,8 s en caliente, 26 s la primera vez tras descargarla.
 # capa (medido con notepad.exe): 124 s la primera vez, porque construye su caché de reglas, y 89 s en caliente.
 # ponytail: 180 s es margen de 1,45x sobre el peor caso medido y un ejecutable grande puede pasarse (saldría «tiempo agotado»). Mejorar: en la interfaz del hito 5, correrlo en segundo plano y sin tope
 ESPERA = {"capa": 180, "die": 90}
-# Lo que DIE dice del fichero y Argos enseña: tipo en su JSON → etiqueta
+# Lo que DIE dice del fichero y remAny enseña: tipo en su JSON → etiqueta
 TIPOS_DIE = {"compiler": "compilador", "language": "lenguaje", "packer": "empaquetador"}
 
 
@@ -30,12 +31,12 @@ PARTES_INVITADO = ("python", "noriben", "procmon")  # Python embebible (con pyzi
 
 
 def datos_invitado():
-    """La carpeta con las herramientas del análisis dinámico, o None si falta alguna parte: las baja «argos actualiza»."""
+    """La carpeta con las herramientas del análisis dinámico, o None si falta alguna parte: las baja «remany actualiza»."""
     return INVITADO if all((INVITADO / parte / "version.txt").is_file() for parte in PARTES_INVITADO) else None
 
 
 def datos_capa():
-    """(carpeta de reglas, carpeta de firmas) que baja «argos actualiza»; None si faltan. Sin firmas FLIRT capa sale con código 1."""
+    """(carpeta de reglas, carpeta de firmas) que baja «remany actualiza»; None si faltan. Sin firmas FLIRT capa sale con código 1."""
     carpeta = CARPETA / "capa"
     reglas, firmas = carpeta / "reglas", carpeta / "sigs"
     # La instalación cambia la carpeta entera de golpe (ver actualiza.instalar_capa): o están las dos o ninguna
@@ -55,7 +56,7 @@ def _matar(proceso):
 
 
 def cortar():
-    """Mata los procesos en marcha y no deja lanzar más (OSError). Es irreversible a propósito: se llama al cerrar la ventana y el proceso de Argos termina justo después."""
+    """Mata los procesos en marcha y no deja lanzar más (OSError). Es irreversible a propósito: se llama al cerrar la ventana y el proceso de remAny termina justo después."""
     global _cortado
     with _cerrojo:  # matar con el cerrojo cogido: _lanzar saca el proceso de _en_marcha con él, así que no se mata un PID que ya terminó (y podría ser de otro)
         _cortado = True
@@ -73,7 +74,7 @@ def _lanzar(orden, espera):
     """(código de salida, salida, errores) de la orden (lista: programa y argumentos), como proceso aparte y sin shell. TimeoutExpired si tarda más de espera."""
     with _cerrojo:
         if _cortado:
-            raise OSError("Argos se está cerrando")
+            raise OSError("remAny se está cerrando")
         proceso = subprocess.Popen(
             orden,  # lista y sin shell: la ruta del fichero va como argumento suelto y un nombre raro no puede colar órdenes
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", creationflags=SIN_VENTANA,
@@ -142,11 +143,11 @@ def _resumen_die(salida):
 def capa(fichero):
     """Qué sabe hacer un ejecutable y con qué técnica ATT&CK, según capa (Mandiant). El fichero tiene que estar en el disco."""
     datos = datos_capa()
-    if datos is None or importlib.util.find_spec("capa") is None:  # sin reglas y firmas, o sin la librería (falta instalar Argos con pip)
+    if datos is None or importlib.util.find_spec("capa") is None:  # sin reglas y firmas, o sin la librería (falta instalar remAny con pip)
         return _correr("capa", None, _resumen_capa)
     # Como proceso aparte (y no llamando a la librería) para poder cortarlo pasado su tiempo máximo: dentro del mismo proceso no se puede
-    # ponytail: sys.executable es el python del venv. En el hito 8 (Argos empaquetado con PyInstaller) será Argos.exe y «-m capa.main» no existirá: habrá que lanzarse a sí mismo con una orden interna
-    # -I (aislado): sin él, «-m» busca primero en la carpeta desde la que se lanza Argos, y una carpeta capa\ plantada junto a una muestra
+    # ponytail: sys.executable es el python del venv. En el hito 8 (remAny empaquetado con PyInstaller) será remany.exe y «-m capa.main» no existirá: habrá que lanzarse a sí mismo con una orden interna
+    # -I (aislado): sin él, «-m» busca primero en la carpeta desde la que se lanza remAny, y una carpeta capa\ plantada junto a una muestra
     # se ejecutaría en vez de la librería (comprobado). También ignora las variables PYTHON* y los paquetes del usuario
     return _correr("capa", [sys.executable, "-I", "-m", "capa.main", "-j", "-r", str(datos[0]), "-s", str(datos[1]), str(fichero)], _resumen_capa)
 

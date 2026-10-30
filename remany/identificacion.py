@@ -4,7 +4,7 @@ from pathlib import Path
 import pyzipper
 from magika import Magika
 
-from argos import listas
+from remany import listas
 
 
 def _bloques(f):

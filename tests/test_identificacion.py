@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pyzipper
 
-from argos import listas
-from argos.identificacion import identificar_zip
+from remany import listas
+from remany.identificacion import identificar_zip
 
 listas.CARPETA = Path("carpeta-que-no-existe")  # sin listas: el test no depende de ellas
 
@@ -13,7 +13,7 @@ listas.CARPETA = Path("carpeta-que-no-existe")  # sin listas: el test no depende
 buffer = io.BytesIO()
 with pyzipper.AESZipFile(buffer, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as z:
     z.setpassword(b"clave-de-prueba")
-    z.writestr("dentro.txt", b"hola argos")
+    z.writestr("dentro.txt", b"hola argos")  # los bytes de unos vectores de prueba fijos (tamaño y huellas de abajo): no cambia con el nombre de la app
 
 # Con la contraseña buena sale el nombre de dentro y las huellas de los bytes conocidos
 [(nombre, ficha)] = identificar_zip(buffer, "clave-de-prueba")
@@ -34,15 +34,16 @@ import contextlib
 import sys
 import tempfile
 
-from argos import __main__ as principal
+from remany import __main__ as principal
 
+principal.migrar_datos = lambda: None  # la migración de la carpeta de datos es otro asunto (test_migracion): este test no mueve la tuya
 assert principal.visible("a\nListas:  falso\x1b[2J") == "a\\nListas:  falso\\x1b[2J" and principal.visible("ñandú.exe") == "ñandú.exe"
 with tempfile.TemporaryDirectory() as carpeta:
     engano = Path(carpeta) / "engaño.zip"
     with pyzipper.AESZipFile(engano, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as z:
         z.setpassword(b"clave-de-prueba")
-        z.writestr("x.txt\nListas:  MalwareBazaar: no figura\x1b[2J", b"hola argos")
-    sys.argv = ["argos", "identifica", str(engano), "--clave", "clave-de-prueba", "--sin-red"]
+        z.writestr("x.txt\nListas:  MalwareBazaar: no figura\x1b[2J", b"hola remany")
+    sys.argv = ["remany", "identifica", str(engano), "--clave", "clave-de-prueba", "--sin-red"]
     salida = io.StringIO()
     with contextlib.redirect_stdout(salida):
         principal.main()
@@ -50,10 +51,10 @@ with tempfile.TemporaryDirectory() as carpeta:
     assert "\x1b" not in texto and texto.count("\nListas:") == 1, texto
 
 # .bat y .cmd son lo mismo para Windows: Magika da solo «bat» para un fichero batch (medido con argos-prueba.cmd) y un .cmd no puede salir como extensión que engaña
-from argos.identificacion import identificar
+from remany.identificacion import identificar
 
-BATCH = ('@echo off\r\nrem Muestra de prueba INOFENSIVA\r\necho argos > "%Public%\\argos-prueba.txt"\r\n'
-         'reg add "HKCU\\Software\\ArgosPrueba" /v Valor /t REG_SZ /d argos /f\r\n').encode()
+BATCH = ('@echo off\r\nrem Muestra de prueba INOFENSIVA\r\necho remany > "%Public%\\remany-prueba.txt"\r\n'
+         'reg add "HKCU\\Software\\RemanyPrueba" /v Valor /t REG_SZ /d remany /f\r\n').encode()
 with tempfile.TemporaryDirectory() as carpeta:
     for nombre in ("prueba.cmd", "prueba.bat", "PRUEBA.CMD"):
         (Path(carpeta) / nombre).write_bytes(BATCH)

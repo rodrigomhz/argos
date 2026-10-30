@@ -3,7 +3,7 @@ y deja en la carpeta de resultados los registros de Noriben, un etw.json con lo 
 
 Uso: python analiza.py <carpeta de entrada> <carpeta de resultados>
 
-Lo lanza argos/dinamico.py desde el anfitrión, pero no depende de él ni de ningún otro módulo de Argos: solo la biblioteca estándar y
+Lo lanza remany/dinamico.py desde el anfitrión, pero no depende de él ni de ningún otro módulo de remAny: solo la biblioteca estándar y
 pyzipper, que viene en la carpeta de herramientas. Por eso vale igual para el Espacio aislado que para la VM de VMware (otro lanzador,
 mismo script). La carpeta de entrada lleva config.json y el zip CIFRADO (solo lectura); la de resultados es lo único que sale hacia fuera.
 
@@ -36,7 +36,7 @@ PROVEEDORES_ETW = (
     '"Microsoft-Windows-Kernel-Audit-API-Calls" 0xFFFFFFFFFFFFFFFF 0xFF',
     '"Microsoft-Windows-Kernel-Process" 0x30 0xFF',
 )
-SESION_ETW = "argos"
+SESION_ETW = "remany"
 SISTEMA32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"  # con ruta completa: el logman que corre no es uno que alguien dejara en la carpeta de trabajo
 ETW_ESPERA = 60  # s para logman (medido: instantáneo)
 ETW_ESPERA_TRACERPT = 120  # s para convertir el .etl a XML (medido: 0,23 s con 0,9 MB y <0,5 s con 9 MB)
@@ -53,11 +53,11 @@ class Fallo(Exception):
 
 
 def marca(consola, texto):
-    """Apunta en consola.txt la hora local y la fase (`[argos 15:40:08] Noriben lanzado`): para ver la próxima vez qué tarda. Nunca lanza: sin esto el análisis vale igual."""
+    """Apunta en consola.txt la hora local y la fase (`[remany 15:40:08] Noriben lanzado`): para ver la próxima vez qué tarda. Nunca lanza: sin esto el análisis vale igual."""
     # Medido con el equipo cargado: 3,5 min desde que el anfitrión conectó hasta que arrancó Noriben (la noche anterior, 1 min), y no se sabía en qué se fue
     try:
         with consola.open("a", encoding="utf-8") as f:
-            f.write(f"[argos {datetime.now():%H:%M:%S}] {texto}\n")
+            f.write(f"[remany {datetime.now():%H:%M:%S}] {texto}\n")
     except OSError:
         pass
 
@@ -111,7 +111,7 @@ def escribir_lanzador(trabajo, procmon, muestra):
     ruta = trabajo / "lanza-muestra.cmd"
     # chcp 65001: cmd lee el .cmd en la página de códigos OEM y un nombre con tildes (UTF-8 aquí) saldría roto; % se duplica porque cmd lo expande
     ruta.write_bytes(f'@echo off\r\nchcp 65001 > nul\r\n"{procmon}" /WaitForIdle\r\nstart "" /wait "{str(muestra).replace("%", "%%")}"\r\n'.encode("utf-8"))
-    # ponytail: Noriben parte --cmd con shlex sin comillas, así que la ruta de ESTE .cmd no puede llevar espacios (en el invitado es C:\argos-trabajo\...)
+    # ponytail: Noriben parte --cmd con shlex sin comillas, así que la ruta de ESTE .cmd no puede llevar espacios (en el invitado es C:\remany-trabajo\...)
     if " " in str(ruta):
         raise Fallo(f"la carpeta de trabajo lleva espacios y Noriben no los admite: {trabajo}")
     return ruta
@@ -154,12 +154,12 @@ def ejecutar_etw(orden, espera=ETW_ESPERA, cwd=None):
 
 
 def iniciar_etw(trabajo):
-    """Deja grabando la sesión ETW (en trabajo\\argos_000001.etl) antes de que corra la muestra. Devuelve None, o lo que falló: sin ETW el análisis sigue."""
+    """Deja grabando la sesión ETW (en trabajo\\remany_000001.etl) antes de que corra la muestra. Devuelve None, o lo que falló: sin ETW el análisis sigue."""
     try:
         proveedores = trabajo / "proveedores-etw.txt"
         proveedores.write_text("\n".join(PROVEEDORES_ETW) + "\n", encoding="ascii")
         logman = str(SISTEMA32 / "logman.exe")
-        ejecutar_etw([logman, "create", "trace", SESION_ETW, "-ow", "-o", str(trabajo / "argos.etl"), "-nb", "16", "256", "-bs", "1024", "-pf", str(proveedores)])
+        ejecutar_etw([logman, "create", "trace", SESION_ETW, "-ow", "-o", str(trabajo / "remany.etl"), "-nb", "16", "256", "-bs", "1024", "-pf", str(proveedores)])
         ejecutar_etw([logman, "start", SESION_ETW])
     except (Fallo, OSError) as error:
         return str(error)
@@ -255,10 +255,10 @@ def parar_etw(trabajo, resultados, error):
             except Fallo as fallo:
                 # con permisos de administrador la muestra puede haber parado la sesión (como puede matar Procmon): el .etl solo tiene lo de antes
                 aviso = f"no se pudo parar la sesión ETW (¿la paró la muestra?): faltarán eventos. {fallo}"
-            etl = sorted(trabajo.glob("argos_*.etl"))
+            etl = sorted(trabajo.glob("remany_*.etl"))
             if not etl:
                 raise Fallo("logman no dejó el .etl")
-            xml = trabajo / "argos.xml"
+            xml = trabajo / "remany.xml"
             ejecutar_etw([str(SISTEMA32 / "tracerpt.exe"), str(etl[-1]), "-o", str(xml), "-of", "XML", "-y"], ETW_ESPERA_TRACERPT, trabajo)  # cwd: tracerpt deja un summary.txt
             datos = leer_etw(xml)
             if aviso:
@@ -271,22 +271,22 @@ def parar_etw(trabajo, resultados, error):
     nota = datos.get("error") or datos.get("aviso")
     if nota:
         with (trabajo / "consola.txt").open("a", encoding="utf-8") as consola:
-            consola.write(f"\n[argos] ETW: {nota}\n")
+            consola.write(f"\n[remany] ETW: {nota}\n")
     (resultados / "etw.json").write_text(json.dumps(datos), encoding="utf-8")
 
 
 def ultima_linea(fichero):
-    """La última línea de un registro de texto (sin las marcas de hora de Argos), o «» si no existe."""
+    """La última línea de un registro de texto (sin las marcas de hora de remAny), o «» si no existe."""
     if not fichero.is_file():
         return ""
-    lineas = [linea for linea in fichero.read_text(encoding="utf-8", errors="replace").strip().splitlines() if not linea.startswith("[argos ")]  # sin nuestras marcas de hora
+    lineas = [linea for linea in fichero.read_text(encoding="utf-8", errors="replace").strip().splitlines() if not linea.startswith("[remany ")]  # sin nuestras marcas de hora
     return " ".join(lineas[-1:])
 
 
 def analizar(config, entrada, resultados):
     herramientas, trabajo = Path(config["herramientas"]), Path(config["trabajo"])
     consola = trabajo / "consola.txt"
-    sys.path.insert(0, str(herramientas / "python" / "Lib" / "site-packages"))  # pyzipper y Cryptodome, copiados ahí por «argos actualiza»
+    sys.path.insert(0, str(herramientas / "python" / "Lib" / "site-packages"))  # pyzipper y Cryptodome, copiados ahí por «remany actualiza»
     trabajo.mkdir(parents=True, exist_ok=True)
     marca(consola, "config leída")
     if config["desechable"]:

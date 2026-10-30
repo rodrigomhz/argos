@@ -1,5 +1,5 @@
 # Se lanza con: python tests/test_recomposicion.py (usa el python.exe base de Windows, que lleva firma incrustada; datos inofensivos
-# generados aquí, todo en carpetas temporales; no usa la red ni las listas ni las reglas YARA de tu argos-datos; capa, Detect It Easy
+# generados aquí, todo en carpetas temporales; no usa la red ni las listas ni las reglas YARA de tu remany-datos; capa, Detect It Easy
 # y EMBER2024 van falsos: el motor común las calcula siempre, tardan (capa, minutos por ejecutable) y la recomposición no decide con ellas)
 import contextlib
 import hashlib
@@ -15,9 +15,9 @@ import pefile
 import pyzipper
 from magika import Magika
 
-from argos import __main__ as principal
-from argos import analisis, ember, enlinea, estatico, herramientas, listas, recomposicion
-from argos.estatico import verificar_firma
+from remany import __main__ as principal
+from remany import analisis, ember, enlinea, estatico, herramientas, listas, recomposicion
+from remany.estatico import verificar_firma
 
 listas.CARPETA = Path("carpeta-que-no-existe")  # sin listas: el test no depende de ellas
 estatico.yara = lambda datos: []  # sin reglas: ninguna coincidencia, salvo donde el test lo pida
@@ -79,7 +79,7 @@ recortado, motivo = recomposicion.recortar_firma(original)
 assert recortado is None and "limpia" in motivo, motivo
 # ...y lo que no es un PE firmado tampoco se toca
 assert recomposicion.recortar_firma(b"esto no es un ejecutable")[0] is None
-sin_firma = Path(sys.executable).with_name("argos.exe").read_bytes()  # el lanzador de Argos no lleva firma
+sin_firma = Path(sys.executable).with_name("remany.exe").read_bytes()  # el lanzador de remAny no lleva firma
 assert recomposicion.recortar_firma(sin_firma) == (None, "sin firma incrustada")
 
 # 2. Casos A, B y C: el recorte devuelve el original byte a byte y Windows da la firma por válida
@@ -178,7 +178,7 @@ with tempfile.TemporaryDirectory() as t:
     assert por_nombre["leeme.txt"]["decision"] == "conservado" and not por_nombre["leeme.txt"]["evidencias"]
     assert por_nombre["../escape.bat"]["decision"] == "conservado"
     assert any("nombre peligroso" in e for e in por_nombre["../escape.bat"]["evidencias"])
-    assert r["propuesta"] == ["../escape.bat"]  # Argos propone; no quita nada por su cuenta
+    assert r["propuesta"] == ["../escape.bat"]  # remAny propone; no quita nada por su cuenta
     assert r["estado"] == "SIN VERIFICAR"  # leeme.txt y el .bat no se pueden verificar: nunca «limpio»
     with pyzipper.AESZipFile(tmp / "paquete-recompuesto.zip") as z:
         try:
@@ -296,11 +296,12 @@ with tempfile.TemporaryDirectory() as t:
     assert c["evidencias"][0].startswith("MalwareBazaar") and "Virus:Test/Falso" in c["evidencias"][1] and c["evidencias"][2].startswith("Falso:")
     assert c["sin_comprobar"] == ["Otro (sin clave)"]
 estatico._escanear, listas.en_malwarebazaar, enlinea.consultar = escanear, malwarebazaar, consultar
+principal.migrar_datos = lambda: None  # la migración de la carpeta de datos es otro asunto (test_migracion): este test no mueve la tuya
 
-# La orden «argos recompone»: lo que imprime y cómo sale cuando hay un error de uso
+# La orden «remany recompone»: lo que imprime y cómo sale cuando hay un error de uso
 def orden(*argumentos):
-    """(salida impresa, mensaje de error o None) de ejecutar «argos recompone ...» con --sin-red"""
-    sys.argv = ["argos", "recompone", *argumentos, "--sin-red"]
+    """(salida impresa, mensaje de error o None) de ejecutar «remany recompone ...» con --sin-red"""
+    sys.argv = ["remany", "recompone", *argumentos, "--sin-red"]
     salida = io.StringIO()
     try:
         with contextlib.redirect_stdout(salida):
@@ -326,7 +327,7 @@ with tempfile.TemporaryDirectory() as t:
     (tmp / "programa.exe").write_bytes(caso_b())
     texto, error = orden(str(tmp / "programa.exe"))
     assert "Estado: VERIFICADO (íntegro: idéntico a lo que firmó «Python Software Foundation»" in texto, texto
-    assert "Argos propone" not in texto
+    assert "remAny propone" not in texto
 
 # Nombres peligrosos: absolutos, con unidad o con «..»; uno normal con subcarpetas no
 assert all(recomposicion._nombre_peligroso(n) for n in ("../x", "a/../../x", "/abs/x", "C:\\x.exe", "C:x", "..\\x"))

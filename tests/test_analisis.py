@@ -1,5 +1,5 @@
 # Se lanza con: python tests/test_analisis.py (usa notepad.exe y el Defender del propio Windows; capa, DIE, YARA, EMBER y Defender se sustituyen por
-# falsos donde importa el orden o lo que se llama, y van de verdad con los dos ficheros de texto del zip. No usa la red ni toca tu argos-datos)
+# falsos donde importa el orden o lo que se llama, y van de verdad con los dos ficheros de texto del zip. No usa la red ni toca tu remany-datos)
 import contextlib
 import hashlib
 import io
@@ -10,14 +10,14 @@ from unittest import mock
 
 import pyzipper
 
-from argos import analisis, ember, enlinea, estatico, herramientas, identificacion, listas, veredicto
-from argos.analisis import ErrorAnalisis
+from remany import analisis, ember, enlinea, estatico, herramientas, identificacion, listas, veredicto
+from remany.analisis import ErrorAnalisis
 
 notepad = r"C:\Windows\System32\notepad.exe"
 listas.CARPETA = Path("carpeta-que-no-existe")  # sin listas: el test no depende de ellas
 estatico.consentimiento_muestras = lambda: 2  # la puerta de Defender abierta, lo diga el Windows que sea (test_defender prueba la puerta)
 ORDEN = ["nombre", "identificacion", "en_linea", "pe", "firma", "suplantacion", "defender", "yara", "ember", "die", "capa", "veredicto"]
-tmp = Path(tempfile.mkdtemp(prefix="argos-test-analisis-"))
+tmp = Path(tempfile.mkdtemp(prefix="remany-test-analisis-"))
 
 
 class SeLlamo(BaseException):
@@ -44,11 +44,11 @@ def sustituir(pila, modulo, **nuevos):
 
 try:
     # 1. Un zip AES con dos ficheros inofensivos: dos informes, con lo de verdad (Magika, Defender, YARA, DIE) y todo en JSON
-    texto = zip_aes("dos.zip", {"uno.txt": b"hola argos", "dos.txt": b"adios argos"})
+    texto = zip_aes("dos.zip", {"uno.txt": b"hola remany", "dos.txt": b"adios remany"})
     informes = analisis.analizar(texto, "infected", sin_red=True)
     assert [i["nombre"] for i in informes] == ["uno.txt", "dos.txt"], informes
-    assert informes[0]["identificacion"]["sha256"] == hashlib.sha256(b"hola argos").hexdigest()
-    assert informes[1]["identificacion"]["sha256"] == hashlib.sha256(b"adios argos").hexdigest()
+    assert informes[0]["identificacion"]["sha256"] == hashlib.sha256(b"hola remany").hexdigest()
+    assert informes[1]["identificacion"]["sha256"] == hashlib.sha256(b"adios remany").hexdigest()
     for informe in informes:
         assert informe["en_linea"] is None  # con sin_red
         e = informe["estatico"]
@@ -60,7 +60,7 @@ try:
     for informe in informes:  # el veredicto, la última parte: lo mismo que decidir sobre todo lo demás; sin nada que alarme, «sin indicios» y con lo que no se pudo comprobar
         assert list(informe)[-1] == "veredicto" and informe["veredicto"] == veredicto.decidir({k: v for k, v in informe.items() if k != "veredicto"}), informe
         assert informe["veredicto"]["veredicto"] == "sin indicios" and "consulta en línea de la huella: omitida (sin red)" in informe["veredicto"]["no_comprobado"], informe["veredicto"]
-    assert not list(Path(tempfile.gettempdir()).glob("argos-defender-*"))  # la copia temporal se borra
+    assert not list(Path(tempfile.gettempdir()).glob("remany-defender-*"))  # la copia temporal se borra
 
     # 2. Un fichero suelto es un informe, sobre el fichero del disco: pe y firma de verdad, lo demás falso para anotar el orden y qué ruta ve cada parte
     avisos, rutas = [], []
@@ -99,7 +99,7 @@ try:
     assert informe["veredicto"]["veredicto"] == "sospechoso" and [r["id"] for r in informe["veredicto"]["reglas"]] == ["YARA"], informe["veredicto"]  # las dos reglas de YARA falsas; EMBER da 0,03, por debajo de su umbral
 
     # 3. Un miembro de un zip: se analiza una sola copia temporal para firma, Defender, capa y DIE (que se borra), sin la puerta repetida; con la puerta cerrada, nada se escribe
-    mixto = zip_aes("mixto.zip", {"nota.txt": b"hola argos", "notepad.exe": Path(notepad).read_bytes()})
+    mixto = zip_aes("mixto.zip", {"nota.txt": b"hola remany", "notepad.exe": Path(notepad).read_bytes()})
     avisos.clear()
     rutas.clear()
     with contextlib.ExitStack() as pila:
@@ -114,8 +114,8 @@ try:
         assert [nombre for nombre, *_ in rutas] == ["defender", "die", "firma", "defender", "die", "capa"], rutas
         (copia_texto,), (copia_pe,) = ({ruta for _, ruta, *_ in grupo} for grupo in (rutas[:2], rutas[2:]))
         assert Path(copia_texto).name == "muestra.txt" and Path(copia_pe).name == "muestra.exe", (copia_texto, copia_pe)
-        assert Path(copia_texto).parent != Path(copia_pe).parent and all(Path(c).parent.name.startswith("argos-defender-") for c in (copia_texto, copia_pe))
-        assert not Path(copia_texto).exists() and not Path(copia_pe).exists() and not list(Path(tempfile.gettempdir()).glob("argos-defender-*"))  # se borran
+        assert Path(copia_texto).parent != Path(copia_pe).parent and all(Path(c).parent.name.startswith("remany-defender-") for c in (copia_texto, copia_pe))
+        assert not Path(copia_texto).exists() and not Path(copia_pe).exists() and not list(Path(tempfile.gettempdir()).glob("remany-defender-*"))  # se borran
     # copia_temporal ya pasó la puerta de Defender antes de escribir: Defender no la repite
     assert [puerta for nombre, _, puerta, _ in rutas if nombre == "defender"] == [False, False]
     assert informes[0]["estatico"]["firma"] is None and informes[1]["estatico"]["firma"]["estado"] == "válida"
@@ -143,7 +143,7 @@ try:
 
     # 4. Con sin_red no sale ninguna petición; sin él, sí (si no, este test no vería nada)
     suelto = tmp / "suelto.txt"
-    suelto.write_bytes(b"hola argos")
+    suelto.write_bytes(b"hola remany")
     with mock.patch.object(enlinea, "abrir", reventar):
         [informe] = analisis.analizar(str(suelto), sin_red=True, secciones=("identificacion",))
         assert informe["en_linea"] is None

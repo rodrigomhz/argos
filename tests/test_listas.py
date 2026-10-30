@@ -2,7 +2,7 @@
 import zipfile
 from pathlib import Path
 
-from argos import listas
+from remany import listas
 
 # FNV-1 de 64 bits: vectores de la batería de pruebas oficial de FNV
 assert listas.fnv1_64(b"") == 0xCBF29CE484222325

@@ -1,6 +1,6 @@
 # Se lanza con: python tests/test_herramientas.py (las partes 1 a 5 no necesitan nada; la 6 necesita Detect It Easy y las reglas y firmas
-# de capa descargadas con «argos actualiza», y usa notepad.exe del propio Windows: capa de verdad tarda ~1,5 minutos, así que no te asustes.
-# No usa la red ni escribe en tu argos-datos)
+# de capa descargadas con «remany actualiza», y usa notepad.exe del propio Windows: capa de verdad tarda ~1,5 minutos, así que no te asustes.
+# No usa la red ni escribe en tu remany-datos)
 import atexit
 import json
 import re
@@ -15,13 +15,13 @@ from pathlib import Path
 
 import capa.version as version_capa
 
-from argos import actualiza, estatico, herramientas
-from argos.__main__ import texto_capa, texto_die
-from argos.actualiza import Pendiente
+from remany import actualiza, estatico, herramientas
+from remany.__main__ import texto_capa, texto_die
+from remany.actualiza import Pendiente
 
 notepad = r"C:\Windows\System32\notepad.exe"
 carpeta_real = herramientas.CARPETA
-tmp = Path(tempfile.mkdtemp(prefix="argos-test-herramientas-"))
+tmp = Path(tempfile.mkdtemp(prefix="remany-test-herramientas-"))
 atexit.register(shutil.rmtree, tmp, ignore_errors=True)  # se borra aunque el test falle
 
 
@@ -108,7 +108,7 @@ herramientas._lanzar = lanzar_falso((0, json.dumps(de_die), ""))
 assert herramientas.die(notepad)["detectado"]["empaquetador"] == ["UPX"] and ordenes == [["diec-falso.exe", "-j", notepad]], ordenes
 herramientas.ruta, herramientas._lanzar, herramientas.datos_capa = ruta_real, lanzar_real, datos_real
 
-# Los hijos de consola no abren ventana: _lanzar pasa CREATE_NO_WINDOW a Popen (la ventana de Argos es un .exe de GUI)
+# Los hijos de consola no abren ventana: _lanzar pasa CREATE_NO_WINDOW a Popen (la ventana de remAny es un .exe de GUI)
 popen_real = subprocess.Popen
 vistos_popen = {}
 
@@ -159,7 +159,7 @@ except OSError as error:
     assert "cerrando" in str(error), error
 assert herramientas._en_marcha == set()
 # y las herramientas lo cuentan como un fallo normal (el análisis que sigue vivo en su hilo termina rápido y sin lanzar nada)
-assert herramientas._correr("capa", dormir, lambda salida: {}) == {"estado": "error", "detalle": "no se pudo lanzar: Argos se está cerrando"}
+assert herramientas._correr("capa", dormir, lambda salida: {}) == {"estado": "error", "detalle": "no se pudo lanzar: remAny se está cerrando"}
 herramientas._cortado = False  # solo para que el resto de las pruebas puedan lanzar procesos
 print(f"cortar(): {len(pids)} procesos (lanzador e intérprete) muertos en {time.monotonic() - inicio:.1f} s")
 
@@ -186,7 +186,7 @@ for valor in (1, 3):
     estatico.consentimiento_muestras = lambda: valor
     sin = sin_copia(b"x", "x.exe")
     assert sin.defender["estado"] == "omitido"
-    assert sin.no_aplicado == {"estado": "no aplicado", "detalle": "Argos no escribe la muestra en disco con el envío automático de muestras activado"}
+    assert sin.no_aplicado == {"estado": "no aplicado", "detalle": "remAny no escribe la muestra en disco con el envío automático de muestras activado"}
 tempfile.TemporaryDirectory = crear_carpeta
 estatico.consentimiento_muestras = lambda: 2
 leer = Path.read_bytes
@@ -196,11 +196,11 @@ def bloqueado(self):
     raise PermissionError("Defender bloqueó el fichero")
 
 
-Path.read_bytes = bloqueado  # lo mismo que ve Argos cuando Defender borra o bloquea la copia nada más escribirla
+Path.read_bytes = bloqueado  # lo mismo que ve remAny cuando Defender borra o bloquea la copia nada más escribirla
 sin = sin_copia(b"x", "x.exe")
 Path.read_bytes = leer
 assert sin.defender["estado"] == "DETECTADO" and sin.no_aplicado == {"estado": "no aplicado", "detalle": "Defender bloqueó la copia de la muestra"}
-assert not list(Path(tempfile.gettempdir()).glob("argos-defender-*"))
+assert not list(Path(tempfile.gettempdir()).glob("remany-defender-*"))
 
 # 3. Instalar (con un file:// en vez de GitHub): deja la carpeta con su versión anotada y sin restos; si falla, la copia vieja sigue intacta
 herramientas.CARPETA = tmp / "herramientas"
@@ -291,7 +291,7 @@ assert herramientas.capa(notepad)["estado"] == herramientas.die(notepad)["estado
 herramientas.CARPETA = carpeta_real
 
 # 6. Con las herramientas de verdad: Detect It Easy reconoce el compilador de notepad.exe (y de un texto no detecta ninguno)
-assert herramientas.ruta("die"), "falta Detect It Easy: ejecuta «argos actualiza»"
+assert herramientas.ruta("die"), "falta Detect It Easy: ejecuta «remany actualiza»"
 die = herramientas.die(notepad)
 assert die["estado"] == "ok" and any("Microsoft Visual C/C++" in c for c in die["detectado"]["compilador"]), die
 die_texto = herramientas.die(texto)
@@ -304,7 +304,7 @@ assert herramientas.die(notepad)["estado"] == "tiempo agotado"
 herramientas.ESPERA["die"] = maximo
 
 # capa de verdad: pasado su tiempo máximo se corta (el python.exe del venv es un lanzador con un hijo: «taskkill /T» tiene que llevárselos a los dos)...
-assert herramientas.datos_capa(), "faltan las reglas y firmas de capa: ejecuta «argos actualiza»"
+assert herramientas.datos_capa(), "faltan las reglas y firmas de capa: ejecuta «remany actualiza»"
 maximo = herramientas.ESPERA["capa"]
 herramientas.ESPERA["capa"] = 3
 assert herramientas.capa(notepad)["estado"] == "tiempo agotado"

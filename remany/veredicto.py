@@ -1,4 +1,4 @@
-"""El veredicto de Argos (hito 7): reglas EXPLÍCITAS que combinan lo que dicen todas las capas. Nunca una IA.
+"""El veredicto de remAny (hito 7): reglas EXPLÍCITAS que combinan lo que dicen todas las capas. Nunca una IA.
 
 Decisión de Calvo (septiembre): todas las capas se ejecutan siempre; el veredicto lo dan reglas explícitas; cada conclusión se puede seguir hasta la prueba que la produjo
 (cada regla disparada lleva el dato concreto) y «sin indicios» nunca es «seguro» (siempre va con la lista de lo que no se pudo comprobar).
@@ -9,14 +9,14 @@ lo que contesta un servicio en línea, lo que escribió la muestra en el Espacio
 import math
 import re
 
-from argos import estatico, limpieza, listas
+from remany import estatico, limpieza, listas
 
 # enlinea._virustotal da «N de M motores lo detectan»: los que dicen malware y los que llegaron a analizar
 MOTORES = re.compile(r"(\d{1,6}) de (\d{1,6}) motores lo detectan")
 # ponytail: umbrales sin calibrar. Medido con dos muestras: AZORult dio 60 de 71 y rockyou.txt (inofensivo) dio 1, un falso positivo. Mejorar: ajustarlos con la evaluación del hito 7
 VT_MALICIOSO = 5
 VT_SOSPECHOSO = 2
-# Medido con el test de EMBER2024 (PE: Win32, Win64 y .NET; 539.940 muestras sin duplicados), puntuado con el mismo modelo y camino que argos/ember.py
+# Medido con el test de EMBER2024 (PE: Win32, Win64 y .NET; 539.940 muestras sin duplicados), puntuado con el mismo modelo y camino que remany/ember.py
 # (evaluacion/calibrar_ember.py; los números, en evaluacion/calibracion.json). Con 0,63 el FPR es 1,02 %, el TPR 96,8 % y el AUC 0,998; con 0,96, el FPR baja a 0,09 % y el TPR a 88 %.
 # Es UN solo umbral, como el modelo: con él el FPR real de .NET es 2,5 % (el de Win32, 0,7 %). La deriva en el test es leve y casi toda en Win32.
 # EMBER-ALTO es solo «sospechoso» y nunca «malicioso» por sí sola: los benignos de EMBER no son un Windows limpio. Y por debajo del umbral no dice nada, tampoco «limpio»:
@@ -265,7 +265,7 @@ def _no_comprobado(informe, dinamico, indicadores, estado):
         falta.append("identificación (huellas, tipo, listas locales) y consulta en línea de la huella: no se ejecutaron")
     else:
         if ident.get("malwarebazaar") is None:
-            falta.append("lista local de MalwareBazaar: no disponible (ejecuta «argos actualiza»)")
+            falta.append("lista local de MalwareBazaar: no disponible (ejecuta «remany actualiza»)")
         if informe.get("en_linea") is None:
             falta.append("consulta en línea de la huella: omitida (sin red)")
         falta += _sin_respuesta(informe.get("en_linea"))
@@ -280,13 +280,13 @@ def _no_comprobado(informe, dinamico, indicadores, estado):
             elif r.get("estado") not in comprobados:
                 falta.append(f"{nombre}: {_texto(r.get('estado'), 60)}" + (f" ({_texto(r.get('detalle'), 160)})" if r.get("detalle") else ""))
         if est.get("yara") is None:
-            falta.append("YARA: reglas no disponibles (ejecuta «argos actualiza»)")
+            falta.append("YARA: reglas no disponibles (ejecuta «remany actualiza»)")
         if est.get("pe") is not None:
             firma = est.get("firma")
             if firma is None:
                 falta.append("firma y suplantación: sin verificar (el fichero está en memoria)")
             elif isinstance(firma, dict) and firma.get("estado") not in estatico.ESTADOS_FIRMA.values():
-                falta.append(f"firma: estado «{_texto(firma.get('estado'), 60)}» que Argos no interpreta")
+                falta.append(f"firma: estado «{_texto(firma.get('estado'), 60)}» que remAny no interpreta")
     if dinamico is None:
         falta.append("análisis dinámico (Espacio aislado): no se ejecutó" if estado is None else f"análisis dinámico: sin informe legible (estado: {_texto(estado, 60)})")
         return falta
@@ -311,7 +311,7 @@ def _no_comprobado(informe, dinamico, indicadores, estado):
             faltan = {nombre for nombre, _ in listas.LISTAS_INDICADORES for f in filas
                       if not (isinstance(f.get("listas"), list) and len(f["listas"]) == 2 and nombre in _dict(f["listas"][1]))}
             if faltan:
-                falta.append(f"hosts de la muestra: listas locales de {', '.join(sorted(faltan))} no disponibles (ejecuta «argos actualiza»)")
+                falta.append(f"hosts de la muestra: listas locales de {', '.join(sorted(faltan))} no disponibles (ejecuta «remany actualiza»)")
     return list(dict.fromkeys(falta))
 
 
