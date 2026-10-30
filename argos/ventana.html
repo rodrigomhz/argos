@@ -63,12 +63,13 @@
   .barra-superior .tema { display: flex; align-items: center; gap: 5px; margin-left: 18px; }
   .barra-superior .tema label { color: var(--apagado); }
   .cuerpo { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 6px; overflow: auto; }
-  .cuerpo:has(#informe[hidden]) { justify-content: center; }
-  .cuerpo:has(#informe[hidden]) #zona { width: min(820px, 100%); margin: 0 auto; }
-  .cuerpo:has(#informe[hidden]) #zona .soltar { flex-direction: column; align-items: stretch; gap: 14px; }
-  .cuerpo:has(#informe[hidden]) .caja-soltar { flex: none; min-height: 190px; }
-  .cuerpo:has(#informe[hidden]) .ojo { width: 82px; height: 82px; }
-  .cuerpo:has(#informe[hidden]) #zona .botones, .cuerpo:has(#informe[hidden]) #zona .casilla { justify-content: center; }
+  /* Sin informe todavía y en la pestaña Analizar, la zona de soltar va grande y centrada. En la pestaña Recomponer no: el panel de recomposición necesita sitio (centrado y con más alto que la ventana, se cortaría por arriba) */
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) { justify-content: center; justify-content: safe center; } /* safe: si no cabe, se alinea arriba y se desplaza (centrado se corta por arriba y las pestañas no se alcanzan); la línea de antes es por si el motor no lo entiende */
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona { width: min(820px, 100%); margin: 0 auto; }
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona .soltar { flex-direction: column; align-items: stretch; gap: 14px; }
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) .caja-soltar { flex: none; min-height: 190px; }
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) .ojo { width: 82px; height: 82px; }
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona .botones, .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona .casilla { justify-content: center; }
 
   fieldset { margin: 0; min-width: 0; padding: 8px 10px 10px; border: 1px solid var(--borde-grupo); border-radius: 4px; background: var(--grupo); }
   legend { padding: 0 4px; color: var(--titulo-grupo); }
@@ -125,6 +126,8 @@
   #campo-clave, #campo-segundos { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
   .acciones .botones { margin-left: auto; }
   #elegido:has(#campo-clave[hidden]) .ayuda { display: none; }
+  #opciones-analisis, #panel-analizar { display: contents; } /* solo agrupan lo de la pestaña Analizar para esconderlo de una vez: no cambian el reparto del espacio */
+  #elegido:has(#opciones-analisis[hidden]) #nota-dinamico { display: none; } /* la nota tiene su propio hidden (hasta que se elige un fichero): con la pestaña Recomponer se esconde aparte */
 
   /* Progreso del análisis y de la actualización: la barra de XP, bloques verdes separados dentro de un marco redondeado */
   #avance, #actualizacion, #en-curso { display: flex; flex-direction: column; gap: 6px; }
@@ -141,7 +144,8 @@
 
   /* El informe: pestañas (una por fichero de un zip) y, debajo, la página */
   #informe { flex: 1 0 14em; min-height: 0; display: flex; flex-direction: column; }
-  #pestanas { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 2px; padding: 0 4px; }
+  #pestanas, #modos { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 2px; padding: 0 4px; }
+  #modos { border-bottom: 1px solid var(--borde-pestana); } /* #modos son las pestañas Analizar y Recomponer (#pestanas es la de los ficheros de un zip): se apoyan en esta línea y la abierta la tapa (margin-bottom: -1px) */
   button.pestana {
     min-width: 0;
     max-width: 16em;
@@ -399,10 +403,11 @@
   html[data-tema="wii"] .casilla input:checked::after { border-color: #2fb9dd; }
   html[data-tema="wii"] .barra, html[data-tema="wii"] .pista-ember { border-color: #bdbdbd; border-radius: 999px; background: #fff; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08); }
   html[data-tema="wii"] .relleno { border-radius: 999px; background: repeating-linear-gradient(90deg, transparent 0 8px, rgba(255, 255, 255, .7) 8px 10px), linear-gradient(#b9f2ff, #39c6e7 55%, #1a9fc4); }
-  html[data-tema="wii"] #pestanas { gap: 4px; padding: 0 6px; }
+  html[data-tema="wii"] #pestanas, html[data-tema="wii"] #modos { gap: 4px; padding: 0 6px; }
   html[data-tema="wii"] button.pestana { margin: 3px 0 0; padding: 6px 14px; border: 1px solid #c9c9c9; border-bottom: 0; border-radius: 14px 14px 0 0; background: linear-gradient(#f7f7f7, #dedede); color: #555; box-shadow: inset 0 1px #fff; }
   html[data-tema="wii"] button.pestana:hover:not(:disabled):not([aria-selected="true"]) { box-shadow: inset 0 3px 0 #39c6e7; }
   html[data-tema="wii"] button.pestana[aria-selected="true"] { margin: 0 0 -1px; padding: 8px 14px; background: #fff; color: #3b3b3b; box-shadow: inset 0 4px 0 #f28a1e; }
+  html[data-tema="wii"] button.pestana:disabled { color: #aaa; } /* Recomponer sin fichero, o las dos durante una tarea: la regla de arriba pisa el gris de button:disabled */
   html[data-tema="wii"] #paneles { padding: 14px; border: 1px solid #c9c9c9; border-radius: 0 16px 16px 16px; background: linear-gradient(#fff, #f2f2f2); box-shadow: inset 0 1px #fff; }
   html[data-tema="wii"] .nombre-fichero { color: #4d4d4d; }
   html[data-tema="wii"] .resumen-fichero { border-radius: 14px; box-shadow: inset 0 1px rgba(255, 255, 255, .8); }
@@ -444,6 +449,12 @@
     </div>
     <div class="cuerpo">
       <div id="zona">
+        <!-- Las dos pestañas trabajan sobre el MISMO fichero elegido (Recomponer no exige analizar antes) y comparten la contraseña del zip y «Sin red». Reutilizan el aspecto de las pestañas del informe,
+             pero con su propio contenedor: #pestanas es el de los ficheros de un zip. Recomponer sigue deshabilitada hasta que hay un fichero elegido (bloquear lo mantiene así) -->
+        <div id="modos" role="tablist" aria-label="Qué hacer con el fichero">
+          <button id="modo-analizar" class="pestana" type="button" role="tab" aria-selected="true" aria-controls="panel-analizar">Analizar</button>
+          <button id="modo-recomponer" class="pestana" type="button" role="tab" aria-selected="false" aria-controls="recompone" disabled>Recomponer</button>
+        </div>
         <fieldset>
           <legend>Fichero</legend>
           <div class="soltar">
@@ -477,12 +488,14 @@
               <input id="clave" type="password" maxlength="256" autocomplete="off" spellcheck="false">
             </div>
             <label class="casilla"><input id="sinred" type="checkbox" role="switch"><span>Sin red (no consultar en línea la huella ni los hosts de la muestra)</span></label>
-            <label class="casilla"><input id="dinamico" type="checkbox" checked disabled><span>Análisis dinámico siempre activo (Espacio aislado, sin red)</span></label>
-            <div id="campo-segundos">
-              <label for="segundos">Segundos:</label>
-              <input id="segundos" type="number" min="10" max="900" step="1" value="60" disabled>
+            <div id="opciones-analisis">
+              <label class="casilla"><input id="dinamico" type="checkbox" checked disabled><span>Análisis dinámico siempre activo (Espacio aislado, sin red)</span></label>
+              <div id="campo-segundos">
+                <label for="segundos">Segundos:</label>
+                <input id="segundos" type="number" min="10" max="900" step="1" value="60" disabled>
+              </div>
+              <div class="botones"><button id="analizar" class="principal" type="button">Analizar</button></div>
             </div>
-            <div class="botones"><button id="analizar" class="principal" type="button">Analizar</button></div>
           </div>
           <p class="ayuda">Los zips de MalwareBazaar usan «infected». Vacía, se analiza el zip como un fichero más.</p>
           <p id="nota-dinamico" class="nota-din" hidden></p>
@@ -493,22 +506,7 @@
         <p id="actividad-actualiza"></p>
         <div class="barra" role="progressbar" aria-label="Progreso de la actualización"><div class="relleno" id="relleno-actualiza"></div></div>
       </fieldset>
-      <fieldset id="avance" hidden>
-        <legend id="avance-titulo">Análisis en curso</legend>
-        <div id="en-curso">
-          <p id="actividad"></p>
-          <div class="barra" role="progressbar" aria-label="Progreso del análisis"><div class="relleno" id="relleno"></div></div>
-          <p id="aviso-dinamico" class="apagado" hidden></p>
-        </div>
-        <!-- Al acabar el análisis (bien o con error) el recuadro enseña esto en lugar de lo de arriba: lo rellena terminar() -->
-        <div id="fin" hidden>
-          <div>
-            <p id="fin-titular" class="titular"></p>
-            <p id="fin-din"></p>
-          </div>
-        </div>
-      </fieldset>
-      <fieldset id="recompone" hidden>
+      <fieldset id="recompone" role="tabpanel" aria-labelledby="modo-recomponer" hidden>
         <legend>Recomposición (experimental)</legend>
         <p class="ayuda">Argos no quita nada sin ti: primero propone, marcas lo que quitar y después escribe la copia. No cambia el veredicto.</p>
         <p id="recompone-estado" role="status"></p>
@@ -520,10 +518,27 @@
         <p id="recompone-progreso" class="apagado" hidden></p>
         <div id="recompone-resultado" hidden></div>
       </fieldset>
-      <section id="informe" aria-label="Informe" hidden>
-        <div id="pestanas" role="tablist" hidden></div>
-        <div id="paneles"></div>
-      </section>
+      <div id="panel-analizar" role="tabpanel" aria-labelledby="modo-analizar">
+        <fieldset id="avance" hidden>
+          <legend id="avance-titulo">Análisis en curso</legend>
+          <div id="en-curso">
+            <p id="actividad"></p>
+            <div class="barra" role="progressbar" aria-label="Progreso del análisis"><div class="relleno" id="relleno"></div></div>
+            <p id="aviso-dinamico" class="apagado" hidden></p>
+          </div>
+          <!-- Al acabar el análisis (bien o con error) el recuadro enseña esto en lugar de lo de arriba: lo rellena terminar() -->
+          <div id="fin" hidden>
+            <div>
+              <p id="fin-titular" class="titular"></p>
+              <p id="fin-din"></p>
+            </div>
+          </div>
+        </fieldset>
+        <section id="informe" aria-label="Informe" hidden>
+          <div id="pestanas" role="tablist" hidden></div>
+          <div id="paneles"></div>
+        </section>
+      </div>
     </div>
     <div class="estado-barra">
       <p id="resumen" role="status" aria-live="polite">Listo</p>
@@ -556,6 +571,7 @@
   const recompone = $("recompone"), recomponeEstado = $("recompone-estado"), recomponeLista = $("recompone-lista");
   const botonRecomponePropuesta = $("recompone-propuesta"), botonRecomponeConfirmar = $("recompone-confirmar");
   const recomponeProgreso = $("recompone-progreso"), recomponeResultado = $("recompone-resultado");
+  const botonModoAnalizar = $("modo-analizar"), botonModoRecomponer = $("modo-recomponer"), opcionesAnalisis = $("opciones-analisis"), panelAnalizar = $("panel-analizar");
   const tema = $("tema");
 
   function aplicarTema(valor) {
@@ -576,7 +592,7 @@
       // La página puede vivir en un origen opaco: el tema cambia igual en esta sesión.
     }
   });
-  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, botonRecomponePropuesta, botonRecomponeConfirmar];
+  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, botonRecomponePropuesta, botonRecomponeConfirmar, botonModoAnalizar, botonModoRecomponer];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
   const ENTROPIA_ALTA = 7;
@@ -962,11 +978,13 @@
     actividad.textContent = limpiar(`Analizando ${enCurso.fichero.nombre}: ${ETIQUETAS[enCurso.parte] || enCurso.parte} — ${cronometro(enCurso.desde)}`);
   }
 
-  // Los controles se bloquean durante una tarea; la casilla del dinámico queda siempre fija y los segundos solo se bloquean con la tarea
+  // Los controles se bloquean durante una tarea; la casilla del dinámico queda siempre fija y los segundos solo se bloquean con la tarea.
+  // Las pestañas también (no se cambia de pestaña a mitad de una tarea), y Recomponer sigue deshabilitada mientras no haya un fichero elegido (#elegido sale al elegir el primero)
   function bloquear(si) {
     for (const control of CONTROLES) control.disabled = si;
     ejecutarDin.disabled = true;
     segundos.disabled = si;
+    botonModoRecomponer.disabled = si || $("elegido").hidden;
   }
 
   function ocupado(si) {
@@ -987,29 +1005,33 @@
     }
   }
 
+  // --- Pestañas «Analizar» y «Recomponer»: trabajan sobre el MISMO fichero elegido y comparten la contraseña del zip y «Sin red». Cada una esconde lo de la otra (los controles de análisis,
+  // el progreso y el informe; o la recomposición) sin tocar su estado: al volver, todo está como se dejó. La recomposición no exige haber analizado antes ---
+  function elegirModo(recomponer) {
+    botonModoAnalizar.setAttribute("aria-selected", String(!recomponer));
+    botonModoRecomponer.setAttribute("aria-selected", String(recomponer));
+    opcionesAnalisis.hidden = recomponer;
+    panelAnalizar.hidden = recomponer;
+    recompone.hidden = !recomponer;
+  }
+  botonModoAnalizar.addEventListener("click", () => elegirModo(false));
+  botonModoRecomponer.addEventListener("click", () => elegirModo(true));
+
   // --- Recomposición (experimental): primero propone y luego escribe solo lo que el usuario confirme. No cambia el veredicto ---
   let recomponeActual = null;
   let recomponeEsPropuesta = false;
 
+  // El panel vuelve a «Listo para proponer». Que se vea o no lo decide la pestaña (elegirModo), no esto: elegir otro fichero deja al usuario en la pestaña en que estaba
   function reiniciarRecompone() {
-    recompone.hidden = true;
-    recomponeEstado.textContent = "";
+    recomponeEstado.textContent = "Listo para proponer: Argos no quita nada hasta que lo confirmes.";
     recomponeLista.replaceChildren();
+    botonRecomponePropuesta.hidden = false;
     botonRecomponeConfirmar.hidden = true;
     recomponeProgreso.hidden = true;
     recomponeProgreso.textContent = "";
     recomponeResultado.hidden = true;
     recomponeResultado.replaceChildren();
     recomponeActual = null;
-  }
-
-  function mostrarRecompone() {
-    if (recompone.hidden) {
-      recompone.hidden = false;
-      recomponeEstado.textContent = "Listo para proponer: Argos no quita nada hasta que lo confirmes.";
-      botonRecomponePropuesta.hidden = false;
-      botonRecomponeConfirmar.hidden = true;
-    }
   }
 
   function estadoRecompone(estado) {
@@ -1245,7 +1267,6 @@
       terminar(false, "Análisis dinámico terminado");
       seccionDinamica(seguro(() => filasDinamico(m)), el("p", "nota", "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables"));
       informe.hidden = false;
-      mostrarRecompone();
       // Python recalcula el veredicto del fichero (el dinámico solo se lanza con uno) con lo que vio la muestra; si no pudo, el del estático se queda
       const unico = ficheros.find(Boolean);
       if (unico && m.veredicto) {
@@ -1260,7 +1281,6 @@
       terminar(true, "Análisis dinámico: no realizado");
       seccionDinamica([fila("No se hizo", m.texto)]);  // el informe estático ya pintado se queda
       informe.hidden = false;
-      mostrarRecompone();
       estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: no realizado`);
       mostrarAviso("error", m.texto);
     } else if (m.fase === "no_disponible") {
@@ -1271,7 +1291,6 @@
       terminar(false, "Análisis dinámico: no disponible en este equipo");
       seccionDinamica([fila("Estado", apagado(m.texto))]);
       informe.hidden = false;
-      mostrarRecompone();
       estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: no disponible en este equipo`);
     } else if (enDinamico) {  // arrancando, ejecutando, apagando
       enDinamico.fase = m.fase;
@@ -1356,9 +1375,10 @@
         $("campo-clave").hidden = !m.es_zip;
         if (!m.es_zip) clave.value = "";
         $("elegido").hidden = false;
+        botonModoRecomponer.disabled = document.body.classList.contains("ocupado");  // ya hay fichero: Recomponer se puede usar (salvo en una tarea), sin analizar antes
         actualizarNotaDin();  // lo que se explica del dinámico depende de si es un zip
         vaciarInforme("Pulsa «Analizar» para ver el informe de este fichero.");
-        reiniciarRecompone();
+        reiniciarRecompone();  // y se queda en la pestaña en que estaba: reiniciar no la cambia
         $("avance").hidden = true;  // el «Análisis terminado» del fichero anterior (elegir no es posible durante un análisis: Python lo rechaza)
         estadoBarra.textContent = "Listo";
         ocultarAviso();
@@ -1397,7 +1417,6 @@
           terminar(false);
           informe.hidden = false;
           estadoBarra.textContent = resumenEstatico;
-          mostrarRecompone();
         }
         break;
       }

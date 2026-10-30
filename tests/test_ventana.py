@@ -237,6 +237,26 @@ ESTADO_FIN = """(() => { const f = document.getElementById('fin'), t = document.
     return [document.getElementById('avance').hidden, document.getElementById('avance-titulo').textContent, document.getElementById('en-curso').hidden, f.hidden,
             t.textContent, d.hidden, d.textContent, c.content, c.backgroundImage, getComputedStyle(t).color]; })()"""
 VERDE, ROJO = "rgb(42, 157, 30)", "rgb(221, 17, 17)"  # el medio del degradado del círculo (#2a9d1e y #d11)
+RECOMPONE_A_LA_VISTA = "[document.getElementById('recompone').getClientRects().length > 0, document.getElementById('recompone').hidden]"  # [¿tiene caja en pantalla?, ¿su atributo hidden?]
+
+# Las pestañas «Analizar» y «Recomponer»: [el rol del contenedor, por pestaña [texto, rol, aria-selected, ¿deshabilitada?, rol del panel que dice controlar, ¿ese panel la nombra?], y de lo que
+# es de una u otra (los controles de análisis, la contraseña y «Sin red», el progreso, el informe y la recomposición) si tiene caja en pantalla: «a la vista», no solo sin el atributo hidden]
+IDS_DE_LOS_MODOS = ("dinamico", "campo-segundos", "analizar", "nota-dinamico", "campo-clave", "sinred", "avance", "informe", "recompone")
+ESTADO_MODOS = """(() => { const c = document.getElementById('modos'), ver = id => document.getElementById(id).getClientRects().length > 0;
+    return [c.getAttribute('role'), [...c.children].map(t => { const p = document.getElementById(t.getAttribute('aria-controls'));
+              return [t.textContent, t.getAttribute('role'), t.getAttribute('aria-selected'), t.disabled, p && p.getAttribute('role'), p && p.getAttribute('aria-labelledby') === t.id]; }),
+            Object.fromEntries(%s.map(id => [id, ver(id)]))]; })()""" % json.dumps(IDS_DE_LOS_MODOS)
+
+
+# La disposición del cuerpo: [¿centrado (justify-content: center o safe center)?, el min-height de la caja de soltar]. Sin informe y en Analizar, la zona de soltar va centrada y grande (190 px);
+# con informe, o en Recomponer, compacta y arriba (86 px): centrado y con más alto que la ventana, el panel de recomposición se cortaría por arriba, y las pestañas con él
+DISPOSICION = "[getComputedStyle(document.querySelector('.cuerpo')).justifyContent.endsWith('center'), getComputedStyle(document.querySelector('.caja-soltar')).minHeight]"
+
+
+def modos(recomponer, bloqueadas=(False, False), a_la_vista=()):
+    """Lo que tiene que devolver ESTADO_MODOS: cuál de las dos pestañas está abierta, cuáles están deshabilitadas (Analizar, Recomponer) y qué está a la vista (lo demás, no)."""
+    return ["tablist", [["Analizar", "tab", "false" if recomponer else "true", bloqueadas[0], "tabpanel", True],
+                        ["Recomponer", "tab", "true" if recomponer else "false", bloqueadas[1], "tabpanel", True]], {i: i in a_la_vista for i in IDS_DE_LOS_MODOS}]
 
 
 class Registro(logging.Handler):
@@ -290,6 +310,11 @@ try:
     assert all(f'{atributo}="{valor}"' in campo for atributo, valor in (("min", dinamico.TIEMPO_MINIMO), ("max", dinamico.TIEMPO_MAXIMO), ("value", dinamico.TIEMPO))), campo
     assert "Análisis dinámico siempre activo (Espacio aislado, sin red)" in html
     assert re.search(r"const CONTROLES = \[[^\]]*\bejecutarDin\b[^\]]*\bsegundos\b[^\]]*\];", html)  # se bloquean con el resto durante una tarea
+    # Las pestañas «Analizar» y «Recomponer»: su propio contenedor (#pestanas es el de los ficheros de un zip), dentro de CONTROLES (no se cambia de pestaña a mitad de una tarea), y la
+    # recomposición ya no la enseña el final de un análisis sino la pestaña
+    assert html.count('role="tablist"') == 2 and re.search(r'<div id="modos" role="tablist"[^>]*>\s*<button id="modo-analizar" class="pestana"', html)
+    assert re.search(r"const CONTROLES = \[[^\]]*\bbotonModoAnalizar\b[^\]]*\bbotonModoRecomponer\b[^\]]*\];", html)
+    assert "mostrarRecompone" not in html
     assert "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables" in html
     assert all(html.count(f'id="{i}"') == 1 for i in ("avance-titulo", "en-curso", "fin", "fin-titular", "fin-din")) and "Análisis en curso" in html  # el recuadro del final del análisis
     primera, segunda = ventana.pagina(), ventana.pagina()
@@ -1182,7 +1207,12 @@ try:
             resultado["tema_inicial"] = w.evaluate_js('[document.documentElement.dataset.tema, document.getElementById("tema").value]')
             w.evaluate_js('document.getElementById("tema").value = "wii"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
             resultado["tema_wii"] = w.evaluate_js('[document.documentElement.dataset.tema, document.getElementById("tema").value]')
+            # Las pestañas «Analizar» y «Recomponer» en cada tema: el color del texto de la abierta y de la deshabilitada (Recomponer, sin fichero), el hueco entre ellas y la línea de abajo del contenedor
+            estilo_modos = """['modo-analizar', 'modo-recomponer'].map(id => getComputedStyle(document.getElementById(id)).color)
+                .concat([getComputedStyle(document.getElementById('modos')).columnGap, getComputedStyle(document.getElementById('modos')).borderBottomStyle])"""
+            resultado["modos_estilo_wii"] = w.evaluate_js(estilo_modos)
             w.evaluate_js('document.getElementById("tema").value = "clasico"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
+            resultado["modos_estilo_clasico"] = w.evaluate_js(estilo_modos)
             (puente,) = instancias
             # El HWND que usa ventana.parpadear (window.native.Handle de pywebview): es de verdad una ventana de este proceso, con el título de la ventana
             hwnd = w.native.Handle.ToInt64()
@@ -1208,6 +1238,15 @@ try:
             texto_de = lambda selector: w.evaluate_js(f"document.querySelector({json.dumps(selector)}).textContent")
             informe_oculto = lambda: w.evaluate_js("document.getElementById('informe').hidden")  # el informe solo está a la vista cuando acaba el análisis
             resultado["informe_inicial"] = informe_oculto()  # recién abierta la ventana, sin nada analizado
+            # Las pestañas «Analizar» y «Recomponer»: al abrir, la primera seleccionada y la segunda deshabilitada (sin fichero no hay qué recomponer; pulsarla no hace nada), y cada una apunta con
+            # aria-controls a un tabpanel que la nombra. Una tarea que acaba sin fichero elegido (aquí, una actualización) tampoco habilita Recomponer: bloquear(false) respeta lo del fichero
+            resultado["modos_inicial"] = w.evaluate_js(ESTADO_MODOS)
+            w.evaluate_js("document.getElementById('modo-recomponer').click(); null")
+            resultado["modos_inicial_clic"] = w.evaluate_js(ESTADO_MODOS)
+            with mock.patch.object(actualiza, "actualizar", lambda sin_circl=False, pendientes=None, evento=None: evento({"estado": "comprobando"})):
+                w.evaluate_js("document.getElementById('actualizar').click(); null")
+                esperar(w, "document.getElementById('actualizacion').hidden")  # el click lo muestra y el «fin» de la actualización lo esconde
+            resultado["modos_tras_actualizar"] = w.evaluate_js(ESTADO_MODOS)
 
             # Lo que enseña el cuadro de mensaje abierto: [título, clase (el tipo), id del elemento con el foco, ¿lo de detrás inert?, icono (el ::before de su círculo)]
             cuadro = lambda: w.evaluate_js("""[document.getElementById('aviso-titulo').textContent, document.getElementById('aviso').className, document.activeElement.id,
@@ -1231,6 +1270,69 @@ try:
             resultado["nombre_mostrado"] = texto_de("#nombre")
             resultado["tamano_mostrado"] = texto_de("#tamano")
             resultado["clave_visible"] = w.evaluate_js("!document.getElementById('campo-clave').hidden")
+            resultado["modos_tras_elegir"] = w.evaluate_js(ESTADO_MODOS)  # con fichero, Recomponer ya se puede usar (sin haber analizado); sigue abierta Analizar, con sus controles a la vista
+            resultado["disposicion_analizar"] = w.evaluate_js(DISPOSICION)
+            # En una ventana baja (el cuerpo con 325 px, como en el mínimo de 560x420; una ventana oculta no vuelve a crecer tras encogerla, así que se le pone ese alto al cuerpo por CSSOM) el contenido
+            # es más alto que el cuerpo: centrado a secas se cortaría por arriba y las pestañas no se alcanzarían ni con scroll
+            resultado["ventana_baja"] = w.evaluate_js("""(() => { const c = document.querySelector('.cuerpo'); c.style.flex = 'none'; c.style.height = '325px';
+                const r = [c.scrollHeight > c.clientHeight, document.getElementById('modos').getBoundingClientRect().top >= c.getBoundingClientRect().top];
+                c.style.flex = ''; c.style.height = ''; return r; })()""")
+
+            # Recomponer SIN haber analizado nada (las dos pestañas trabajan sobre el mismo fichero elegido): la pestaña enseña solo el panel de recomposición (y la contraseña y «Sin red», que son
+            # de las dos). Propuesta con casillas (solo los componentes con evidencias), confirmación y resultado; rutas y nombres, solo texto. En plena tarea, las pestañas están deshabilitadas
+            propuesta_hostil = {
+                "estado": "SIN VERIFICAR",
+                "componentes": [{"nombre": HOSTIL, "evidencias": [HOSTIL], "decision": "conservado", "motivo": HOSTIL},
+                                {"nombre": "nota.txt", "evidencias": [], "decision": "conservado", "motivo": "sin pruebas"}],
+                "propuesta": [HOSTIL], "salidas": [], "no_escrito": None, "nota": HOSTIL,
+            }
+            escrito_hostil = {**propuesta_hostil, "salidas": [str(tmp / "salida.zip"), str(tmp / "salida.json")]}
+            rec_pedidos = []
+            rec_dentro, rec_seguir = threading.Event(), threading.Event()
+
+            def propuesta_lenta(ruta, clave, sin_red):  # se queda a medias hasta que el test la suelta: así se ve la página en plena tarea
+                rec_dentro.set()
+                assert rec_seguir.wait(30), "el test no soltó la recomposición"
+                return propuesta_hostil
+
+            w.evaluate_js("document.getElementById('sinred').checked = true; document.getElementById('modo-recomponer').click(); null")
+            resultado["modo_recomponer"] = w.evaluate_js(ESTADO_MODOS)
+            resultado["disposicion_recomponer"] = w.evaluate_js(DISPOSICION)
+            with mock.patch.object(recomposicion, "propuesta", propuesta_lenta), \
+                    mock.patch.object(recomposicion, "recomponer",
+                                      lambda ruta, clave, quitar, sin_red, avisar=None: rec_pedidos.append((ruta, clave, quitar, sin_red)) or escrito_hostil):
+                w.evaluate_js("document.getElementById('recompone-propuesta').click(); null")
+                assert rec_dentro.wait(30)
+                resultado["rec_en_curso"] = w.evaluate_js(ESTADO_MODOS)
+                rec_seguir.set()
+                esperar(w, "!document.getElementById('recompone-confirmar').hidden")
+                resultado["rec_propuesta"] = w.evaluate_js("""[
+                    [...document.querySelectorAll('#recompone-lista .casilla')].map(e => [e.querySelector('input').checked, e.querySelector('span').textContent]),
+                    document.getElementById('recompone-estado').textContent,
+                    document.querySelectorAll('#recompone a, #recompone img, #recompone script').length]""")
+                w.evaluate_js("document.getElementById('recompone-confirmar').click(); null")
+                esperar(w, "!document.getElementById('recompone-resultado').hidden")
+                resultado["rec_resultado"] = w.evaluate_js("""[
+                    document.getElementById('recompone-estado').textContent,
+                    [...document.querySelectorAll('#recompone-resultado .huella')].map(e => e.textContent),
+                    document.querySelectorAll('#recompone a, #recompone img, #recompone script').length]""")
+                resultado["rec_botones"] = w.evaluate_js("['recompone-propuesta', 'recompone-confirmar'].map(id => document.getElementById(id).hidden)")
+            resultado["rec_pedidos"] = rec_pedidos
+            resultado["rec_tras_tarea"] = w.evaluate_js(ESTADO_MODOS)  # acabada la recomposición, las pestañas vuelven a poder usarse
+            # Elegir otro fichero con la recomposición hecha (su resultado a la vista) reinicia el panel (estado, lista, resultado y botones) y deja al usuario en la pestaña en que estaba
+            otro_fichero = fichero("otro.bin", b"otro")
+            entregar(otro_fichero)
+            soltar_en_bruto(w, otro_fichero, nodo)
+            esperar(w, "document.getElementById('nombre').textContent == 'otro.bin'")
+            resultado["rec_reinicio"] = w.evaluate_js("""[document.getElementById('recompone-estado').textContent, document.getElementById('recompone-lista').children.length,
+                document.getElementById('recompone-resultado').hidden, document.getElementById('recompone-resultado').children.length,
+                ['recompone-propuesta', 'recompone-confirmar', 'recompone-progreso'].map(id => document.getElementById(id).hidden)]""")
+            resultado["modo_tras_otro"] = w.evaluate_js(ESTADO_MODOS)
+            entregar(en_disco)  # y el fichero de siempre para el resto de la prueba, en la pestaña Analizar
+            soltar_en_bruto(w, en_disco, nodo)
+            esperar(w, f"document.getElementById('nombre').textContent == {json.dumps(EN_DISCO)}")
+            w.evaluate_js("document.getElementById('modo-analizar').click(); null")
+            resultado["modos_vuelta_sin_analizar"] = w.evaluate_js(ESTADO_MODOS)  # volver a Analizar sin haber analizado nada: sus controles otra vez, y la recomposición fuera
 
             # El informe completo: cuatro ficheros falsos con la forma real (limpio, malware medido, hostil en todos los campos y un no-PE)
             def del_panel(js):
@@ -1245,12 +1347,14 @@ try:
             resultado["fin_real"] = w.evaluate_js(ESTADO_FIN)
             resultado["fin_real_fuera"] = [titulo_nativo(hwnd), list(fuera)]
             resultado["informe_fin"] = informe_oculto()  # y con el análisis acabado, el informe ya está a la vista
-            resultado["pestanas"] =w.evaluate_js("[...document.querySelectorAll('.pestana')].map(e => e.textContent)")
-            resultado["seleccion_inicial"] = w.evaluate_js("[...document.querySelectorAll('.pestana')].map(e => e.getAttribute('aria-selected'))")
+            # Las pestañas de los ficheros de un zip son las de #pestanas: las de arriba (Analizar y Recomponer) son otras
+            resultado["recompone_tras"] = {"estatico": w.evaluate_js(RECOMPONE_A_LA_VISTA)}  # el final del análisis ya no enseña la recomposición: la enseña la pestaña
+            resultado["pestanas"] = w.evaluate_js("[...document.querySelectorAll('#pestanas .pestana')].map(e => e.textContent)")
+            resultado["seleccion_inicial"] = w.evaluate_js("[...document.querySelectorAll('#pestanas .pestana')].map(e => e.getAttribute('aria-selected'))")
             resultado["visible"] = w.evaluate_js("document.querySelectorAll('.informe-fichero:not([hidden])').length")
             for i, nombre in enumerate(("uno", "azorult", "hostil", "texto")):
                 if i:
-                    w.evaluate_js(f"document.querySelectorAll('.pestana')[{i}].click(); null")
+                    w.evaluate_js(f"document.querySelectorAll('#pestanas .pestana')[{i}].click(); null")
                 resultado[f"resumen_{nombre}"] = del_panel("p.querySelector('.resumen-fichero').textContent")
                 resultado[f"panel_{nombre}"] = del_panel("p.textContent")
                 resultado[f"ember_{nombre}"] = del_panel("p.querySelector('.pista-ember .relleno')?.style.width ?? null")
@@ -1268,10 +1372,18 @@ try:
                 resultado[f"colores_{nombre}"] = del_panel("['alarma', 'limpio', 'apagado'].map(c => { const e = p.querySelector('.' + c); return e && getComputedStyle(e).color; })")
                 resultado[f"bloques_{nombre}"] = del_panel("(e => e && getComputedStyle(e).backgroundImage)(p.querySelector('.pista-ember .relleno'))")
             estilo_pestana = "e => { const s = getComputedStyle(e); return [s.backgroundColor, s.boxShadow]; }"  # la última pestaña (la cuarta) es la que quedó abierta
-            resultado["pestana_activa"] = w.evaluate_js(f"({estilo_pestana})(document.querySelectorAll('.pestana')[3])")
-            resultado["pestana_inactiva"] = w.evaluate_js(f"({estilo_pestana})(document.querySelectorAll('.pestana')[0])")
+            resultado["pestana_activa"] = w.evaluate_js(f"({estilo_pestana})(document.querySelectorAll('#pestanas .pestana')[3])")
+            resultado["pestana_inactiva"] = w.evaluate_js(f"({estilo_pestana})(document.querySelectorAll('#pestanas .pestana')[0])")
             resultado["botones"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico'].map(id => document.getElementById(id).disabled)")
             resultado["avance_oculto"] = w.evaluate_js("document.getElementById('avance').hidden")
+            # Con el análisis terminado (el informe y el recuadro «Análisis terminado» a la vista), la pestaña Recomponer esconde los controles de análisis, el progreso y el informe y enseña solo
+            # la recomposición; Analizar lo devuelve todo tal como estaba
+            resultado["modos_tras_analisis"] = w.evaluate_js(ESTADO_MODOS)
+            resultado["disposicion_informe"] = w.evaluate_js(DISPOSICION)
+            w.evaluate_js("document.getElementById('modo-recomponer').click(); null")
+            resultado["modos_recomponer_tras_analisis"] = w.evaluate_js(ESTADO_MODOS)
+            w.evaluate_js("document.getElementById('modo-analizar').click(); null")
+            resultado["modos_vuelta"] = w.evaluate_js(ESTADO_MODOS)
             w.evaluate_js("document.getElementById('dinamico').checked = true; null")  # vuelve el estado fijo para el resto de la prueba
 
             # Pestañas con dos miembros de un zip, con los mensajes que mandaría Python (directo a la página): uno limpio y otro con hasta los ESTADOS hostiles
@@ -1290,7 +1402,7 @@ try:
             pestanas_dos = "[...document.querySelectorAll('#pestanas .pestana')].map(e => [e.textContent, e.getAttribute('aria-selected')])"
             resultado["dos_pestanas"] = w.evaluate_js(pestanas_dos)
             resultado["dos_visible"] = del_panel("p.querySelector('.nombre-fichero').textContent")
-            w.evaluate_js("document.querySelectorAll('.pestana')[1].click(); null")
+            w.evaluate_js("document.querySelectorAll('#pestanas .pestana')[1].click(); null")
             resultado["dos_tras_clic"] = w.evaluate_js(pestanas_dos)
             resultado["dos_visible_tras_clic"] = del_panel("p.querySelector('.nombre-fichero').textContent")
             resultado["dos_panel_hostil"] = del_panel("p.textContent")
@@ -1309,7 +1421,7 @@ try:
             mandar({"tipo": "terminado", "ficheros": len(veredictos_raros)})
             resultado["raros_veredicto"] = []
             for indice in range(len(veredictos_raros)):
-                w.evaluate_js(f"document.querySelectorAll('.pestana')[{indice}].click(); null")
+                w.evaluate_js(f"document.querySelectorAll('#pestanas .pestana')[{indice}].click(); null")
                 resultado["raros_veredicto"].append(del_panel("""[p.querySelector('.resumen-fichero').textContent, [...p.querySelectorAll('.resumen-fichero strong')].map(e => e.className),
                     p.querySelectorAll('.resumen-fichero img, .resumen-fichero script, .resumen-fichero a').length]"""))
             resultado["raros_estado"] = texto_de("#resumen")
@@ -1326,34 +1438,8 @@ try:
             resultado["cuadro_escape"] = w.evaluate_js("[document.getElementById('aviso').hidden, document.querySelector('.cuerpo').inert]")
             resultado["inyecciones"] = w.evaluate_js("[window.__xss, document.querySelectorAll('script').length, document.querySelectorAll('img').length]")
             resultado["motor"] = list(llamadas[-1])
-            # La recomposición en la ventana: propuesta con casillas (solo los componentes con evidencias), confirmación y resultado; rutas y nombres, solo texto
-            propuesta_hostil = {
-                "estado": "SIN VERIFICAR",
-                "componentes": [{"nombre": HOSTIL, "evidencias": [HOSTIL], "decision": "conservado", "motivo": HOSTIL},
-                                {"nombre": "nota.txt", "evidencias": [], "decision": "conservado", "motivo": "sin pruebas"}],
-                "propuesta": [HOSTIL], "salidas": [], "no_escrito": None, "nota": HOSTIL,
-            }
-            escrito_hostil = {**propuesta_hostil, "salidas": [str(tmp / "salida.zip"), str(tmp / "salida.json")]}
-            rec_pedidos = []
-            with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red: propuesta_hostil), \
-                    mock.patch.object(recomposicion, "recomponer",
-                                      lambda ruta, clave, quitar, sin_red, avisar=None: rec_pedidos.append((ruta, clave, quitar, sin_red)) or escrito_hostil):
-                w.evaluate_js("document.getElementById('recompone-propuesta').click(); null")
-                esperar(w, "!document.getElementById('recompone-confirmar').hidden")
-                resultado["rec_propuesta"] = w.evaluate_js("""[
-                    [...document.querySelectorAll('#recompone-lista .casilla')].map(e => [e.querySelector('input').checked, e.querySelector('span').textContent]),
-                    document.getElementById('recompone-estado').textContent,
-                    document.querySelectorAll('#recompone a, #recompone img, #recompone script').length]""")
-                w.evaluate_js("document.getElementById('recompone-confirmar').click(); null")
-                esperar(w, "!document.getElementById('recompone-resultado').hidden")
-                resultado["rec_resultado"] = w.evaluate_js("""[
-                    document.getElementById('recompone-estado').textContent,
-                    [...document.querySelectorAll('#recompone-resultado .huella')].map(e => e.textContent),
-                    document.querySelectorAll('#recompone a, #recompone img, #recompone script').length]""")
-                resultado["rec_botones"] = w.evaluate_js("['recompone-propuesta', 'recompone-confirmar'].map(id => document.getElementById(id).hidden)")
-            resultado["rec_pedidos"] = rec_pedidos
 
-            # El tercer cuadro, error, después de la recomposición: su mensaje reinicia esa sección
+            # El tercer cuadro, error
             mandar({"tipo": "error", "texto": HOSTIL})
             resultado["cuadros"]["error"] = [cuadro(), texto_de("#aviso-texto"), w.evaluate_js("document.getElementById('aviso').hidden")]
             w.evaluate_js("document.getElementById('aviso-aceptar').click(); null")
@@ -1371,6 +1457,7 @@ try:
 
             # El análisis dinámico de punta a punta: la casilla y los segundos de la página → puente → motor y Espacio aislado falsos → mensajes → sección «Análisis dinámico»
             todos_los_controles = "['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico', 'segundos'].map(id => document.getElementById(id).disabled)"
+            pestanas_deshabilitadas = "['modo-analizar', 'modo-recomponer'].map(id => document.getElementById(id).disabled)"  # durante una tarea, las dos
             resultado["din_inicial"] = w.evaluate_js(f"[{todos_los_controles}, document.getElementById('nota-dinamico').hidden]")  # sin marcar: los segundos apagados y sin nota
             w.evaluate_js("""const c = document.getElementById('dinamico'); c.checked = true; c.dispatchEvent(new Event('change'));
                 document.getElementById('segundos').value = '45'; null""")
@@ -1425,9 +1512,11 @@ try:
                                                          "document.querySelector('.dinamico .fila .val').textContent, document.getElementById('resumen').textContent, "
                                                          "document.querySelectorAll('.informe-fichero').length, document.querySelectorAll('#paneles > *').length, "
                                                          "document.querySelector('#avance .barra').hidden, document.getElementById('informe').hidden]")  # el informe, oculto hasta el «fin» del dinámico
+                resultado["din_modos"] = w.evaluate_js(pestanas_deshabilitadas)
                 din_seguir.set()
                 esperar(w, "document.querySelector('.dinamico .nota') !== null")
             resultado["informe_tras_din"] = informe_oculto()
+            resultado["recompone_tras"]["din_fin"] = w.evaluate_js(RECOMPONE_A_LA_VISTA)
             resultado["fin_dinamico"] = [w.evaluate_js(ESTADO_FIN), titulo_nativo(hwnd), len(fuera)]  # al llegar el «fin»: terminado, con la línea del dinámico, el título y un parpadeo más
             resultado["din_veredicto"] = w.evaluate_js("""[document.querySelector('.resumen-fichero').textContent, document.querySelector('.resumen-fichero .titular').className,
                 getComputedStyle(document.querySelector('.resumen-fichero'), '::before').content, document.getElementById('resumen').textContent]""")
@@ -1473,6 +1562,7 @@ try:
             resultado["nodisp_fin"] = [w.evaluate_js(ESTADO_FIN), titulo_nativo(hwnd)]
             resultado["nodisp_controles"] = w.evaluate_js(todos_los_controles)
             resultado["nodisp_llamadas"] = list(sin_llamar)
+            resultado["recompone_tras"]["nodisp"] = w.evaluate_js(RECOMPONE_A_LA_VISTA)
             # El aviso de arranque sin Espacio aislado va en el recuadro «Fichero», siempre a la vista (no en #avance, oculto hasta que se analiza), y la nota del fichero
             # elegido lo explica; con el Espacio aislado de vuelta, los dos vuelven a lo de siempre. pywebviewready se repite a mano: es lo que lanza la consulta al arrancar
             with mock.patch.object(dinamico, "disponible", lambda: (False, "MOTIVO-DE-PRUEBA")):
@@ -1503,6 +1593,7 @@ try:
             # La fase «error» (el zip de varios ficheros, otro Espacio aislado en marcha...): el texto en la sección y en el cuadro de error, y los controles libres; el estático se queda
             mandar({"tipo": "dinamico", "fase": "error", "texto": HOSTIL})
             resultado["informe_din_error"] = informe_oculto()  # y se enseña, con el estático y la sección «No se hizo»
+            resultado["recompone_tras"]["din_error"] = w.evaluate_js(RECOMPONE_A_LA_VISTA)
             resultado["fin_din_error"] = w.evaluate_js(ESTADO_FIN)
             resultado["din_error"] = w.evaluate_js(f"[{todos_los_controles}, document.querySelector('.dinamico').textContent, document.getElementById('aviso').className, "
                                                    "document.getElementById('aviso-texto').textContent, document.getElementById('resumen').textContent, document.getElementById('avance').hidden]")
@@ -1531,17 +1622,24 @@ try:
                 resultado["act_texto"] = texto_de("#actividad-actualiza")
                 resultado["act_barra"] = w.evaluate_js("document.getElementById('relleno-actualiza').style.width")
                 resultado["act_botones"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico'].map(id => document.getElementById(id).disabled)")
+                resultado["act_modos"] = w.evaluate_js(pestanas_deshabilitadas)
                 resultado["act_sincircl"] = list(act_recibido)
                 act_seguir.set()
                 esperar(w, "document.getElementById('actualizacion').hidden === true")
             resultado["act_estado"] = texto_de("#resumen")
             resultado["act_botones_fin"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico'].map(id => document.getElementById(id).disabled)")
+            resultado["act_modos_fin"] = w.evaluate_js(pestanas_deshabilitadas)  # y con fichero elegido, las dos libres otra vez
 
             # Contraseña mala de un zip, con el motor de verdad: el aviso de error, sin ventana modal
             entregar(zip_mala)
             soltar_en_bruto(w, zip_mala, nodo)
             esperar(w, "document.getElementById('nombre').textContent == 'mala.zip'")
             resultado["clave_visible_zip"] = w.evaluate_js("!document.getElementById('campo-clave').hidden")
+            # La contraseña del zip y «Sin red» son de las dos pestañas: con un zip elegido (desde Analizar, que se queda abierta) se ven en Analizar y en Recomponer
+            resultado["modos_zip"] = w.evaluate_js(ESTADO_MODOS)
+            w.evaluate_js("document.getElementById('modo-recomponer').click(); null")
+            resultado["modos_zip_recomponer"] = w.evaluate_js(ESTADO_MODOS)
+            w.evaluate_js("document.getElementById('modo-analizar').click(); null")
             antes = len(fuera)
             w.evaluate_js("document.getElementById('clave').value = 'mala'; document.getElementById('analizar').click(); null")
             esperar(w, "document.getElementById('aviso').hidden === false")
@@ -1564,6 +1662,7 @@ try:
                 esperar(w, "document.getElementById('actividad').textContent.includes('notepad.exe')")
                 resultado["fin_otro_analisis"] = [w.evaluate_js(ESTADO_FIN)[:4], titulo_nativo(hwnd)]  # y al empezar otro, el recuadro «en curso» y el título «Argos»
                 resultado["informe_durante"] = [informe_oculto(), w.evaluate_js("!document.getElementById('avance').hidden")]  # con el análisis a medias, de verdad: solo el recuadro de progreso
+                resultado["modos_analizando"] = w.evaluate_js(ESTADO_MODOS)  # y las pestañas deshabilitadas
             # ...con un proceso de herramienta en marcha (un python que duerme 60 s, lanzado por la misma _lanzar que usa capa): cerrar la ventana tiene que matarlo
             resultado["dormir"] = []
             resultado["hilo_dormir"] = threading.Thread(
@@ -1723,6 +1822,30 @@ try:
     assert resultado["rec_propuesta"] == [[[True, HOSTIL]], "Propuesta: SIN VERIFICAR", 0], resultado["rec_propuesta"]  # una casilla, marcada, solo del componente con evidencias; sin HTML
     assert resultado["rec_resultado"] == ["SIN VERIFICAR", [str(tmp / "salida.zip"), str(tmp / "salida.json")], 0], resultado["rec_resultado"]  # las rutas, como texto
     assert resultado["rec_botones"] == [False, True] and resultado["rec_pedidos"] == [(en_disco, None, [HOSTIL], True)], resultado  # se confirmó con lo marcado; el botón de confirmar se esconde
+    # Las pestañas «Analizar» y «Recomponer» (ESTADO_MODOS: cuál está abierta, cuáles deshabilitadas y qué tiene caja en pantalla, no solo qué lleva el atributo hidden)
+    CON_FICHERO ={"dinamico", "campo-segundos", "analizar", "nota-dinamico", "sinred"}  # Analizar con un fichero elegido y sin informe todavía
+    SOLO_RECOMPONER = {"sinred", "recompone"}  # Recomponer: lo común (la contraseña, si es un zip, y «Sin red») y la recomposición; ni controles de análisis ni progreso ni informe
+    assert resultado["modos_inicial"] == resultado["modos_inicial_clic"] == modos(False, (False, True)), resultado  # al abrir: Analizar abierta y Recomponer deshabilitada (pulsarla no hace nada)
+    assert resultado["modos_tras_actualizar"] == modos(False, (False, True)), resultado  # una tarea que acaba sin fichero elegido no habilita Recomponer
+    assert resultado["modos_tras_elegir"] == modos(False, a_la_vista=CON_FICHERO), resultado  # con fichero se puede usar sin haber analizado; sigue abierta Analizar
+    assert resultado["modo_recomponer"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # sin analizar: el panel de recomposición a la vista y los controles de análisis, no
+    assert resultado["rec_en_curso"] == modos(True, (True, True), SOLO_RECOMPONER), resultado  # con la propuesta a medias, las dos pestañas deshabilitadas
+    assert resultado["rec_tras_tarea"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado
+    assert resultado["rec_reinicio"] == ["Listo para proponer: Argos no quita nada hasta que lo confirmes.", 0, True, 0, [False, True, True]], resultado  # elegir otro fichero reinicia el panel...
+    assert resultado["modo_tras_otro"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # ...y se queda en la pestaña en que estaba
+    assert resultado["modos_vuelta_sin_analizar"] == resultado["modos_tras_elegir"], resultado  # al volver a Analizar, todo como antes de pasar a Recomponer
+    assert resultado["modos_tras_analisis"] ==modos(False, a_la_vista=CON_FICHERO | {"avance", "informe"}), resultado  # con el análisis terminado, la recomposición no sale sola
+    assert resultado["modos_recomponer_tras_analisis"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # Recomponer esconde los controles de análisis, el progreso y el informe
+    assert resultado["modos_vuelta"] == resultado["modos_tras_analisis"], resultado  # y Analizar lo devuelve todo
+    assert resultado["recompone_tras"] == {fin: [False, True] for fin in ("estatico", "din_fin", "din_error", "nodisp")}, resultado  # ningún final de análisis enseña la recomposición
+    assert resultado["din_modos"] == [True, True] and resultado["act_modos"] == [True, True] and resultado["act_modos_fin"] == [False, False], resultado  # deshabilitadas en el dinámico y la actualización
+    assert resultado["modos_analizando"] == modos(False, (True, True), CON_FICHERO | {"avance"}), resultado  # y durante el análisis estático
+    assert resultado["modos_zip"] == modos(False, a_la_vista=CON_FICHERO | {"campo-clave", "informe"}), resultado  # un zip elegido desde Analizar: se queda en Analizar...
+    assert resultado["modos_zip_recomponer"] == modos(True, a_la_vista=SOLO_RECOMPONER | {"campo-clave"}), resultado  # ...y la contraseña y «Sin red» se ven en las dos
+    assert [resultado["disposicion_analizar"], resultado["disposicion_recomponer"], resultado["disposicion_informe"]] == [[True, "190px"], [False, "86px"], [False, "86px"]], resultado  # ver DISPOSICION
+    assert resultado["ventana_baja"] == [True, True], resultado  # en la ventana más baja, con más contenido que alto, las pestañas siguen al alcance (arriba del cuerpo, que se desplaza)
+    assert resultado["modos_estilo_wii"] == ["rgb(59, 59, 59)", "rgb(170, 170, 170)", "4px", "solid"], resultado  # Wii: la abierta (#3b3b3b), la deshabilitada en gris (#aaa), el hueco de las del informe y la línea de abajo
+    assert resultado["modos_estilo_clasico"] == ["rgb(0, 0, 0)", "rgb(172, 170, 159)", "2px", "solid"], resultado  # Clásico: negra, la deshabilitada en gris (#acaa9f), el hueco y la línea de abajo del contenedor
     # El análisis dinámico de punta a punta
     BLOQUEADOS = [True] * 8
     assert resultado["din_inicial"] == [[False] * 6 + [True, False], False], resultado  # fija y marcada: los segundos libres y la nota visible
