@@ -25,7 +25,7 @@ import webview
 import webview.util
 from webview.dom import _dnd_state
 
-from remany import DATOS, __version__, actualiza, analisis, enlinea, herramientas, limpieza, migrar_datos, nombres_de_clave, recomposicion, veredicto
+from remany import DATOS, __version__, actualiza, analisis, enlinea, herramientas, limpieza, mapa, migrar_datos, nombres_de_clave, recomposicion, veredicto
 from remany import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 
 registro = logging.getLogger("remany")
@@ -416,8 +416,9 @@ class Puente:
         """La parte dinámica del hilo, tras el estático: ejecuta la muestra en el Espacio aislado y devuelve el último mensaje para la página (fase «fin», «error» o «no_disponible»).
 
         informes: los del estático (el dinámico solo se lanza con un fichero). El «fin» lleva además "indicadores": los hosts que tocó la muestra contra las listas locales
-        y, salvo con sin_red, en línea (analisis.indicadores), y "veredicto": el del fichero recalculado con lo dinámico (veredicto.decidir), que sustituye al del estático.
-        No lanza: lo que salga mal (ya hay otro Espacio aislado en marcha...) es una fase «error» y el informe estático ya pintado se queda. Que el equipo no tenga Espacio aislado
+        y, salvo con sin_red, en línea (analisis.indicadores), "veredicto": el del fichero recalculado con lo dinámico (veredicto.decidir), que sustituye al del estático, y "mapa": el mapa
+        de conexiones (mapa.construir; None si no hay nada que dibujar, y False si falló). No lanza: lo que salga mal (ya hay otro Espacio aislado en marcha...) es una fase «error» y el
+        informe estático ya pintado se queda. Que el equipo no tenga Espacio aislado
         o sus herramientas no es un fallo sino una ausencia conocida (decisión de Calvo, 2026-09-26: todas las capas siempre, y solo se omite la que el equipo no tiene): fase
         «no_disponible», con el motivo, sin llamar a modulo_dinamico.analizar. El veredicto del estático ya lo cuenta en no_comprobado («análisis dinámico (Espacio aislado): no se ejecutó»).
         """
@@ -431,10 +432,11 @@ class Puente:
             carpeta = resultado["resultados"]
             informe = modulo_dinamico.informe(carpeta)
             indicadores = self._indicadores(informe, sin_red)
+            veredicto_fichero = self._veredicto(informes[0], informe, indicadores, resultado["estado"])
             # estado es nuestro; motivo, carpeta e informe vienen de la carpeta de resultados, que la ha podido escribir la muestra: la página los trata como texto no fiable
             return {"tipo": "dinamico", "fase": "fin", "estado": resultado["estado"], "motivo": resultado["motivo"], "carpeta": str(carpeta),
-                    "informe": informe, "indicadores": indicadores, "limpieza": self._guia(informe),
-                    "veredicto": self._veredicto(informes[0], informe, indicadores, resultado["estado"])}
+                    "informe": informe, "indicadores": indicadores, "limpieza": self._guia(informe), "veredicto": veredicto_fichero,
+                    "mapa": self._mapa(informe, indicadores, veredicto_fichero)}
         except modulo_dinamico.ErrorDinamico as error:  # su texto es para el usuario
             return {"tipo": "dinamico", "fase": "error", "texto": str(error)}
         except Exception:  # la traza al registro; a la página, un error genérico
@@ -469,6 +471,17 @@ class Puente:
         except Exception:
             registro.exception("falló el veredicto con el análisis dinámico")
             return None
+
+    def _mapa(self, informe, indicadores, veredicto_fichero):
+        """mapa.construir con lo mismo que el veredicto; None sin informe o si no hay nada que dibujar, y False si falla (la página lo distingue de «no hay»). Un fallo no puede
+        costarle a la página el informe dinámico entero."""
+        if informe is None:
+            return None
+        try:
+            return mapa.construir(informe, indicadores, veredicto_fichero)
+        except Exception:
+            registro.exception("falló el mapa de conexiones")
+            return False
 
     def _avisar_dinamico(self, fase):
         self._enviar({"tipo": "dinamico", "fase": fase})

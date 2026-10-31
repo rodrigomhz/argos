@@ -27,6 +27,11 @@
     --sospecha: #a35200; /* ámbar oscuro: legible sobre el fondo claro de la caja del veredicto */
     --limpio: #2a7d1e;
     --apagado: #808080;
+    /* El mapa de conexiones: borde y fondo de una caja (y color de una flecha) según el riesgo, y el de la flecha «lanza» */
+    --mapa-malicioso: #c00; --mapa-malicioso-fondo: #fde8e8;
+    --mapa-sospechoso: #e08a00; --mapa-sospechoso-fondo: #fff1d4;
+    --mapa-sin-datos: #8a8a8a; --mapa-sin-datos-fondo: #f2f2f2;
+    --mapa-lanza: #555;
     --azul-titulo: linear-gradient(#0997ff 0%, #0053ee 10%, #0050ee 50%, #06f 90%, #0050ee 100%);
     --fuente: Tahoma, "Segoe UI", sans-serif;
     --fuente-titulo: "Trebuchet MS", Tahoma, sans-serif;
@@ -175,6 +180,30 @@
   .etq { color: #333; overflow-wrap: anywhere; }
   .val { min-width: 0; overflow-wrap: anywhere; }
   .indicador, .guia { margin-top: 4px; } .indicador > div, .guia > div { margin-left: 17px; } /* un host de «Indicadores de la muestra» o un paso de la guía, y sus líneas sangradas */
+  /* Mapa de conexiones: el SVG se dibuja con createElementNS y cada elemento lleva solo clases (tipo y riesgo); los colores salen de las variables de cada tema */
+  .mapa { margin: 3px 0; }
+  .mapa-titulo { margin-bottom: 3px; font-weight: 700; color: #333; }
+  .mapa-caja { max-height: 34em; overflow: auto; border: 1px solid var(--campo); background: #fff; }
+  .mapa-svg { display: block; max-width: 100%; min-width: 600px; height: auto; } /* ancho propio, o el de la ventana si es menor, y con menos de 600 se desplaza */
+  .mapa-svg text { font: 12px var(--fuente); fill: #1c1c1c; pointer-events: none; }
+  .mapa-svg text.det { font-size: 10.5px; fill: #555; }
+  .mapa .nodo rect { stroke-width: 1.5; rx: 4px; }
+  .mapa .nodo.riesgo-malicioso rect { fill: var(--mapa-malicioso-fondo); stroke: var(--mapa-malicioso); }
+  .mapa .nodo.riesgo-sospechoso rect { fill: var(--mapa-sospechoso-fondo); stroke: var(--mapa-sospechoso); }
+  .mapa .nodo.riesgo-sin-datos rect { fill: var(--mapa-sin-datos-fondo); stroke: var(--mapa-sin-datos); }
+  .mapa .flecha .trazo { fill: none; stroke-width: 1.6; }
+  .mapa .flecha .punta { stroke: none; }
+  .mapa .flecha.riesgo-malicioso .trazo { stroke: var(--mapa-malicioso); } .mapa .flecha.riesgo-malicioso .punta { fill: var(--mapa-malicioso); }
+  .mapa .flecha.riesgo-sospechoso .trazo { stroke: var(--mapa-sospechoso); } .mapa .flecha.riesgo-sospechoso .punta { fill: var(--mapa-sospechoso); }
+  .mapa .flecha.riesgo-sin-datos .trazo { stroke: var(--mapa-sin-datos); } .mapa .flecha.riesgo-sin-datos .punta { fill: var(--mapa-sin-datos); }
+  .mapa .flecha.tipo-lanza .trazo { stroke: var(--mapa-lanza); } .mapa .flecha.tipo-lanza .punta { fill: var(--mapa-lanza); }
+  .mapa .flecha.tipo-inyecta .trazo { stroke-width: 2; stroke-dasharray: 7 4; } /* inyección: discontinua, en rojo */
+  .mapa .flecha.tipo-indicio .trazo { stroke-width: 2.2; stroke-dasharray: 1.5 4.5; stroke-linecap: round; } /* indicio (una apertura sospechosa): punteada */
+  html[data-tema="wii"] .mapa .nodo rect { rx: 9px; }
+  html[data-tema="wii"] .mapa-caja { border-radius: 10px; }
+  .mapa-leyenda { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 16px; margin-top: 4px; color: #333; }
+  .mapa-leyenda > span { display: inline-flex; align-items: center; gap: 5px; }
+  .mapa-leyenda svg { flex: none; }
   #recompone-lista { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; max-height: 12em; overflow: auto; }
   .recompone-componente .apagado { margin-left: 19px; }
   #recompone-resultado { margin-top: 6px; }
@@ -332,6 +361,10 @@
     --sospecha: #a85b00;
     --limpio: #2e8b2e;
     --apagado: #777;
+    --mapa-malicioso: #c62a2a; --mapa-malicioso-fondo: #fbe3e3;
+    --mapa-sospechoso: #f0961e; --mapa-sospechoso-fondo: #fff0d6;
+    --mapa-sin-datos: #9a9a9a; --mapa-sin-datos-fondo: #f6f6f6;
+    --mapa-lanza: #606060;
     --azul-titulo: linear-gradient(#fff, #e4e4e4);
     --fuente: "Segoe UI", "Trebuchet MS", sans-serif;
     --fuente-titulo: "Trebuchet MS", "Segoe UI", sans-serif;
@@ -1230,6 +1263,85 @@
     return d;
   }
 
+  // El mapa de conexiones (Python: mapa.construir): a la izquierda el árbol de procesos de la muestra, en medio los de fuera en los que inyectó (o que abrió con permiso para inyectar) y a
+  // la derecha los hosts que intentó contactar. Python entrega las cajas y el trazo de cada flecha ya colocados; aquí solo se dibujan, con createElementNS y textContent: los nombres de
+  // procesos y de hosts los controla la muestra, así que la etiqueta va recortada y el nombre completo, en un <title>. Ningún color ni medida va en línea: cada elemento lleva clases
+  // (tipo y riesgo) y las pinta el CSS de cada tema. mapa: un objeto, null (no hay nada que dibujar) o false (Python no pudo construirlo)
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const CLASE_RIESGO = { malicioso: "riesgo-malicioso", sospechoso: "riesgo-sospechoso", "sin datos": "riesgo-sin-datos" };
+  const claseRiesgo = (riesgo) => CLASE_RIESGO[Object.hasOwn(CLASE_RIESGO, riesgo) ? riesgo : "sin datos"];
+  const VERBO_FLECHA = { lanza: "lanza a", inyecta: "inyecta en", indicio: "abre con permiso para inyectar en", conecta: "contacta con" };  // para el <title> de cada flecha
+
+  function svg(etiqueta, atributos, ...contenido) {
+    const nodo = document.createElementNS(SVG_NS, etiqueta);
+    for (const [nombre, valor] of Object.entries(atributos)) nodo.setAttribute(nombre, valor);
+    for (const c of contenido) nodo.append(c instanceof Node ? c : limpiar(c));
+    return nodo;
+  }
+
+  function numero(valor) {
+    if (typeof valor !== "number" || !Number.isFinite(valor)) throw new TypeError("no es un número");
+    return valor;
+  }
+
+  // [d del trazo, d de la punta]: el trazo es una cadena de curvas cúbicas (p0, c1, c2, p1, c3, c4, p2...), y la punta un triángulo en el último punto, en el sentido de la última
+  // parte que avanza
+  function trazoDeLaFlecha(ruta) {
+    const p = ruta.map(([x, y]) => [numero(x), numero(y)]);
+    if (p.length % 3 !== 1) throw new TypeError("ruta");
+    let d = `M${p[0].join(" ")}`;
+    for (let i = 1; i < p.length; i += 3) d += `C${p[i].join(" ")} ${p[i + 1].join(" ")} ${p[i + 2].join(" ")}`;
+    const fin = p[p.length - 1];
+    let i = p.length - 2;
+    while (i > 0 && p[i][0] === fin[0] && p[i][1] === fin[1]) i--;
+    const largo = Math.hypot(fin[0] - p[i][0], fin[1] - p[i][1]) || 1, ux = (fin[0] - p[i][0]) / largo, uy = (fin[1] - p[i][1]) / largo;
+    const bx = fin[0] - ux * 9, by = fin[1] - uy * 9;
+    return [d, `M${fin.join(" ")}L${bx - uy * 4.5} ${by + ux * 4.5}L${bx + uy * 4.5} ${by - ux * 4.5}Z`];
+  }
+
+  function flechaDelMapa(a, etiquetas) {
+    const tipo = Object.hasOwn(VERBO_FLECHA, a.tipo) ? a.tipo : "conecta";
+    const [trazo, punta] = trazoDeLaFlecha(a.ruta);
+    const protocolos = Array.isArray(a.protocolos) && a.protocolos.length ? ` (${a.protocolos.join(", ")})` : "";
+    return svg("g", { class: `flecha tipo-${tipo} ${claseRiesgo(a.riesgo)}` }, svg("title", {}, `${etiquetas.get(a.de)} ${VERBO_FLECHA[tipo]} ${etiquetas.get(a.a)}${protocolos}`),
+      svg("path", { class: "trazo", d: trazo }), svg("path", { class: "punta", d: punta }));
+  }
+
+  function cajaDelMapa(n) {
+    const [x, y, ancho, alto] = [numero(n.x), numero(n.y), numero(n.ancho), numero(n.alto)];
+    // un <svg> dentro del <svg> recorta lo que se salga de la caja (un nombre con letras muy anchas)
+    return svg("g", { class: `nodo ${n.tipo === "host" ? "host" : "proceso"} ${claseRiesgo(n.riesgo)}` }, svg("title", {}, [n.completo, n.detalle].filter(Boolean).join("\n")),
+      svg("rect", { x, y, width: ancho, height: alto }),
+      svg("svg", { x, y, width: ancho, height: alto }, svg("text", { x: 8, y: 17 }, n.etiqueta), svg("text", { x: 8, y: 32, class: "det" }, n.detalle)));
+  }
+
+  function dibujoDelMapa(mapa) {
+    if (!Array.isArray(mapa.nodos) || !Array.isArray(mapa.aristas)) throw new TypeError("mapa");
+    const [ancho, alto] = [numero(mapa.ancho), numero(mapa.alto)];
+    const etiquetas = new Map(mapa.nodos.map((n) => [n.id, n.etiqueta]));
+    const resumen = typeof mapa.resumen === "string" ? mapa.resumen : plural(mapa.nodos.length, "nodo", "nodos");
+    // las flechas debajo de las cajas, para que acaben en su borde
+    return el("div", "mapa-caja", svg("svg", { class: "mapa-svg", viewBox: `0 0 ${ancho} ${alto}`, width: ancho, height: alto, role: "img", "aria-label": `Mapa de conexiones: ${resumen}` },
+      ...mapa.aristas.map((a) => flechaDelMapa(a, etiquetas)), ...mapa.nodos.map(cajaDelMapa)));
+  }
+
+  function leyendaDelMapa() {
+    const caja = (riesgo) => svg("svg", { width: 22, height: 14, "aria-hidden": "true" }, svg("g", { class: `nodo ${claseRiesgo(riesgo)}` }, svg("rect", { x: 1, y: 1, width: 20, height: 12 })));
+    const flecha = (tipo, riesgo) => svg("svg", { width: 34, height: 14, "aria-hidden": "true" }, svg("g", { class: `flecha tipo-${tipo} ${claseRiesgo(riesgo)}` },
+      svg("path", { class: "trazo", d: "M1 7H27" }), svg("path", { class: "punta", d: "M33 7L26 3.5L26 10.5Z" })));
+    const item = (dibujo, texto) => el("span", null, dibujo, texto);
+    return el("div", "mapa-leyenda", item(caja("malicioso"), "malicioso"), item(caja("sospechoso"), "sospechoso"), item(caja("sin datos"), "sin datos"), item(flecha("lanza", "sin datos"), "lanza"),
+      item(flecha("inyecta", "malicioso"), "inyección"), item(flecha("indicio", "sospechoso"), "indicio (apertura sospechosa)"), item(flecha("conecta", "sin datos"), "conexión, del color del host"));
+  }
+
+  function bloqueDelMapa(mapa) {
+    if (mapa === null) return fila("Mapa de conexiones", "La muestra no intentó conectarse ni inyectar en otros procesos");
+    if (mapa === false) return fila("Mapa de conexiones", apagado("no se pudo preparar (la traza está en el registro de remAny)"));
+    return el("div", "mapa", el("div", "mapa-titulo", "Mapa de conexiones"), ...seguro(() => [dibujoDelMapa(mapa), leyendaDelMapa()]));
+  }
+
+  const mapaConMalicioso = (mapa) => Boolean(mapa) && Array.isArray(mapa.nodos) && mapa.nodos.some((n) => n && n.riesgo === "malicioso");
+
   function filasDinamico(m) {
     const filas = [fila("Estado", m.estado + (m.motivo ? ` (${m.motivo})` : "")), fila("Carpeta de resultados", el("span", "huella", m.carpeta))];
     const informe = m.informe;
@@ -1237,6 +1349,8 @@
       filas.push(fila("Noriben", apagado("sin informe legible")));
     } else {
       filas.push(fila("Informe completo", informe.informe === null ? apagado("ninguno") : informe.informe));
+      // El mapa de conexiones va lo primero de la sección si algún nodo es malicioso; si no, tras este resumen y antes de las listas de lo que hizo la muestra
+      if (m.mapa !== undefined) filas.splice(mapaConMalicioso(m.mapa) ? 0 : filas.length, 0, bloqueDelMapa(m.mapa));
       for (const seccion of SECCIONES_DINAMICO) filas.push(eventos(seccion, informe));
       // unique_hosts no lleva proceso: son los de todo el sistema, no solo los de la muestra
       filas.push(fila("Hosts (todo el sistema)", informe.hosts.length ? plegable(plural(informe.hosts.length, "host", "hosts"), informe.hosts.map((h) => el("li", null, h))) : "ninguno"));

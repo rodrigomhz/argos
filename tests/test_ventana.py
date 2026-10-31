@@ -30,7 +30,7 @@ import webview
 from webview.dom import _dnd_state
 from webview.event import Event
 
-from remany import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, limpieza, recomposicion, veredicto, ventana
+from remany import __version__, actualiza, analisis, dinamico, enlinea, estatico, herramientas, limpieza, mapa, recomposicion, veredicto, ventana
 
 # La CSP de la página, literal tal como estaba en bb0825e (con Windows 95): el estilo XP va con degradados CSS y no necesita nada más
 CSP = "default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'nonce-__NONCE__'; connect-src 'none'; base-uri 'none'; form-action 'none'"
@@ -286,9 +286,11 @@ try:
     directivas = {d.split()[0]: d.split()[1:] for d in csp.split("; ")}
     assert directivas["default-src"] == ["'none'"] and directivas["connect-src"] == ["'none'"], csp
     assert "'unsafe-inline'" not in csp and "'unsafe-eval'" not in csp, csp  # los scripts y estilos propios van por nonce
+    espacio_svg = "http://www.w3.org/2000/svg"  # el del mapa de conexiones (createElementNS): un identificador y no una dirección, nada se carga de ahí; es lo único con «http://»
+    assert html.count(espacio_svg) == 1
     for prohibido in ("http://", "https://", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "prefers-color-scheme", "alert(", "confirm(",
                       'setAttribute("style"', "setAttribute('style'"):
-        assert prohibido not in html, prohibido
+        assert prohibido not in html.replace(espacio_svg, ""), prohibido
     assert not re.search(r"\b(?:src|href)=|@import|url\(", html), "la página no carga ficheros externos"
     assert html.count("<script") == 1 and html.count("<style") == 1, "un solo script y un solo estilo"
     # Windows XP (Luna): los colores de la paleta y las fuentes; la app ocupa todo el interior, sin barra de título ni fondo de escritorio de adorno
@@ -507,7 +509,7 @@ try:
             assert recibidos[0] == {"tipo": "inicio", "partes": PARTES} and recibidos[-5:] == [
                 {"tipo": "terminado", "ficheros": 2, "dinamico": True}, fase("arrancando"), fase("ejecutando"), fase("apagando"),
                 {"tipo": "dinamico", "fase": "fin", "estado": "ok", "motivo": HOSTIL, "carpeta": str(tmp / "res-din"), "informe": informe_falso,
-                 "indicadores": {"hosts": [], "recortado": False}, "limpieza": guia_falsa,
+                 "indicadores": {"hosts": [], "recortado": False}, "limpieza": guia_falsa, "mapa": None,
                  "veredicto": veredicto.decidir({"nombre": "uno.txt"}, informe_falso, {"hosts": [], "recortado": False}, "ok")}], recibidos[-5:]  # sin "hosts_muestra" en el informe, los indicadores salen vacíos (y sin tocar la red)
             persistente = recibidos[-1]["veredicto"]  # la guía falsa trae una persistencia de verdad (T1547.001): el veredicto del «fin» la cuenta
             assert persistente["veredicto"] == "sospechoso" and [r["id"] for r in persistente["reglas"]] == ["PERSISTENCIA"], persistente
@@ -589,6 +591,35 @@ try:
                 assert final["fase"] == "fin" and final["indicadores"] is None and final["informe"] == informe_con_hosts and "secreta" not in json.dumps(final), final  # el informe se queda
                 assert len(errores.lineas) == 1 and "lista-local-rota-secreta" in errores.lineas[0] and "Traceback" in errores.lineas[0], errores.lineas  # la traza, al registro
                 assert not p4._ocupado
+            errores.lineas.clear()
+            # El mapa de conexiones del «fin»: mapa.construir del informe con sus indicadores y el veredicto del fichero (el nuevo); None si no hay nada que dibujar o no hay informe
+            informe_con_red = {**informe_falso, "procesos": [{"pid": "5", "padre": "cmd.exe", "orden": dinamico.INVITADO_TRABAJO + "\\muestra\\m.exe"}],
+                               "red": [{"protocolo": "DNS", "direccion": "intento", "proceso": "m.exe", "servidor": "malo.example (A) (sin respuesta)"}], "hosts_muestra": ["malo.example"]}
+            indicadores_con_red = {"hosts": [{"host": "malo.example", "listas": None, "motivo": None, "en_linea": {
+                "URLhaus": {"estado": "malware", "detalle": "HOST CON MALWARE CONOCIDO"}, "ThreatFox": {"estado": "no figura", "detalle": "no figura"}, "VirusTotal": {"estado": "no figura", "detalle": "no figura"}}}],
+                                   "recortado": False}
+            resultado_din["informe"] = informe_con_red
+            with mock.patch.object(analisis, "indicadores", lambda hosts, sin_red: indicadores_con_red):
+                assert correr4("", False, True, 30) == {"ok": True}
+                final = w4.mensajes()[-1]
+                assert final["fase"] == "fin" and final["mapa"] == mapa.construir(informe_con_red, indicadores_con_red, final["veredicto"]) and final["mapa"] is not None, final
+                assert {n["etiqueta"]: n["riesgo"] for n in final["mapa"]["nodos"]} == {"m.exe": "malicioso", "malo.example": "malicioso"} and final["veredicto"]["veredicto"] == "malicioso", final["mapa"]
+                assert json.loads(json.dumps(final["mapa"])) == final["mapa"]  # viaja a la página por JSON
+                resultado_din["informe"] = None
+                assert correr4("", False, True, 30) == {"ok": True}
+                assert w4.mensajes()[-1]["mapa"] is None  # sin informe, ni mapa ni nada que explicar
+                errores.lineas.clear()
+
+                def mapa_roto(*args):
+                    raise OSError("mapa-roto-secreto")
+
+                resultado_din["informe"] = informe_con_red
+                with mock.patch.object(mapa, "construir", mapa_roto):
+                    assert correr4("", False, True, 30) == {"ok": True}
+                    final = w4.mensajes()[-1]
+                    assert final["fase"] == "fin" and final["mapa"] is False and final["informe"] == informe_con_red and final["veredicto"] is not None and "secreto" not in json.dumps(final), final  # el informe se queda
+                    assert len(errores.lineas) == 1 and "mapa-roto-secreto" in errores.lineas[0] and "Traceback" in errores.lineas[0], errores.lineas  # la traza, al registro
+                    assert not p4._ocupado
             errores.lineas.clear()
             resultado_din["informe"] = informe_falso
             # mientras dura el Espacio aislado el puente sigue ocupado: ni otro análisis ni una actualización
@@ -1522,7 +1553,10 @@ try:
             resultado["din_veredicto"] = w.evaluate_js("""[document.querySelector('.resumen-fichero').textContent, document.querySelector('.resumen-fichero .titular').className,
                 getComputedStyle(document.querySelector('.resumen-fichero'), '::before').content, document.getElementById('resumen').textContent]""")
             resultado["din_args"] = din_args
-            resultado["din_seccion"] = w.evaluate_js("document.querySelector('.dinamico').textContent")
+            # la sección sin el mapa de conexiones (que se mira más abajo): su <title> y sus textos también llevan los nombres hostiles
+            resultado["din_seccion"] = w.evaluate_js("(() => { const c = document.querySelector('.dinamico').cloneNode(true); c.querySelectorAll('.mapa').forEach((e) => e.remove()); return c.textContent; })()")
+            resultado["din_mapa"] = w.evaluate_js("[document.querySelectorAll('.dinamico .mapa-svg g.nodo').length, document.querySelectorAll('.dinamico .mapa-svg g.flecha').length, "
+                                                  "document.querySelector('.dinamico .filas').firstElementChild.className]")
             resultado["din_estructura"] = w.evaluate_js("""[
                 document.querySelectorAll('.dinamico a, .dinamico button, .dinamico input, .dinamico img, .dinamico script, .dinamico [onclick], .dinamico [href]').length,
                 document.querySelectorAll('img').length, document.querySelectorAll('script').length, window.__xss,
@@ -1600,6 +1634,101 @@ try:
                                                    "document.getElementById('aviso-texto').textContent, document.getElementById('resumen').textContent, document.getElementById('avance').hidden]")
             w.evaluate_js("document.getElementById('aviso-aceptar').click(); null")
             resultado["din_inyecciones"] = w.evaluate_js("[window.__xss, document.querySelectorAll('img').length, document.querySelectorAll('script').length]")
+
+            # El mapa de conexiones, con lo que mandaría Python en el «fin» (mapa.construir): un árbol, una inyección, un indicio y hosts de los tres riesgos, con los nombres de procesos y de
+            # hosts hostiles. La página lo dibuja a mano (createElementNS, textContent) y lo colorea por clases: aquí se mira el DOM, los colores calculados en los dos temas y la CSP
+            proceso_h = lambda i: f"a\"b'c<script>window.__xss=1<script>&amp;<img_src=x_onerror=window.__xss=2>{i}.exe"  # un nombre de fichero: sin barras, dos puntos ni espacios
+            host_h = lambda i: f"a\"b'c</script><script>window.__xss=1</script>&amp;<img/src=x/onerror=window.__xss=2>{i}.example"
+
+            def fila_h(host, urlhaus):
+                return {"host": host, "motivo": None, "listas": None, "en_linea": {"URLhaus": {"estado": urlhaus, "detalle": urlhaus}, "ThreatFox": sin_figurar, "VirusTotal": sin_figurar}}
+
+            indicadores_mapa = {"hosts": [fila_h(host_h(1), "malware"), fila_h(host_h(2), "visto antes"), fila_h(host_h(3), "no figura")], "recortado": False}
+            informe_mapa = {**informe_hostil, "hosts_muestra": [host_h(1), host_h(2), host_h(3)], "procesos": [
+                {"pid": "7100", "padre": proceso_h(1), "orden": f"INYECCIÓN: hilo remoto en {proceso_h(3)} (pid 7100) desde {proceso_h(1)} (pid 5460), inicio 0x1"},
+                {"pid": "3300", "padre": proceso_h(2), "orden": f"INDICIO: abrió {proceso_h(4)} (pid 3300) con permiso de crear hilos (0x2)"},
+                {"pid": "5460", "padre": "cmd.exe", "orden": dinamico.INVITADO_TRABAJO + "\\muestra\\" + proceso_h(1)}, {"pid": "6960", "padre": proceso_h(1), "orden": proceso_h(2) + " /x"}],
+                "red": [{"protocolo": "DNS", "direccion": "intento", "proceso": proceso_h(2), "servidor": host_h(1) + " (A)"},
+                        {"protocolo": "TCP", "direccion": "intento", "proceso": proceso_h(3), "servidor": host_h(2) + ":443 (x)"},
+                        {"protocolo": "DNS", "direccion": "intento", "proceso": proceso_h(1), "servidor": host_h(3) + " (A)"}]}
+            mapa_hostil = mapa.construir(informe_mapa, indicadores_mapa, veredicto.decidir({"nombre": "x"}, informe_mapa, indicadores_mapa, "ok"))
+            assert mapa_hostil is not None and len(mapa_hostil["nodos"]) == 7 and len(mapa_hostil["aristas"]) == 6, mapa_hostil
+
+            def fin_con_mapa(el_mapa, informe_=informe_mapa, indicadores_=indicadores_mapa):
+                mensaje = {"tipo": "dinamico", "fase": "fin", "estado": "ok", "motivo": "", "carpeta": str(tmp / "res-mapa"), "informe": informe_, "indicadores": indicadores_, "limpieza": [],
+                           "veredicto": None}
+                mandar(mensaje if el_mapa is ... else {**mensaje, "mapa": el_mapa})  # ...: un «fin» sin la clave «mapa»
+
+            # Qué hay en la sección y en qué orden (la clase de cada hijo de .filas; el mapa es el único «mapa»), y el texto de la fila de «Mapa de conexiones» cuando no hay dibujo
+            lee_hijos = ("[...document.querySelectorAll('.dinamico .filas > *')].map((e) => e.classList.contains('mapa') ? 'mapa' : e.classList.contains('fila') ? "
+                         "'fila:' + e.querySelector('.etq').textContent : e.className)")
+            lee_mapa = """(() => {
+                const caja = document.querySelector('.dinamico .mapa'), s = caja && caja.querySelector('svg.mapa-svg');
+                const num = (e, a) => Number(e.getAttribute(a));
+                return caja && {
+                  titulo: caja.querySelector('.mapa-titulo').textContent,
+                  svg: s && [s.namespaceURI, s.getAttribute('role'), s.getAttribute('aria-label'), s.getAttribute('viewBox'), num(s, 'width'), num(s, 'height'), s.parentElement.className],
+                  nodos: s && [...s.querySelectorAll('g.nodo')].map((g) => [g.getAttribute('class'), g.firstElementChild.tagName, g.firstElementChild.textContent,
+                      ...['x', 'y', 'width', 'height'].map((a) => num(g.querySelector('rect'), a)), [...g.querySelectorAll('text')].map((t) => [t.getAttribute('class'), t.textContent])]),
+                  flechas: s && [...s.querySelectorAll('g.flecha')].map((g) => [g.getAttribute('class'), g.firstElementChild.textContent, g.querySelector('.trazo').getAttribute('d'),
+                      g.querySelector('.punta').getAttribute('d')]),
+                  leyenda: [...caja.querySelectorAll('.mapa-leyenda > span')].map((e) => e.textContent),
+                  prohibidos: caja.querySelectorAll('a, img, script, foreignObject, image, use, style, link, iframe, object, embed, input, button').length,
+                  en_linea: [...caja.querySelectorAll('*')].filter((e) => [...e.attributes].some((a) => a.name === 'style' || /^on/i.test(a.name) || a.name === 'href' || a.name === 'xlink:href')).length,
+                  espacio: s ? [...s.querySelectorAll('*')].every((e) => e.namespaceURI === s.namespaceURI) : null,
+                };
+            })()"""
+            estilos_mapa = """(() => {
+                const s = document.querySelector('.dinamico .mapa-svg');
+                const estilo = (selector, propiedades) => { const c = getComputedStyle(s.querySelector(selector)); return propiedades.map((p) => c.getPropertyValue(p)); };
+                return {
+                  nodo: ['malicioso', 'sospechoso', 'sin-datos'].map((r) => estilo(`g.nodo.riesgo-${r} rect`, ['fill', 'stroke'])),
+                  flecha: ['tipo-inyecta', 'tipo-indicio', 'tipo-lanza', 'tipo-conecta.riesgo-malicioso', 'tipo-conecta.riesgo-sospechoso', 'tipo-conecta.riesgo-sin-datos']
+                      .map((c) => estilo(`g.flecha.${c} .trazo`, ['stroke', 'stroke-dasharray', 'stroke-width'])),
+                  punta: ['tipo-inyecta', 'tipo-indicio', 'tipo-lanza'].map((c) => estilo(`g.flecha.${c} .punta`, ['fill', 'stroke'])),
+                  texto: estilo('g.nodo text', ['fill']),
+                  desplazable: getComputedStyle(s.parentElement).overflow,
+                };
+            })()"""
+            resultado["mapa_nodos"], resultado["mapa_aristas"] = mapa_hostil["nodos"], mapa_hostil["aristas"]
+            resultado["mapa_resumen"], resultado["mapa_ancho"], resultado["mapa_alto"] = mapa_hostil["resumen"], mapa_hostil["ancho"], mapa_hostil["alto"]
+            w.evaluate_js("window.__v.length = 0; null")
+            fin_con_mapa(mapa_hostil)
+            resultado["mapa_hijos"] = w.evaluate_js(lee_hijos)
+            resultado["mapa_dom"] = w.evaluate_js(lee_mapa)
+            resultado["mapa_estilos_clasico"] = w.evaluate_js(estilos_mapa)
+            w.evaluate_js('document.getElementById("tema").value = "wii"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
+            resultado["mapa_estilos_wii"] = w.evaluate_js(estilos_mapa)
+            w.evaluate_js('document.getElementById("tema").value = "clasico"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
+            # Sin nada malicioso, el mapa va tras el resumen (Estado, carpeta e informe) y antes de las listas
+            informe_leve = {**informe_mapa, "hosts_muestra": [host_h(2)], "procesos": [informe_mapa["procesos"][2]], "red": [informe_mapa["red"][1]]}
+            indicadores_leves = {"hosts": [indicadores_mapa["hosts"][1]], "recortado": False}
+            mapa_leve = mapa.construir(informe_leve, indicadores_leves)
+            assert mapa_leve is not None and all(n["riesgo"] != "malicioso" for n in mapa_leve["nodos"]) and any(n["riesgo"] == "sospechoso" for n in mapa_leve["nodos"]), mapa_leve
+            fin_con_mapa(mapa_leve, informe_leve, indicadores_leves)
+            resultado["mapa_leve_hijos"] = w.evaluate_js(lee_hijos)
+            # Sin dibujo: nada que dibujar (None), Python no pudo (False) y un «fin» sin la clave «mapa»; sin informe legible, ni línea
+            resultado["mapa_otros"] = {}
+            for nombre_, valor_ in (("nada", None), ("fallo", False), ("sin_clave", ...)):
+                fin_con_mapa(valor_)
+                resultado["mapa_otros"][nombre_] = [w.evaluate_js(lee_hijos), w.evaluate_js("[...document.querySelectorAll('.dinamico .fila')].filter((f) => f.querySelector('.etq').textContent === 'Mapa de conexiones').map((f) => f.querySelector('.val').textContent)")]
+            mandar({"tipo": "dinamico", "fase": "fin", "estado": "ok", "motivo": "", "carpeta": str(tmp / "res-mapa"), "informe": None, "indicadores": None, "limpieza": None, "veredicto": None, "mapa": None})
+            resultado["mapa_sin_informe"] = w.evaluate_js(lee_hijos)
+            # Un mapa con otra forma de la esperada no tira la sección: «no se pudo mostrar», y las filas de al lado siguen
+            resultado["mapa_raros"] = []
+            for raro in ({"nodos": "x", "aristas": [], "ancho": 1, "alto": 1}, {**mapa_hostil, "ancho": "1 0 0 1"}, {**mapa_hostil, "nodos": [{**mapa_hostil["nodos"][0], "x": "5"}, *mapa_hostil["nodos"][1:]]},
+                         {**mapa_hostil, "aristas": [{**mapa_hostil["aristas"][0], "ruta": [[0, 0], [1, 1]]}]}, {**mapa_hostil, "aristas": [{**mapa_hostil["aristas"][0], "ruta": "M0 0"}]}, [1, 2], 7, "x"):
+                fin_con_mapa(raro)
+                resultado["mapa_raros"].append([w.evaluate_js(lee_hijos), w.evaluate_js("document.querySelector('.dinamico .mapa') && document.querySelector('.dinamico .mapa').textContent"),
+                                                w.evaluate_js("document.querySelectorAll('.dinamico .mapa-svg').length")])
+            # Un mapa sin «resumen» y con un riesgo y un tipo de flecha que no existen (ni «__proto__»): el resumen sale de los nodos y lo desconocido, sin color
+            raro = {**mapa_hostil, "resumen": 5, "nodos": [{**n, "riesgo": "__proto__" if i == 0 else "constructor" if i == 1 else n["riesgo"], "tipo": "toString"} for i, n in enumerate(mapa_hostil["nodos"])],
+                    "aristas": [{**a, "tipo": "__proto__", "riesgo": "constructor"} for a in mapa_hostil["aristas"]]}
+            fin_con_mapa(raro)
+            resultado["mapa_desconocidos"] = w.evaluate_js("""[document.querySelector('.dinamico .mapa-svg').getAttribute('aria-label'),
+                [...document.querySelectorAll('.dinamico .mapa-svg g.nodo')].slice(0, 3).map((g) => g.getAttribute('class')),
+                [...new Set([...document.querySelectorAll('.dinamico .mapa-svg g.flecha')].map((g) => g.getAttribute('class')))]]""")
+            resultado["mapa_csp"] = w.evaluate_js("[window.__v, window.__xss, document.querySelectorAll('img').length, document.querySelectorAll('script').length]")
             w.evaluate_js("const c = document.getElementById('dinamico'); c.checked = false; c.dispatchEvent(new Event('change')); null")  # sin marcar para lo que sigue
 
             # La actualización, con un actualizador falso que se queda a medias: barra, texto y controles bloqueados
@@ -1897,6 +2026,59 @@ try:
     error = resultado["din_error"]
     assert error[0] == [False] * 6 + [True, False] and "No se hizo" in error[1] and HOSTIL in error[1] and error[2:4] == ["error", HOSTIL] and error[4].endswith("análisis dinámico: no realizado") and error[5] is False, error
     assert resultado["din_inyecciones"] == [None, 0, 1], resultado  # ni el script ni la imagen del texto hostil existen
+    # El mapa de conexiones en la ventana real, con lo que construye mapa.construir de nombres hostiles. El de lo hostil de arriba (informe_hostil) también llega: la raíz sale maliciosa por el veredicto
+    assert resultado["din_mapa"] == [6, 1, "mapa"], resultado["din_mapa"]  # sus seis nodos y su flecha, y primero en la sección porque la muestra es maliciosa
+    nodos, aristas, mapa_dom = resultado["mapa_nodos"], resultado["mapa_aristas"], resultado["mapa_dom"]
+    assert resultado["mapa_hijos"][0] == "mapa" and resultado["mapa_hijos"].count("mapa") == 1, resultado["mapa_hijos"]  # algún nodo es malicioso: lo primero de la sección
+    assert resultado["mapa_hijos"][1:4] == ["fila:Estado", "fila:Carpeta de resultados", "fila:Informe completo"] and mapa_dom["titulo"] == "Mapa de conexiones", resultado["mapa_hijos"]
+    espacio, rol, etiqueta_aria, caja_vista, ancho_svg, alto_svg, contenedor = mapa_dom["svg"]
+    assert (espacio, rol, contenedor) == ("http://www.w3.org/2000/svg", "img", "mapa-caja") and mapa_dom["espacio"] is True, mapa_dom["svg"]
+    assert etiqueta_aria == f"Mapa de conexiones: {resultado['mapa_resumen']}" and resultado["mapa_resumen"] == "4 procesos, 3 hosts, 4 maliciosos, 2 sospechosos", etiqueta_aria
+    assert caja_vista == f"0 0 {resultado['mapa_ancho']} {resultado['mapa_alto']}" and (ancho_svg, alto_svg) == (resultado["mapa_ancho"], resultado["mapa_alto"]), mapa_dom["svg"]  # viewBox: se escala
+    assert len(mapa_dom["nodos"]) == len(nodos) == 7 and len(mapa_dom["flechas"]) == len(aristas) == 6, (len(mapa_dom["nodos"]), len(mapa_dom["flechas"]))
+    # cada nodo: su clase de tipo y de riesgo, su <title> (el nombre completo y el detalle, literales), la caja donde la puso Python y sus dos textos (la etiqueta recortada y el detalle)
+    for (clase, titulo_tag, titulo, x, y, ancho, alto, textos), n in zip(mapa_dom["nodos"], nodos):
+        assert clase == f"nodo {n['tipo']} riesgo-{n['riesgo'].replace(' ', '-')}" and titulo_tag == "title", (clase, n)
+        assert titulo == "\n".join(t for t in (n["completo"], n["detalle"]) if t) and [x, y, ancho, alto] == [n["x"], n["y"], n["ancho"], n["alto"]], (titulo, n)
+        assert textos == [[None, n["etiqueta"]], ["det", n["detalle"]]] and len(n["etiqueta"]) < len(n["completo"]), (textos, n)
+    assert any("window.__xss=1" in n[2] and "</script>" in n[2] for n in mapa_dom["nodos"])  # el texto hostil, tal cual, en el título
+    # cada flecha: sus clases (tipo y riesgo), su <title> (de qué a qué y con qué protocolos) y un trazo con los mismos números que la ruta de Python
+    verbos = {"lanza": "lanza a", "inyecta": "inyecta en", "indicio": "abre con permiso para inyectar en", "conecta": "contacta con"}
+    etiquetas = {n["id"]: n["etiqueta"] for n in nodos}
+    for (clase, titulo, trazo, punta), a in zip(mapa_dom["flechas"], aristas):
+        assert clase == f"flecha tipo-{a['tipo']} riesgo-{a['riesgo'].replace(' ', '-')}", (clase, a)
+        assert titulo == f"{etiquetas[a['de']]} {verbos[a['tipo']]} {etiquetas[a['a']]}" + (f" ({', '.join(a['protocolos'])})" if a["protocolos"] else ""), (titulo, a)
+        assert [float(c) for c in re.findall(r"-?\d+(?:\.\d+)?", trazo)] == [c for punto in a["ruta"] for c in punto] and trazo.startswith("M") and punta.startswith("M") and punta.endswith("Z"), (trazo, a)
+    assert sorted((a["tipo"], a["riesgo"]) for a in aristas) == [("conecta", "malicioso"), ("conecta", "sin datos"), ("conecta", "sospechoso"), ("indicio", "sospechoso"), ("inyecta", "malicioso"),
+                                                                 ("lanza", "sin datos")], aristas
+    assert mapa_dom["leyenda"] == ["malicioso", "sospechoso", "sin datos", "lanza", "inyección", "indicio (apertura sospechosa)", "conexión, del color del host"], mapa_dom["leyenda"]
+    # nada que se ejecute ni se cargue, ni nada en línea: ni enlaces, imágenes, scripts, foreignObject, estilos o manejadores
+    assert mapa_dom["prohibidos"] == 0 and mapa_dom["en_linea"] == 0, mapa_dom
+    assert resultado["mapa_csp"] == [[], None, 0, 1], resultado["mapa_csp"]  # ni una violación de la CSP, ni el script ni la imagen de los nombres hostiles, y solo el script de la página
+    # Los colores, calculados por el CSS de cada tema: tres riesgos, tres colores (borde y fondo); las flechas, del color del riesgo; la inyección discontinua y el indicio punteado
+    for tema_, estilos in (("clásico", resultado["mapa_estilos_clasico"]), ("wii", resultado["mapa_estilos_wii"])):
+        fondos, bordes = [fondo for fondo, _ in estilos["nodo"]], [borde for _, borde in estilos["nodo"]]
+        assert len(set(fondos)) == len(set(bordes)) == 3 and all(c.startswith("rgb") for c in fondos + bordes), (tema_, estilos["nodo"])
+        inyecta, indicio, lanza, conecta_malo, conecta_sospechoso, conecta_sin_datos = estilos["flecha"]
+        assert [inyecta[0], indicio[0], conecta_malo[0], conecta_sospechoso[0], conecta_sin_datos[0]] == [bordes[0], bordes[1], bordes[0], bordes[1], bordes[2]], (tema_, estilos["flecha"])
+        assert lanza[0] not in bordes and lanza[0].startswith("rgb"), (tema_, lanza)  # la flecha «lanza», gris propio
+        assert inyecta[1] != "none" and indicio[1] != "none" and inyecta[1] != indicio[1], (tema_, inyecta, indicio)  # discontinua y punteada
+        assert lanza[1] == conecta_malo[1] == conecta_sospechoso[1] == conecta_sin_datos[1] == "none", (tema_, estilos["flecha"])  # las demás, continuas
+        assert [punta[0] for punta in estilos["punta"]] == [bordes[0], bordes[1], lanza[0]] and all(punta[1] == "none" for punta in estilos["punta"]), (tema_, estilos["punta"])
+        assert estilos["desplazable"] == "auto" and estilos["texto"][0].startswith("rgb"), (tema_, estilos)  # se desplaza si es grande
+    assert resultado["mapa_estilos_clasico"] != resultado["mapa_estilos_wii"], "cada tema, sus colores"
+    # Sin nada malicioso, tras el resumen y antes de las listas; sin dibujo, la línea de siempre; un «fin» sin la clave, sin línea; sin informe legible, tampoco
+    assert resultado["mapa_leve_hijos"][:5] == ["fila:Estado", "fila:Carpeta de resultados", "fila:Informe completo", "mapa", "fila:Procesos"], resultado["mapa_leve_hijos"]
+    assert resultado["mapa_otros"]["nada"][1] == ["La muestra no intentó conectarse ni inyectar en otros procesos"] and \
+        resultado["mapa_otros"]["nada"][0][:4] == ["fila:Estado", "fila:Carpeta de resultados", "fila:Informe completo", "fila:Mapa de conexiones"], resultado["mapa_otros"]
+    assert resultado["mapa_otros"]["fallo"][1] == ["no se pudo preparar (la traza está en el registro de remAny)"] and resultado["mapa_otros"]["sin_clave"][1] == [], resultado["mapa_otros"]
+    assert "mapa" not in resultado["mapa_otros"]["fallo"][0] and "mapa" not in resultado["mapa_otros"]["nada"][0] and "fila:Mapa de conexiones" not in resultado["mapa_otros"]["sin_clave"][0]
+    assert resultado["mapa_sin_informe"] == ["fila:Estado", "fila:Carpeta de resultados", "fila:Noriben"], resultado["mapa_sin_informe"]
+    for (hijos_, texto_, dibujos), raro in zip(resultado["mapa_raros"], range(8)):  # datos con otra forma: el bloque con su aviso, sin dibujo, y las filas de al lado siguen
+        assert "mapa" in hijos_ and "fila:Procesos" in hijos_ and "no se pudo mostrar (datos inesperados)" in texto_ and dibujos == 0, (raro, hijos_, texto_, dibujos)
+    assert len(resultado["mapa_raros"]) == 8
+    etiqueta_desconocida, clases_nodos, clases_flechas = resultado["mapa_desconocidos"]
+    assert etiqueta_desconocida == "Mapa de conexiones: 7 nodos" and clases_nodos[:2] == ["nodo proceso riesgo-sin-datos"] * 2 and clases_flechas == ["flecha tipo-conecta riesgo-sin-datos"], resultado["mapa_desconocidos"]
     assert resultado["informe_din_terminado"] is True and resultado["informe_din_error"] is False, resultado  # «terminado» con dinamico:true no enseña el informe; la fase «error» del dinámico, sí
     # El informe solo está a la vista cuando acaba el análisis: oculto al abrir la ventana; de «inicio» al final, oculto (también el de un análisis anterior que estaba a la vista); al acabar, a la vista
     assert (resultado["informe_inicial"], resultado["informe_fin"]) == (True, False), resultado

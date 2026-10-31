@@ -179,31 +179,49 @@ def _filas(indicadores):
     return [fila for fila in _lista(indicadores.get("hosts")) if isinstance(fila, dict)]
 
 
+# Qué hace a un host de la muestra malicioso o sospechoso: (nivel, servicios en línea, estado con el que lo dicen). Lo comparten las reglas RED-MALWARE y RED-VISTA y riesgo_host()
+# (el color del host en el mapa de conexiones): así el mapa y el veredicto no pueden darse distintos. VirusTotal y las listas locales son notas (RED-VT, RED-LISTAS) y no pintan
+RED_MALA = ("malicioso", ("URLhaus", "ThreatFox"), "malware")
+RED_VISTA = ("sospechoso", ("URLhaus",), "visto antes")
+
+
+def _dicen(fila, servicios, estado):
+    """[(servicio, respuesta)] de los servicios en línea de esa fila de analisis.indicadores que dan ese estado."""
+    return [(servicio, r) for servicio in servicios if (r := _dict(_dict(fila.get("en_linea")).get(servicio))).get("estado") == estado]
+
+
+def riesgo_host(fila):
+    """«malicioso», «sospechoso» o «sin datos» para una fila de analisis.indicadores: lo que deciden para ese host las reglas RED-MALWARE y RED-VISTA."""
+    return next((nivel for nivel, servicios, estado in (RED_MALA, RED_VISTA) if _dicen(fila, servicios, estado)), "sin datos")
+
+
+def servicios_de_riesgo(fila):
+    """Los servicios en línea que hacen malicioso o sospechoso a ese host (['URLhaus', 'ThreatFox']); [] si ninguno."""
+    for _, servicios, estado in (RED_MALA, RED_VISTA):
+        if dicen := _dicen(fila, servicios, estado):
+            return [servicio for servicio, _ in dicen]
+    return []
+
+
 def _hosts_que_dicen(indicadores, servicios, estado):
     """['host (URLhaus: detalle)', ...] de los hosts de la muestra que alguno de esos servicios en línea da con ese estado."""
-    dicen = []
-    for fila in _filas(indicadores):
-        for servicio in servicios:
-            r = _dict(_dict(fila.get("en_linea")).get(servicio))
-            if r.get("estado") == estado:
-                dicen.append(f"{_texto(fila.get('host'), 80)} ({servicio}: {_texto(r.get('detalle'), 120)})")
-    return dicen
+    return [f"{_texto(fila.get('host'), 80)} ({servicio}: {_texto(r.get('detalle'), 120)})" for fila in _filas(indicadores) for servicio, r in _dicen(fila, servicios, estado)]
 
 
 def _red_malware(informe, dinamico, indicadores):
-    dicen = _hosts_que_dicen(indicadores, ("URLhaus", "ThreatFox"), "malware")
+    dicen = _hosts_que_dicen(indicadores, *RED_MALA[1:])
     return "Intentó contactar con " + _nombrar(dicen, 2, 200, "; ") if dicen else None
 
 
 def _red_vista(informe, dinamico, indicadores):
-    dicen = _hosts_que_dicen(indicadores, ("URLhaus",), "visto antes")
+    dicen = _hosts_que_dicen(indicadores, *RED_VISTA[1:])
     return "Intentó contactar con " + _nombrar(dicen, 2, 200, "; ") if dicen else None
 
 
 def _red_intentos(informe, dinamico, indicadores):
     """Los intentos de red de la muestra, cuando ningún host sale como malo en URLhaus ni ThreatFox (si no, ya lo dice RED-MALWARE o RED-VISTO)."""
     hosts = [h for h in _lista(dinamico.get("hosts_muestra")) if isinstance(h, str)]
-    malo = _hosts_que_dicen(indicadores, ("URLhaus", "ThreatFox"), "malware") or _hosts_que_dicen(indicadores, ("URLhaus",), "visto antes")
+    malo = _hosts_que_dicen(indicadores, *RED_MALA[1:]) or _hosts_que_dicen(indicadores, *RED_VISTA[1:])
     return f"La muestra intentó contactar con {len(hosts)} {'host' if len(hosts) == 1 else 'hosts'}: {_nombrar(hosts)}" if hosts and not malo else None
 
 
