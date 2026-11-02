@@ -72,11 +72,15 @@ def _servicio(informe, nombre):
     return _dict(_dict(informe.get("en_linea")).get(nombre))
 
 
-def _motores(informe):
-    """(los que lo detectan, los que lo analizaron) según VirusTotal; None si no dice «malware» o no se puede leer."""
-    r = _servicio(informe, "VirusTotal")
+def _cuenta(r):
+    """(los que lo detectan, los que lo analizaron) de una respuesta de VirusTotal ({"estado", "detalle"}, de un fichero o de un host); None si no dice «malware» o no se puede leer."""
     cuadra = MOTORES.match(r["detalle"]) if r.get("estado") == "malware" and isinstance(r.get("detalle"), str) else None
     return (int(cuadra[1]), int(cuadra[2])) if cuadra else None
+
+
+def _motores(informe):
+    """(los que lo detectan, los que lo analizaron) según VirusTotal; None si no dice «malware» o no se puede leer."""
+    return _cuenta(_servicio(informe, "VirusTotal"))
 
 
 def _virustotal(informe, minimo, maximo=math.inf):
@@ -180,7 +184,8 @@ def _filas(indicadores):
 
 
 # Qué hace a un host de la muestra malicioso o sospechoso: (nivel, servicios en línea, estado con el que lo dicen). Lo comparten las reglas RED-MALWARE y RED-VISTA y riesgo_host()
-# (el color del host en el mapa de conexiones): así el mapa y el veredicto no pueden darse distintos. VirusTotal y las listas locales son notas (RED-VT, RED-LISTAS) y no pintan
+# (el color del host en el mapa de conexiones): así el mapa y el veredicto no pueden darse distintos. Además, VirusTotal con VT_MALICIOSO motores o más hace a un host sospechoso
+# (RED-VT-ALTO, _vt_alto); con menos es una nota (RED-VT), y las listas locales también (RED-LISTAS): no pintan
 RED_MALA = ("malicioso", ("URLhaus", "ThreatFox"), "malware")
 RED_VISTA = ("sospechoso", ("URLhaus",), "visto antes")
 
@@ -190,16 +195,27 @@ def _dicen(fila, servicios, estado):
     return [(servicio, r) for servicio in servicios if (r := _dict(_dict(fila.get("en_linea")).get(servicio))).get("estado") == estado]
 
 
+def _vt_alto(fila):
+    """La respuesta de VirusTotal de esa fila si VT_MALICIOSO motores o más marcan el host; None si no.
+    Hace al host sospechoso y no malicioso: los umbrales de VirusTotal siguen sin calibrar, así que malicioso solo lo dicen URLhaus y ThreatFox (Calvo, 2026-10-31)."""
+    r = _dict(_dict(fila.get("en_linea")).get("VirusTotal"))
+    cuenta = _cuenta(r)
+    return r if cuenta and cuenta[0] >= VT_MALICIOSO else None
+
+
 def riesgo_host(fila):
-    """«malicioso», «sospechoso» o «sin datos» para una fila de analisis.indicadores: lo que deciden para ese host las reglas RED-MALWARE y RED-VISTA."""
-    return next((nivel for nivel, servicios, estado in (RED_MALA, RED_VISTA) if _dicen(fila, servicios, estado)), "sin datos")
+    """«malicioso», «sospechoso» o «sin datos» para una fila de analisis.indicadores: lo que deciden para ese host las reglas RED-MALWARE, RED-VISTA y RED-VT-ALTO."""
+    nivel = next((nivel for nivel, servicios, estado in (RED_MALA, RED_VISTA) if _dicen(fila, servicios, estado)), "sin datos")
+    return "sospechoso" if nivel == "sin datos" and _vt_alto(fila) else nivel
 
 
 def servicios_de_riesgo(fila):
-    """Los servicios en línea que hacen malicioso o sospechoso a ese host (['URLhaus', 'ThreatFox']); [] si ninguno."""
-    for _, servicios, estado in (RED_MALA, RED_VISTA):
-        if dicen := _dicen(fila, servicios, estado):
-            return [servicio for servicio, _ in dicen]
+    """Los servicios en línea que ponen a ese host en su nivel (['URLhaus', 'ThreatFox'] si es malicioso; ['URLhaus', 'VirusTotal'] o uno de los dos si es sospechoso); [] si ninguno."""
+    nivel = riesgo_host(fila)
+    if nivel == "malicioso":
+        return [servicio for servicio, _ in _dicen(fila, *RED_MALA[1:])]
+    if nivel == "sospechoso":
+        return [servicio for servicio, _ in _dicen(fila, *RED_VISTA[1:])] + (["VirusTotal"] if _vt_alto(fila) else [])
     return []
 
 
@@ -225,8 +241,15 @@ def _red_intentos(informe, dinamico, indicadores):
     return f"La muestra intentó contactar con {len(hosts)} {'host' if len(hosts) == 1 else 'hosts'}: {_nombrar(hosts)}" if hosts and not malo else None
 
 
+def _red_vt_alto(informe, dinamico, indicadores):
+    dicen = [f"{_texto(fila.get('host'), 80)} (VirusTotal: {_texto(r.get('detalle'), 120)})" for fila in _filas(indicadores) if (r := _vt_alto(fila))]
+    return "Intentó contactar con " + _nombrar(dicen, 2, 200, "; ") if dicen else None
+
+
 def _red_virustotal(informe, dinamico, indicadores):
-    dicen = _hosts_que_dicen(indicadores, ("VirusTotal",), "malware")
+    """Los hosts que VirusTotal marca con menos de VT_MALICIOSO motores (o sin decir cuántos): con más, ya lo dice RED-VT-ALTO."""
+    dicen = [f"{_texto(fila.get('host'), 80)} (VirusTotal: {_texto(r.get('detalle'), 120)})"
+             for fila in _filas(indicadores) if not _vt_alto(fila) for _, r in _dicen(fila, ("VirusTotal",), "malware")]
     return "VirusTotal marca " + _nombrar(dicen, 2, 200, "; ") if dicen else None
 
 
@@ -260,11 +283,12 @@ REGLAS = (
     ("INYECCION", "sospechoso", "La muestra inyectó código en otro proceso (hilo remoto)", _inyeccion),
     ("PERSISTENCIA", "sospechoso", "La muestra dejó una persistencia (ver la guía de limpieza)", _persistencia),
     ("RED-VISTA", "sospechoso", "La muestra intentó contactar con un host que URLhaus tuvo («visto antes»)", _red_vista),
+    ("RED-VT-ALTO", "sospechoso", f"La muestra intentó contactar con un host que {VT_MALICIOSO} o más motores de VirusTotal marcan", _red_vt_alto),
     ("VT-UNO", "nota", "VirusTotal: un solo motor lo detecta (medido: rockyou.txt dio 1, un falso positivo)", lambda i, d, ind: _virustotal(i, 1, VT_SOSPECHOSO - 1)),
     ("CIRCL-CONOCIDO", "nota", "CIRCL lo conoce como software publicado (no es lo mismo que legítimo)", _circl_conocido),
     ("INDICIO", "nota", "La muestra abrió otro proceso con permiso para inyectar, sin llegar a crearle un hilo", _indicio_de_inyeccion),
     ("RED-INTENTOS", "nota", "La muestra intentó contactar con hosts; en lo consultado, ninguno sale como malo en URLhaus ni ThreatFox", _red_intentos),
-    ("RED-VT", "nota", "VirusTotal marca algún host que contactó la muestra", _red_virustotal),
+    ("RED-VT", "nota", f"VirusTotal marca algún host que contactó la muestra, con menos de {VT_MALICIOSO} motores", _red_virustotal),
     ("RED-LISTAS", "nota", "Algún host de la muestra figura en las listas locales de URLhaus o ThreatFox", _red_listas),
 )
 

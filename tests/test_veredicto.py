@@ -238,7 +238,12 @@ r = decidir(notepad(), din(hosts_muestra=["remany-prueba.example", "203.0.113.5"
 assert r["veredicto"] == "sin indicios" and regla(r, "RED-INTENTOS")["prueba"] == "La muestra intentó contactar con 2 hosts: remany-prueba.example, 203.0.113.5", r
 assert regla(r, "RED-INTENTOS")["nivel"] == "nota" and r["no_comprobado"] == [], r
 r = decidir(notepad(), din(hosts_muestra=["a.example"]), hosts(fila("a.example", vt=("malware", "3 de 90 motores lo detectan"))))
-assert r["veredicto"] == "sin indicios" and ids(r)[-2:] == ["RED-INTENTOS", "RED-VT"], r  # VirusTotal por host: una nota
+assert r["veredicto"] == "sin indicios" and ids(r)[-2:] == ["RED-INTENTOS", "RED-VT"], r  # VirusTotal por host, con pocos motores: una nota
+# Con VT_MALICIOSO motores o más, el host sí cuenta: sospechoso (RED-VT-ALTO) y no malicioso, porque los umbrales de VirusTotal siguen sin calibrar; y entonces no sale también la nota
+for motores, nivel, dispara in ((4, "sin indicios", "RED-VT"), (5, "sospechoso", "RED-VT-ALTO"), (70, "sospechoso", "RED-VT-ALTO")):
+    r = decidir(notepad(), din(hosts_muestra=["a.example"]), hosts(fila("a.example", vt=("malware", f"{motores} de 90 motores lo detectan"))))
+    assert r["veredicto"] == nivel and dispara in ids(r) and ({"RED-VT", "RED-VT-ALTO"} - {dispara}).isdisjoint(ids(r)), (motores, r)
+assert regla(r, "RED-VT-ALTO")["prueba"] == "Intentó contactar con a.example (VirusTotal: 70 de 90 motores lo detectan)", r
 r = decidir(notepad(), din(hosts_muestra=["l.example"]), hosts(fila("l.example", locales=[[{"lista": "ThreatFox", "coincide": "host", "tipo": "dominio", "amenaza": "botnet_cc", "familia": "Mozi", "fecha": "2026-01-01", "cuantas": 2}],
                                                                                          {"URLhaus": "2026-10-22", "ThreatFox": "2026-10-22"}])))
 assert r["veredicto"] == "sin indicios" and regla(r, "RED-LISTAS")["prueba"] == "Figuran en las listas locales: l.example (ThreatFox)", r  # la lista local no dice si la URL sigue activa

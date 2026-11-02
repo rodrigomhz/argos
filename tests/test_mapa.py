@@ -191,7 +191,8 @@ m = mapa.construir(CASO, indicadores(*FILAS))
 comprobar(m)
 assert len([n for n in m["nodos"] if n["tipo"] == "proceso"]) == 6 and len([n for n in m["nodos"] if n["tipo"] == "host"]) == 7 and m["recortado"] is False, m["nodos"]
 assert m["resumen"] == "6 procesos, 7 hosts, 6 maliciosos, 3 sospechosos", m["resumen"]
-# El riesgo de cada nodo. Los hosts, el de las reglas RED-*; los procesos, el de lo que hicieron (VirusTotal por host es una nota y no pinta: cmd.exe y vt.example, sin datos)
+# El riesgo de cada nodo. Los hosts, el de las reglas RED-*; los procesos, el de lo que hicieron. VirusTotal pinta un host solo desde VT_MALICIOSO motores, y aquí no dice cuántos:
+# cmd.exe y vt.example, sin datos (los motores se prueban en el punto 3)
 assert riesgos(m) == {"malo.exe": "malicioso", "ayuda.exe": "malicioso", "cmd.exe": "sin datos", "ping.exe": "sospechoso", "explorer.exe": "malicioso", "winlogon.exe": "sospechoso",
                       "visto.example": "sospechoso", "vt.example": "sin datos", "192.0.2.9": "malicioso", "198.51.100.7": "malicioso", "c2.example": "malicioso",
                       "203.0.113.5": "sin datos", "neutro.example": "sin datos"}, riesgos(m)
@@ -252,18 +253,29 @@ for urlhaus, threatfox, vt in itertools.product(ESTADOS, repeat=3):
     f = fila("h.example", urlhaus, threatfox, vt)
     r = decidir({"nombre": "x"}, informe(hosts=["h.example"]), indicadores(f))
     reglas = {x["id"] for x in r["reglas"]}
-    esperado = "malicioso" if "RED-MALWARE" in reglas else "sospechoso" if "RED-VISTA" in reglas else "sin datos"
+    esperado = "malicioso" if "RED-MALWARE" in reglas else "sospechoso" if reglas & {"RED-VISTA", "RED-VT-ALTO"} else "sin datos"
     assert veredicto.riesgo_host(f) == esperado, (urlhaus, threatfox, vt, veredicto.riesgo_host(f), esperado)
     visto.add(esperado)
     # y el mapa pinta el host con él, y nombra a los servicios que lo dicen
     mh = mapa.construir(informe([proceso("1", "cmd.exe", ID + "m.exe")], [intento("DNS", "m.exe", "h.example (A)")]), indicadores(f))
     assert nodo(mh, "h.example")["riesgo"] == esperado and (esperado == "sin datos") == (veredicto.servicios_de_riesgo(f) == []), (urlhaus, threatfox, vt)
 assert visto == {"malicioso", "sospechoso", "sin datos"}
+# VirusTotal con el número de motores (decidido por Calvo el 2026-10-31): desde VT_MALICIOSO pinta el host en ámbar (sospechoso, nunca malicioso); por debajo no pinta.
+# URLhaus y ThreatFox mandan sobre él; el mapa dice quién lo marca, y el veredicto lo cuenta con la misma regla (RED-VT-ALTO)
+for motores, urlhaus, esperado, servicios in ((4, "no figura", "sin datos", []), (5, "no figura", "sospechoso", ["VirusTotal"]), (70, "no figura", "sospechoso", ["VirusTotal"]),
+                                              (70, "malware", "malicioso", ["URLhaus"]), (70, "visto antes", "sospechoso", ["URLhaus", "VirusTotal"])):
+    f = fila("h.example", urlhaus=urlhaus)
+    f["en_linea"]["VirusTotal"] = servicio("malware", f"{motores} de 90 motores lo detectan")
+    reglas = {x["id"] for x in decidir({"nombre": "x"}, informe(hosts=["h.example"]), indicadores(f))["reglas"]}
+    assert veredicto.riesgo_host(f) == esperado and veredicto.servicios_de_riesgo(f) == servicios, (motores, urlhaus, veredicto.riesgo_host(f), veredicto.servicios_de_riesgo(f))
+    assert ("RED-VT-ALTO" in reglas) == (motores >= veredicto.VT_MALICIOSO), (motores, urlhaus, reglas)  # la regla se dispara igual: es una prueba más
+    mh = mapa.construir(informe([proceso("1", "cmd.exe", ID + "m.exe")], [intento("DNS", "m.exe", "h.example (A)")]), indicadores(f))
+    assert nodo(mh, "h.example")["riesgo"] == esperado and nodo(mh, "h.example")["detalle"] == "DNS" + (" · " + ", ".join(servicios) if servicios else ""), nodo(mh, "h.example")
 # lo que no es un host contrastado: sin consulta en línea, una IP privada, o respuestas con otra forma
 for rara in (fila("h.example", linea=False), fila("10.0.0.1", motivo="es una IP privada o reservada: no sale del equipo"), {"host": "h.example"}, {"host": "h.example", "en_linea": []},
              {"host": "h.example", "en_linea": {"URLhaus": None, "ThreatFox": "malware", "VirusTotal": 5}}, {"host": "h.example", "en_linea": {"URLhaus": {"estado": ["malware"]}}}):
     assert veredicto.riesgo_host(rara) == "sin datos" and veredicto.servicios_de_riesgo(rara) == [], rara
-    assert not {"RED-MALWARE", "RED-VISTA"} & {x["id"] for x in decidir({"nombre": "x"}, informe(hosts=["h.example"]), indicadores(rara))["reglas"]}, rara
+    assert not {"RED-MALWARE", "RED-VISTA", "RED-VT-ALTO"} & {x["id"] for x in decidir({"nombre": "x"}, informe(hosts=["h.example"]), indicadores(rara))["reglas"]}, rara
 
 # --- 4. Nombres hostiles: lo mismo que el caso 1 con todos los nombres cambiados por textos largos, con comillas, etiquetas y scripts ---
 texto = json.dumps([CASO, indicadores(*FILAS)])

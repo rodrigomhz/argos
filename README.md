@@ -52,11 +52,12 @@ Las reglas son la tabla `REGLAS` de `remany/veredicto.py`; cambiar una o un umbr
 | sospechoso | `INYECCION` | la muestra creó un hilo remoto en otro proceso |
 | sospechoso | `PERSISTENCIA` | la muestra dejó una persistencia de las de la guía de limpieza (clave Run, servicio, tarea...) |
 | sospechoso | `RED-VISTA` | la muestra intentó contactar con un host que URLhaus tuvo («visto antes», sin URL activa) |
+| sospechoso | `RED-VT-ALTO` | la muestra intentó contactar con un host que 5 o más motores de VirusTotal marcan (sospechoso y no malicioso: sus umbrales siguen sin calibrar) |
 | nota | `VT-UNO` | VirusTotal: un solo motor lo detecta (rockyou.txt dio 1: un falso positivo) |
 | nota | `CIRCL-CONOCIDO` | CIRCL lo conoce como software publicado (conocido no es lo mismo que legítimo) |
 | nota | `INDICIO` | la muestra abrió otro proceso con permiso para inyectar, sin llegar a crearle un hilo |
 | nota | `RED-INTENTOS` | la muestra intentó contactar con hosts y ninguno sale como malo en lo consultado |
-| nota | `RED-VT` | VirusTotal marca algún host que contactó la muestra |
+| nota | `RED-VT` | VirusTotal marca algún host que contactó la muestra, con menos de 5 motores |
 | nota | `RED-LISTAS` | algún host de la muestra figura en las listas locales de URLhaus o ThreatFox (no dicen si la URL sigue activa) |
 
 ## Por qué en local
