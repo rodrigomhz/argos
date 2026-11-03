@@ -27,10 +27,15 @@ from webview.dom import _dnd_state
 
 from remany import DATOS, __version__, actualiza, analisis, enlinea, herramientas, limpieza, mapa, migrar_datos, nombres_de_clave, recomposicion, veredicto
 from remany import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
+from remany import vm as modulo_vm  # y este por lo mismo que aquel: los dos motores del dinámico se nombran igual
 
 registro = logging.getLogger("remany")
 # remany-ventana.exe no tiene consola (pythonw: sys.stderr puede ser None), así que el registro va a un fichero. Solo lo configura main(): la terminal sigue como estaba
 REGISTRO = DATOS / "remany-ventana.log"
+# Los ajustes de la ventana (por ahora el tema, {"tema": "wii"}): pywebview arranca en modo privado y lo que guarda la página en localStorage se pierde al cerrarla, así que los guarda Python
+AJUSTES = DATOS / "ventana.json"
+TEMAS = ("clasico", "wii")  # los de la página (html[data-tema]); el primero es el de siempre y el que sale si lo guardado no vale
+FONDOS = {"clasico": "#ece9d8", "wii": "#e9e9e9"}  # el --beige de cada tema: el color de la ventana mientras se pinta la página, para que no se vea un destello de otro color
 # La página oficial de descarga de WebView2 Runtime (redirige a su versión en el idioma del usuario). Solo se enseña como texto: remAny no abre nada por su cuenta
 URL_WEBVIEW2 = "https://developer.microsoft.com/microsoft-edge/webview2/"
 LIMITE_CLAVE = 256  # caracteres de la contraseña de un zip; la página no es de fiar y no hay motivo para aceptar más
@@ -44,6 +49,13 @@ TITULO = "remAny"
 TITULO_FIN = "remAny — análisis terminado"
 TITULO_ERROR = "remAny — error"
 SEGUNDOS_PARA_SONAR = 20  # el pitido solo suena si el análisis duró más: uno más corto acaba mientras el usuario aún mira la ventana
+# El último mensaje de un análisis que el usuario canceló: el del estático (la página descarta lo parcial) y el del dinámico (el informe estático, que ya estaba completo, se queda)
+CANCELADO = {"tipo": "cancelado"}
+# Dónde corre el análisis dinámico: la VM de VMware si la hay y, si no, el Espacio aislado de Windows. Cada mensaje «dinamico» lleva "maquina" con uno de estos (o None si no hay ninguna)
+MAQUINAS = ("vm", "sandbox")
+# Lo que por dentro es un zip y no es «un zip con contraseña» (formato_zip): se analiza como un fichero, sin campo de contraseña. La página tiene una nota para cada uno
+OFFICE, OPENDOCUMENT, APK, JAR = "documento de Office", "documento de OpenDocument", "aplicación Android (APK)", "programa Java (JAR)"
+FORMATOS_ZIP = (OFFICE, OPENDOCUMENT, APK, JAR)
 
 # Las rutas que WebView2 ha entregado de verdad en un soltar. La página NO puede dar una ruta a Python, pero pywebview 6.2.1 no lo garantiza por sí solo (medido):
 # - edgechromium.py:229-241: al soltar, el JS de pywebview manda 'FilesDropped' con los ficheros reales (CoreWebView2File, que la página no puede fabricar) y pywebview
@@ -77,6 +89,55 @@ def vigilar_soltados():
 
 def rechazo(motivo):
     return {"ok": False, "motivo": motivo}
+
+
+class _Cancelado(Exception):
+    """El usuario canceló el análisis: Puente._avisar la lanza entre una parte y la siguiente para que el motor deje de seguir."""
+
+
+def formato_zip(ruta):
+    """Cuál de FORMATOS_ZIP es el zip `ruta` (un .docx, un .odt, un .apk, un .jar...); None si no es de ninguno, no es un zip o no se puede mirar.
+
+    Mira los nombres de dentro y, en OpenDocument, los primeros bytes de «mimetype»: no extrae nada. Un zip roto, cifrado o hostil no puede impedir que se elija el fichero.
+    Con algo cifrado dentro es un zip con contraseña aunque los nombres parezcan los de un documento: el zip de un documento de verdad no va cifrado.
+    """
+    # ponytail: abrir el zip lee su directorio central entero; uno hostil con millones de entradas tardaría. Mejorar: un tope de entradas antes de mirar los nombres
+    try:
+        with pyzipper.AESZipFile(ruta) as z:
+            if any(info.flag_bits & 0x1 for info in z.infolist()):
+                return None
+            nombres = set(z.namelist())
+            if "[Content_Types].xml" in nombres:
+                return OFFICE
+            if "mimetype" in nombres:
+                with z.open("mimetype") as tipo:  # solo se leen los primeros bytes: el nombre lo pone el zip, y su tamaño, también
+                    if tipo.read(64).startswith(b"application/vnd.oasis.opendocument"):
+                        return OPENDOCUMENT
+            if {"AndroidManifest.xml", "classes.dex"} <= nombres:  # antes que el JAR: un APK lleva también META-INF/MANIFEST.MF
+                return APK
+            if "META-INF/MANIFEST.MF" in nombres:
+                return JAR
+    except Exception:  # un zip roto, con una compresión que no se conoce...: no se sabe qué es, y se elige igual
+        pass
+    return None
+
+
+def elegir_maquina():
+    """(máquina, módulo, motivo) donde va el análisis dinámico: la VM de VMware ("vm") si la hay; si no, el Espacio aislado de Windows ("sandbox"); si no hay ninguna,
+    (None, None, los dos motivos). No toca ninguna de las dos máquinas: solo mira si se pueden usar."""
+    # ponytail: la elección es automática (la VM manda si está) y no hay selector. Mejorar: un selector en la página si Calvo lo pide
+    en_vm, motivo_vm = modulo_vm.disponible()
+    if en_vm:
+        return "vm", modulo_vm, ""
+    en_sandbox, motivo_sandbox = modulo_dinamico.disponible()
+    if en_sandbox:
+        return "sandbox", modulo_dinamico, ""
+    return None, None, f"VM de VMware: {motivo_vm}. Espacio aislado de Windows: {motivo_sandbox}"
+
+
+def cancelado_dinamico(maquina):
+    """El último mensaje de un análisis dinámico que el usuario canceló, con la máquina en que corría: el informe estático, que ya estaba completo, se queda."""
+    return {"tipo": "dinamico", "fase": "cancelado", "maquina": maquina}
 
 
 # Lo que sin_trazas ve en lugar de unos parámetros que no eran una lista (ver solo_listas)
@@ -220,9 +281,12 @@ class Puente:
 
     def __init__(self, ventana):
         self._ventana = ventana
-        self._cerrojo = threading.Lock()  # protege _elegido y _ocupado
+        self._cerrojo = threading.Lock()  # protege _elegido, _ocupado, _analizando y _cancelador
         self._elegido = None  # ruta del fichero elegido
-        self._ocupado = False  # hay un análisis en marcha
+        self._ocupado = False  # hay una tarea en marcha (un análisis, una actualización o una recomposición)
+        self._analizando = False  # y es un análisis: lo único que se puede cancelar
+        self._cancelado = threading.Event()  # el usuario pulsó «Cancelar» en el análisis en marcha
+        self._cancelador = None  # el hilo de cancelar(), que corta lo que haya en marcha (si ya es None, nadie canceló)
         self._dialogo = threading.Lock()  # un solo diálogo abierto a la vez
         self._hilo = None
 
@@ -230,9 +294,22 @@ class Puente:
         return __version__
 
     def estado_dinamico(self):
-        """Lo que la página necesita para avisar antes de analizar si falta el Espacio aislado o sus herramientas."""
-        disponible, motivo = modulo_dinamico.disponible()
-        return {"ok": True, "disponible": disponible, "motivo": motivo}
+        """Lo que la página necesita para avisar antes de analizar dónde irá el dinámico ("maquina": "vm", "sandbox" o None) y, si no hay ninguna, por qué (los dos motivos)."""
+        maquina, _, motivo = elegir_maquina()
+        return {"ok": True, "disponible": maquina is not None, "motivo": motivo, "maquina": maquina}
+
+    def guardar_tema(self, tema):
+        """Guarda en AJUSTES el tema que eligió el usuario, para el próximo arranque. Devuelve {"ok": True} o un rechazo. `tema` lo manda la página: solo vale uno de TEMAS."""
+        if not isinstance(tema, str) or tema not in TEMAS:
+            return rechazo("El tema no es válido")
+        try:
+            AJUSTES.parent.mkdir(parents=True, exist_ok=True)
+            # ponytail: se escribe en el sitio; si el proceso muere a mitad queda un JSON roto, que tema_guardado() lee como «clasico». Mejorar: escribir a un temporal y reemplazar
+            AJUSTES.write_text(json.dumps({"tema": tema}), encoding="utf-8")
+        except OSError:
+            registro.exception("no se pudo guardar el tema en %s", AJUSTES)
+            return rechazo("No se pudo guardar el tema")
+        return {"ok": True}
 
     def elegir(self):
         """Abre el diálogo nativo de Windows y fija el fichero que el usuario elija. No devuelve nada: la página se entera por el aviso «elegido»."""
@@ -253,8 +330,9 @@ class Puente:
     def analizar(self, clave="", sin_red=False, dinamico=False, tiempo=modulo_dinamico.TIEMPO):
         """Analiza el fichero elegido en un hilo aparte, avisando a la página parte a parte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}.
 
-        Con dinamico, tras el análisis estático lo ejecuta además en un Espacio aislado de Windows, `tiempo` segundos: la página se entera por los mensajes «dinamico».
-        Si el equipo no tiene Espacio aislado o sus herramientas (modulo_dinamico.disponible), no se ejecuta nada: el mensaje final es la fase «no_disponible», que no es un error.
+        Con dinamico, tras el análisis estático lo ejecuta además en una máquina aislada, `tiempo` segundos: la VM de VMware si la hay y, si no, un Espacio aislado de Windows
+        (elegir_maquina); la página se entera por los mensajes «dinamico», que dicen en cuál ("maquina"). Si el equipo no tiene ninguna de las dos (o sus herramientas), no se
+        ejecuta nada: el mensaje final es la fase «no_disponible» con los dos motivos, que no es un error.
         """
         # Los cuatro argumentos vienen de la página
         if not isinstance(clave, str) or len(clave) > LIMITE_CLAVE:
@@ -271,12 +349,30 @@ class Puente:
                 return rechazo("Ya hay una tarea en marcha")
             if self._elegido is None:
                 return rechazo("No hay ningún fichero elegido")
-            self._ocupado = True
+            self._ocupado = self._analizando = True
+            self._cancelado.clear()
+            self._cancelador = None
             ruta = self._elegido
         # clave vacía = el zip se analiza como un fichero más. Daemon: si se cierra la ventana a medias (capa tarda minutos), el proceso termina sin esperarlo
-        # (lo que sí hay que esperar, el Espacio aislado en marcha, lo para modulo_dinamico.cortar() al cerrarse la ventana: ver main())
+        # (lo que sí hay que esperar, la VM o el Espacio aislado en marcha, lo paran modulo_vm.cortar() y modulo_dinamico.cortar() al cerrarse la ventana: ver main())
         self._hilo = threading.Thread(target=self._trabajar, args=(ruta, clave or None, sin_red, dinamico, tiempo), daemon=True)
         self._hilo.start()
+        return {"ok": True}
+
+    def cancelar(self):
+        """Cancela el análisis en marcha (no una actualización ni una recomposición). Devuelve {"ok": True} enseguida, sin esperar a que pare, o un rechazo si no hay análisis.
+
+        Marca la cancelación y arranca el hilo que corta lo que haya en marcha (_detener: wsb stop tarda segundos); el hilo del análisis acaba solo (ver _trabajar). Cancelar dos
+        veces vale lo mismo que una: la segunda no hace nada más.
+        """
+        with self._cerrojo:
+            if not self._analizando:
+                return rechazo("No hay ningún análisis en marcha")
+            if self._cancelador is None:
+                self._cancelado.set()  # antes que el hilo: lo que comprueba el análisis entre una parte y la siguiente tiene que verlo ya
+                cancelador = threading.Thread(target=self._detener, daemon=True)
+                cancelador.start()
+                self._cancelador = cancelador  # ya arrancado: _trabajar lo espera con join() y no puede ver uno sin arrancar
         return {"ok": True}
 
     def actualizar(self, sin_circl=False):
@@ -334,11 +430,13 @@ class Puente:
             es_zip = pyzipper.is_zipfile(ruta)  # por el contenido, no por la extensión
         except OSError as error:
             return self._rechazar(f"No se puede leer el fichero: {error.strerror or 'error del sistema'}")
+        formato = formato_zip(ruta) if es_zip else None  # un documento de Office, un APK...: por dentro es un zip, pero no hay contraseña que pedir
         with self._cerrojo:
             if self._ocupado:
                 return self._rechazar("Hay una tarea en marcha: espera a que termine")
             self._elegido = ruta
-        self._enviar({"tipo": "elegido", "nombre": os.path.basename(ruta), "bytes": tamano, "es_zip": es_zip})
+        # ("tipo" ya es el del mensaje: lo que es el zip va en "formato")
+        self._enviar({"tipo": "elegido", "nombre": os.path.basename(ruta), "bytes": tamano, "es_zip": es_zip and formato is None, "formato": formato})
         return True
 
     def _rechazar(self, texto):
@@ -358,27 +456,44 @@ class Puente:
                 registro.exception("no se pudo avisar a la página")
 
     def _trabajar(self, ruta, clave, sin_red, dinamico, tiempo):
-        """El hilo del análisis: avisa de cada parte según el motor la termina, y al final de 'terminado' o del error.
+        """El hilo del análisis: avisa de cada parte según el motor la termina, y al final de 'terminado', del error o de 'cancelado'.
 
         Con dinamico, el 'terminado' del estático lleva "dinamico": True y no libera nada: el puente sigue ocupado y la página, bloqueada, hasta el último mensaje
-        «dinamico» (fase fin, error o no_disponible), que se manda ya con el puente libre. Con ese último mensaje (el final, sea cual sea) salen también el título, el
-        parpadeo y el pitido de _avisar_fin. La página no enseña el informe hasta ese último mensaje.
+        «dinamico» (fase fin, error, no_disponible o cancelado), que se manda ya con el puente libre. La página enseña el informe del estático en cuanto llega ese 'terminado'
+        (con el veredicto «provisional») y su recuadro sigue en curso, con la fase y su cronómetro, hasta el último mensaje. Con ese último mensaje (el final, sea cual sea,
+        salvo cancelado) salen también el título, el parpadeo y el pitido de _avisar_fin.
+
+        Si el usuario cancela (cancelar), el motor se interrumpe entre una parte y la siguiente (_avisar lanza _Cancelado) y el final es CANCELADO, y la página descarta lo
+        parcial; con el estático ya mandado, es cancelado_dinamico(maquina) y el informe estático se queda. No sale ni el título de fin, ni el parpadeo ni el pitido. El puente no se
+        libera hasta que el hilo de cancelar() acaba: cuando la página ve el final cancelado ya no queda nada en marcha. Un análisis que acaba justo cuando llega la cancelación
+        sale completo o cancelado, nunca los dos ni ninguno: manda el último mensaje de este hilo, que es uno solo.
         """
         comienzo = time.monotonic()
         self._titular(TITULO)  # empieza otro análisis: fuera el «terminado» del anterior
         try:
             self._enviar({"tipo": "inicio", "partes": list(PARTES)})
             informes = list(analisis.informes(ruta, clave, sin_red, avisar=self._avisar))  # se guardan: el dinámico recalcula el veredicto con el estático
+            self._sin_cancelar()  # una cancelación posterior a la última parte también descarta el informe, mientras la página no lo haya visto
             final = {"tipo": "terminado", "ficheros": len(informes)}
             if dinamico:
-                self._enviar({**final, "dinamico": True})  # el estático ya está hecho; la página sigue «en curso» y enseña su informe cuando acabe el dinámico
+                self._enviar({**final, "dinamico": True})  # el estático ya está hecho; la página enseña su informe (provisional) y sigue «en curso» hasta el último mensaje
                 final = self._dinamico(ruta, clave, tiempo, informes, sin_red)
+        except _Cancelado:
+            final = CANCELADO
         except analisis.ErrorAnalisis as error:  # contraseña mala o zip roto: su texto es para el usuario
             final = {"tipo": "error", "texto": str(error)}
         except Exception:  # la traza al registro; a la página, un error genérico
             registro.exception("falló el análisis de %s", ruta)
             final = {"tipo": "error", "texto": f"Error inesperado durante el análisis ({donde_esta_la_traza()})"}
         finally:
+            with self._cerrojo:  # desde aquí cancelar() ya no se acepta: lo que se haya cancelado es lo que hay que esperar
+                self._analizando = False
+                cancelador = self._cancelador
+            if cancelador:  # sin liberar el puente: un análisis nuevo no puede cruzarse con lo que aún se está parando
+                cancelador.join()
+                herramientas.reanudar()  # la cancelación vale para este análisis y no para el siguiente (ni para recomponer)
+                modulo_dinamico.reanudar()
+                modulo_vm.reanudar()
             with self._cerrojo:  # antes de avisar del final, para que la página pueda volver a analizar en cuanto lo vea
                 self._ocupado = False
         # Antes de mandar el final a la página: en cuanto lo vea puede empezar otro análisis, y su _titular(TITULO) no puede pisarse con el «terminado» de este
@@ -395,7 +510,7 @@ class Puente:
     def _avisar_fin(self, final, segundos):
         """Al acabar el análisis (estático o dinámico; final es su último mensaje), lo que se nota desde fuera de la página: el título, el parpadeo del botón de la barra de tareas
         si la ventana no está en primer plano y, si duró más de SEGUNDOS_PARA_SONAR, un pitido. Cada cosa por separado y sin lanzar: un fallo se registra y sigue."""
-        if self._ventana.events.closed.is_set():
+        if self._ventana.events.closed.is_set() or "cancelado" in (final["tipo"], final.get("fase")):  # cancelado: el título ya es el de siempre, y ni parpadeo ni pitido
             return
         fallo = final["tipo"] == "error" or final.get("fase") == "error"  # el error del estático o la fase «error» del dinámico
         self._titular(TITULO_ERROR if fallo else TITULO_FIN)
@@ -410,46 +525,77 @@ class Puente:
                 registro.exception("no se pudo hacer sonar el aviso")
 
     def _avisar(self, indice, parte, valor):
+        self._sin_cancelar()  # el motor avisa al acabar cada parte: aquí se corta si el usuario canceló, y lo parcial no llega a la página
         self._enviar({"tipo": "parte", "indice": indice, "parte": parte, "valor": valor})
 
+    def _sin_cancelar(self):
+        """Lanza _Cancelado si el usuario canceló el análisis."""
+        # ponytail: el análisis solo se corta entre una parte y la siguiente. Lo que no es un proceso externo (YARA, EMBER2024, Magika, las consultas en línea) no se interrumpe: acaba
+        # y entonces se nota. Mejorar: pasarle el evento de cancelación al motor y mirarlo dentro de cada parte
+        if self._cancelado.is_set():
+            raise _Cancelado
+
+    def _detener(self):
+        """El hilo de cancelar(): corta lo que el análisis tenga en marcha (capa, DIE, Defender), para el Espacio aislado (tarda lo que tarde wsb stop) y devuelve la VM a su instantánea
+        limpia (tarda lo que tarde vmrun); de las dos máquinas solo una está en uso, y la otra no hace nada. Cada cosa por separado y sin lanzar: un fallo (p. ej. no se pudo parar el
+        Espacio aislado) se registra y sigue; el análisis lo cuenta también desde su lado."""
+        for nombre, cancelar in (("herramientas", herramientas.cancelar), ("dinamico", modulo_dinamico.cancelar), ("vm", modulo_vm.cancelar)):
+            try:
+                cancelar()
+            except Exception:
+                registro.exception("al cancelar: no se pudo cancelar %s", nombre)
+
     def _dinamico(self, ruta, clave, tiempo, informes, sin_red):
-        """La parte dinámica del hilo, tras el estático: ejecuta la muestra en el Espacio aislado y devuelve el último mensaje para la página (fase «fin», «error» o «no_disponible»).
+        """La parte dinámica del hilo, tras el estático: ejecuta la muestra en la máquina aislada que elige elegir_maquina() (la VM de VMware, o el Espacio aislado de Windows si no hay VM) y
+        devuelve el último mensaje para la página (fase «fin», «error», «no_disponible» o «cancelado»). Cada mensaje «dinamico», las fases y este, lleva "maquina" ("vm", "sandbox" o None
+        si no hay ninguna): la página dice dónde corre y dónde corrió.
 
         informes: los del estático (el dinámico solo se lanza con un fichero). El «fin» lleva además "indicadores": los hosts que tocó la muestra contra las listas locales
         y, salvo con sin_red, en línea (analisis.indicadores), "veredicto": el del fichero recalculado con lo dinámico (veredicto.decidir), que sustituye al del estático, y "mapa": el mapa
-        de conexiones (mapa.construir; None si no hay nada que dibujar, y False si falló). No lanza: lo que salga mal (ya hay otro Espacio aislado en marcha...) es una fase «error» y el
-        informe estático ya pintado se queda. Que el equipo no tenga Espacio aislado
-        o sus herramientas no es un fallo sino una ausencia conocida (decisión de Calvo, 2026-09-26: todas las capas siempre, y solo se omite la que el equipo no tiene): fase
-        «no_disponible», con el motivo, sin llamar a modulo_dinamico.analizar. El veredicto del estático ya lo cuenta en no_comprobado («análisis dinámico (Espacio aislado): no se ejecutó»).
+        de conexiones (mapa.construir; None si no hay nada que dibujar, y False si falló). No lanza: lo que salga mal (ya hay otro Espacio aislado en marcha, la VM no responde...) es una fase
+        «error» y el informe estático ya pintado se queda; los errores de las dos máquinas (ErrorDinamico y ErrorVM) tienen texto para el usuario. Que el equipo no tenga ni VM ni Espacio
+        aislado, o sus herramientas, no es un fallo sino una ausencia conocida (decisión de Calvo, 2026-09-26: todas las capas siempre, y solo se omite la que el equipo no tiene): fase
+        «no_disponible», con los dos motivos, sin llamar a ningún analizar. El veredicto del estático ya lo cuenta en no_comprobado («análisis dinámico (Espacio aislado): no se ejecutó»).
         """
+        maquina = None  # la que corre el análisis, para decirlo en cada mensaje; None mientras no se elige (y si no hay)
         try:
-            disponible, motivo = modulo_dinamico.disponible()
-            if not disponible:
-                return {"tipo": "dinamico", "fase": "no_disponible", "texto": motivo}  # la página ya dice «no disponible en este equipo»: aquí va solo el porqué
+            maquina, motor, motivo = elegir_maquina()
+            if maquina is None:
+                return {"tipo": "dinamico", "fase": "no_disponible", "texto": motivo, "maquina": None}  # la página ya dice «no disponible en este equipo»: aquí van solo los porqués
             if clave is not None and len(informes) != 1:  # analiza.py (el del invitado) ejecuta UN fichero: con varios no sabría cuál
-                return {"tipo": "dinamico", "fase": "error", "texto": f"No se lanzó el análisis dinámico: el zip trae {len(informes)} ficheros y solo se admite uno"}
-            resultado = modulo_dinamico.analizar(ruta, clave, tiempo, aviso=self._avisar_dinamico)
+                return {"tipo": "dinamico", "fase": "error", "maquina": maquina,
+                        "texto": f"No se lanzó el análisis dinámico: el zip trae {len(informes)} ficheros y solo se admite uno"}
+            resultado = motor.analizar(ruta, clave, tiempo, aviso=lambda fase: self._avisar_dinamico(fase, maquina))
             carpeta = resultado["resultados"]
-            informe = modulo_dinamico.informe(carpeta)
+            if resultado["estado"] == "cancelado" or self._cancelado.is_set():
+                return self._dinamico_cancelado(carpeta, maquina)
+            informe = modulo_dinamico.informe(carpeta)  # la carpeta de la VM trae lo mismo que la del Espacio aislado: las dos las llena el mismo script del invitado
             indicadores = self._indicadores(informe, sin_red)
-            veredicto_fichero = self._veredicto(informes[0], informe, indicadores, resultado["estado"])
+            if self._cancelado.is_set():  # los indicadores consultan servicios en línea y pueden tardar: si se canceló mientras, no se sigue con el veredicto
+                return self._dinamico_cancelado(carpeta, maquina)
+            veredicto_fichero = self._veredicto(informes[0], informe, indicadores, resultado["estado"], resultado.get("maquina"), resultado.get("red_falsa"))
             # estado es nuestro; motivo, carpeta e informe vienen de la carpeta de resultados, que la ha podido escribir la muestra: la página los trata como texto no fiable
-            return {"tipo": "dinamico", "fase": "fin", "estado": resultado["estado"], "motivo": resultado["motivo"], "carpeta": str(carpeta),
+            return {"tipo": "dinamico", "fase": "fin", "maquina": maquina, "estado": resultado["estado"], "motivo": resultado["motivo"], "carpeta": str(carpeta),
                     "informe": informe, "indicadores": indicadores, "limpieza": self._guia(informe), "veredicto": veredicto_fichero,
                     "mapa": self._mapa(informe, indicadores, veredicto_fichero)}
-        except modulo_dinamico.ErrorDinamico as error:  # su texto es para el usuario
-            return {"tipo": "dinamico", "fase": "error", "texto": str(error)}
+        except (modulo_dinamico.ErrorDinamico, modulo_vm.ErrorVM) as error:  # su texto es para el usuario
+            return {"tipo": "dinamico", "fase": "error", "texto": str(error), "maquina": maquina}
         except Exception:  # la traza al registro; a la página, un error genérico
             registro.exception("falló el análisis dinámico de %s", ruta)
-            return {"tipo": "dinamico", "fase": "error", "texto": f"Error inesperado durante el análisis dinámico ({donde_esta_la_traza()})"}
+            return {"tipo": "dinamico", "fase": "error", "maquina": maquina, "texto": f"Error inesperado durante el análisis dinámico ({donde_esta_la_traza()})"}
+
+    def _dinamico_cancelado(self, carpeta, maquina):
+        """El último mensaje de un dinámico cancelado. La carpeta de resultados se deja como está (no se borra nada: puede tener lo grabado hasta entonces) y se anota en el registro."""
+        registro.info("análisis dinámico cancelado: la carpeta de resultados se deja como está, en %s", carpeta)
+        return cancelado_dinamico(maquina)
 
     def _indicadores(self, informe, sin_red):
         """analisis.indicadores de los hosts de la muestra del informe; None sin informe o si falla. Un fallo (una lista local rota...) va al registro y no puede costarle a la
-        página el informe dinámico entero, que ya salió de minutos de Espacio aislado."""
+        página el informe dinámico entero, que ya salió de minutos de análisis en la máquina aislada."""
         if informe is None:
             return None
         try:
-            return analisis.indicadores(informe.get("hosts_muestra", []), sin_red)
+            return analisis.indicadores(informe.get("hosts_muestra", []), sin_red, informe.get("urls_muestra", ()))
         except Exception:
             registro.exception("fallaron los indicadores de la muestra")
             return None
@@ -464,10 +610,10 @@ class Puente:
             registro.exception("falló la guía de limpieza")
             return None
 
-    def _veredicto(self, informe, dinamico, indicadores, estado):
+    def _veredicto(self, informe, dinamico, indicadores, estado, maquina=None, red_falsa=None):
         """veredicto.decidir del fichero con lo dinámico; None si falla. Un fallo no puede costarle a la página el informe dinámico entero: el veredicto del estático se queda."""
         try:
-            return veredicto.decidir(informe, dinamico, indicadores, estado)
+            return veredicto.decidir(informe, dinamico, indicadores, estado, maquina, red_falsa)
         except Exception:
             registro.exception("falló el veredicto con el análisis dinámico")
             return None
@@ -483,8 +629,8 @@ class Puente:
             registro.exception("falló el mapa de conexiones")
             return False
 
-    def _avisar_dinamico(self, fase):
-        self._enviar({"tipo": "dinamico", "fase": fase})
+    def _avisar_dinamico(self, fase, maquina):
+        self._enviar({"tipo": "dinamico", "fase": fase, "maquina": maquina})
 
     def _actualizar(self, sin_circl):
         """El hilo de la actualización: las fases de actualiza.actualizar se reenvían tal cual a la página."""
@@ -531,10 +677,20 @@ class Puente:
         self._ventana.dom.get_element("#zona").on("drop", self._soltar)
 
 
-def pagina():
-    """El HTML de ventana.html con un nonce nuevo para la CSP: solo el script y el estilo que lo llevan se ejecutan."""
+def tema_guardado():
+    """El tema de AJUSTES; «clasico» si el fichero no existe, está roto o dice cualquier otra cosa (nunca lanza)."""
+    try:
+        with AJUSTES.open("rb") as fichero:
+            tema = json.loads(fichero.read(1024)).get("tema")  # el fichero mide unos 15 bytes: lo que pase de 1 KB no es suyo (queda cortado, y un JSON cortado no vale)
+    except (OSError, ValueError, AttributeError, RecursionError):  # sin fichero o ilegible; ValueError: no era JSON ni UTF-8; AttributeError: era JSON, pero no un objeto; RecursionError: anidado sin fin
+        return TEMAS[0]
+    return tema if isinstance(tema, str) and tema in TEMAS else TEMAS[0]
+
+
+def pagina(tema=TEMAS[0]):
+    """El HTML de ventana.html con un nonce nuevo para la CSP (solo el script y el estilo que lo llevan se ejecutan) y el tema ya puesto, para que la ventana salga con él y sin parpadeo."""
     html = files("remany").joinpath("ventana.html").read_text(encoding="utf-8")
-    return html.replace("__NONCE__", secrets.token_urlsafe(16))
+    return html.replace("__NONCE__", secrets.token_urlsafe(16)).replace("__TEMA__", tema if tema in TEMAS else TEMAS[0])
 
 
 def main(func=None, **opciones):
@@ -553,8 +709,9 @@ def main(func=None, **opciones):
     # La ventana se crea oculta y se muestra al cargar, después de poner el icono: si se muestra antes, Windows usa el icono de python.exe en la barra de tareas.
     oculto = bool(opciones.pop("hidden", False))
     # text_select=True: si no, pywebview mete un <style> sin nonce para impedir seleccionar texto y la CSP lo bloquea; además hay que poder copiar una huella
-    # background_color: el beige de la app, para que al abrir (o al cambiar de tamaño) no se vea un destello blanco antes de pintarla
-    ventana = webview.create_window(TITULO, html=pagina(), width=900, height=640, min_size=(560, 420), text_select=True, background_color="#ece9d8", hidden=True, **opciones)
+    # background_color: el fondo del tema guardado, para que al abrir (o al cambiar de tamaño) no se vea un destello blanco ni de otro color antes de pintarla
+    tema = tema_guardado()
+    ventana = webview.create_window(TITULO, html=pagina(tema), width=900, height=640, min_size=(560, 420), text_select=True, background_color=FONDOS[tema], hidden=True, **opciones)
     puente = Puente(ventana)
     vigilar_soltados()
     ventana.events.loaded += puente._registrar_soltar
@@ -598,7 +755,8 @@ def main(func=None, **opciones):
 
     ventana.events.loaded += poner_icono
     # Cerrar la ventana corta lo que el análisis tenga en marcha (capa tarda minutos): el hilo del análisis es daemon, pero sus procesos no morirían con él.
-    # Y el Espacio aislado del análisis dinámico, que seguiría encendido con la muestra dentro: modulo_dinamico.cortar() lo para (wsb stop) y tarda lo que tarde.
+    # Y la máquina del análisis dinámico, que seguiría encendida con la muestra dentro: modulo_dinamico.cortar() para el Espacio aislado (wsb stop) y modulo_vm.cortar() devuelve la VM de
+    # VMware a su instantánea limpia (vmrun revertToSnapshot); tardan lo que tarden, y la que no esté en uso no hace nada.
     # Los manejadores de closed empiezan a parar cuanto antes, pero NO se puede contar con que el intérprete los espere (medido dos veces con la ventana real, con el botón X
     # y con destroy(): main() volvió a los 0,8 s, el Espacio aislado seguía en «wsb list» y el proceso terminó sin pararlo). Event.set() (webview/event.py) ejecuta los
     # manejadores, uno tras otro, en un threading.Thread sin daemon explícito, que hereda el del hilo que lo crea; y closed.set() lo llama el hilo de la interfaz
@@ -607,6 +765,7 @@ def main(func=None, **opciones):
     # (más abajo). Los fallos de un manejador los captura Event.set y los escribe en el registro de pywebview, que va al fichero REGISTRO
     ventana.events.closed += herramientas.cortar
     ventana.events.closed += modulo_dinamico.cortar
+    ventana.events.closed += modulo_vm.cortar
     # Solo EdgeChromium (WebView2). pywebview en Windows (6.2.1) decide el motor al importar webview/platforms/winforms.py, y si falta WebView2 o .NET 4.6.2
     # (_is_chromium, winforms.py:68-127) CAE EN SILENCIO a MSHTML, el motor de Internet Explorer, que no entiende la CSP (winforms.py:130-155: solo un aviso «MSHTML is
     # deprecated» al logger de pywebview, sin excepción). Medido en el código instalado:
@@ -630,7 +789,7 @@ def main(func=None, **opciones):
     # expose() y no js_api=Puente(): con js_api pywebview solo oculta a la página los nombres con «_», pero cuando le llega un mensaje busca el nombre con getattr
     # sin filtrar (webview/util.py, js_bridge_call). Medido en 6.2.1: una página que manda el mensaje en bruto (chrome.webview.postMessage) llama a un método «_privado»
     # y hasta a «version.__globals__.update(...)», que le cambia las variables del módulo. Con expose() el nombre se busca exacto entre los expuestos y ahí acaba.
-    ventana.expose(*map(sin_trazas, (puente.actualizar, puente.analizar, puente.elegir, puente.estado_dinamico, puente.recomponer, puente.version)))
+    ventana.expose(*map(sin_trazas, (puente.actualizar, puente.analizar, puente.cancelar, puente.elegir, puente.estado_dinamico, puente.guardar_tema, puente.recomponer, puente.version)))
     # ponytail: parche de webview.util.js_bridge_call, que es interno de pywebview 6.x (pyproject lo limita a <7). Tiene que hacerse antes de webview.start(): edgechromium.py:25
     # lo importa por su nombre al cargarse, dentro de start(). Si pywebview cambia, el test de la ventana real (parámetros «null» y «5») lo canta. Mejorar: arreglarlo en pywebview
     if not hasattr(webview.util.js_bridge_call, "__wrapped__"):
@@ -638,8 +797,8 @@ def main(func=None, **opciones):
     webview.start(func, gui="edgechromium", debug=False)
     vigia.cancel()
     # La ventana ya está cerrada. Siempre, en el hilo principal y esperando: si el manejador de closed (daemon) ya paró algo, esto no encuentra nada que parar (son idempotentes);
-    # si aún está a medias, repite el wsb stop y espera a que la instancia desaparezca. Un fallo se registra y no impide el aviso de abajo
-    for nombre, cortar in (("herramientas", herramientas.cortar), ("dinamico", modulo_dinamico.cortar)):
+    # si aún está a medias, repite el wsb stop (o el revertToSnapshot de la VM) y espera a que acabe. Un fallo se registra y no impide el aviso de abajo
+    for nombre, cortar in (("herramientas", herramientas.cortar), ("dinamico", modulo_dinamico.cortar), ("vm", modulo_vm.cortar)):
         try:
             cortar()
         except Exception:
@@ -647,3 +806,4 @@ def main(func=None, **opciones):
     if motores and motores[0] != "edgechromium":
         registro.error("sin WebView2 no se abre la ventana (pywebview eligió %s)", motores[0])
         aviso_nativo("remAny", TEXTO_SIN_WEBVIEW2)
+

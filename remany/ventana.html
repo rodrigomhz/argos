@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" data-tema="clasico">
+<html lang="es" data-tema="__TEMA__">
 <head>
 <meta charset="utf-8">
 <!-- Sin red ni nada externo: solo corre el script y se aplica el estilo que llevan el nonce de abajo (ventana.py pone uno nuevo en cada arranque), así que un script o un estilo
@@ -70,7 +70,7 @@
   .cuerpo { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 6px; overflow: auto; }
   /* Sin informe todavía y en la pestaña Analizar, la zona de soltar va grande y centrada. En la pestaña Recomponer no: el panel de recomposición necesita sitio (centrado y con más alto que la ventana, se cortaría por arriba) */
   .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) { justify-content: center; justify-content: safe center; } /* safe: si no cabe, se alinea arriba y se desplaza (centrado se corta por arriba y las pestañas no se alcanzan); la línea de antes es por si el motor no lo entiende */
-  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona { width: min(820px, 100%); margin: 0 auto; }
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona, .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #avance { width: min(820px, 100%); margin: 0 auto; } /* el recuadro de progreso, igual de ancho que la zona: sin informe, todo el ancho solo lo tendría él */
   .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona .soltar { flex-direction: column; align-items: stretch; gap: 14px; }
   .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) .caja-soltar { flex: none; min-height: 190px; }
   .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) .logo { width: 82px; height: 82px; }
@@ -239,6 +239,9 @@
   #fin.fallo::before { content: "✕"; background: radial-gradient(circle at 35% 28%, #ff8a80, #d11 60%, #8c0000); }
   #fin-titular { color: var(--limpio); }
   #fin.fallo #fin-titular { color: var(--alarma); }
+  /* Cancelado por el usuario: ni éxito ni fallo, así que el círculo (el gris del resumen sin veredicto, con un cuadrado de «parado») y el titular van en gris neutro */
+  #fin.cancelado::before { content: "■"; background: radial-gradient(circle at 35% 28%, #c9c9c9, #808080 60%, #5c5c5c); }
+  #fin.cancelado #fin-titular { color: var(--apagado); }
   .resumen-texto { flex: 1; min-width: 0; }
   .titular { font-size: 13px; font-weight: 700; }
   .reglas, .sin-comprobar { margin: 2px 0; padding-left: 20px; }
@@ -509,7 +512,7 @@
             </div>
             <label class="casilla"><input id="sinred" type="checkbox" role="switch"><span>Sin red (no consultar en línea la huella ni los hosts de la muestra)</span></label>
             <div id="opciones-analisis">
-              <label class="casilla"><input id="dinamico" type="checkbox" checked disabled><span>Análisis dinámico siempre activo (Espacio aislado, sin red)</span></label>
+              <label class="casilla"><input id="dinamico" type="checkbox" checked disabled><span>Análisis dinámico siempre activo (máquina aislada, sin red)</span></label>
               <div id="campo-segundos">
                 <label for="segundos">Segundos:</label>
                 <input id="segundos" type="number" min="10" max="900" step="1" value="60" disabled>
@@ -518,6 +521,7 @@
             </div>
           </div>
           <p class="ayuda">Los zips de MalwareBazaar usan «infected». Vacía, se analiza el zip como un fichero más.</p>
+          <p id="formato" class="nota-din" hidden></p>
           <p id="nota-dinamico" class="nota-din" hidden></p>
         </fieldset>
       </div>
@@ -545,6 +549,8 @@
             <p id="actividad"></p>
             <div class="barra" role="progressbar" aria-label="Progreso del análisis"><div class="relleno" id="relleno"></div></div>
             <p id="aviso-dinamico" class="apagado" hidden></p>
+            <!-- Solo se ve con el análisis en marcha (este bloque se esconde al terminar). No está en CONTROLES: es lo único que se puede pulsar mientras dura -->
+            <div class="botones"><button id="cancelar" type="button">Cancelar</button></div>
           </div>
           <!-- Al acabar el análisis (bien o con error) el recuadro enseña esto en lugar de lo de arriba: lo rellena terminar() -->
           <div id="fin" hidden>
@@ -582,10 +588,48 @@
   const $ = (id) => document.getElementById(id);
   const zona = $("zona"), informe = $("informe"), pie = $("pie"), estadoBarra = $("resumen"), actividad = $("actividad"), relleno = $("relleno");
   const botonElegir = $("elegir"), botonAnalizar = $("analizar"), clave = $("clave"), sinRed = $("sinred");
+  const botonCancelar = $("cancelar");
   const botonActualizar = $("actualizar"), sinCircl = $("sincircl");
-  const ejecutarDin = $("dinamico"), segundos = $("segundos"), notaDin = $("nota-dinamico"), avisoDin = $("aviso-dinamico"), sinEspacio = $("sin-espacio");
-  // Lo dice Python al arrancar (estado_dinamico): sin Espacio aislado o sus herramientas, el dinámico no se lanzará y la nota lo explica antes de analizar
+  const ejecutarDin = $("dinamico"), segundos = $("segundos"), notaDin = $("nota-dinamico"), avisoDin = $("aviso-dinamico"), sinEspacio = $("sin-espacio"), notaFormato = $("formato");
+  // Lo dice Python al arrancar (estado_dinamico): sin VM de VMware ni Espacio aislado (o sin sus herramientas), el dinámico no se lanzará y la nota lo explica antes de analizar
   let dinamicoDisponible = true;
+  // Dónde va el análisis dinámico (Python: elegir_maquina; "maquina" de estado_dinamico y de cada mensaje «dinamico»): la VM de VMware si la hay y, si no, el Espacio aislado de Windows. Cada una
+  // lleva cómo se llama en la leyenda de la sección dinámica, dónde se dice que corre y los textos de sus fases (la fase «arrancando» de la VM es volver a su instantánea limpia). maquinaDin es la
+  // que se espera o la que dijo el último mensaje (null: ninguna, o aún no se sabe); sin saberla, los textos son los de siempre, los del Espacio aislado
+  const MAQUINAS = {
+    vm: {
+      leyenda: "VM de VMware, sin red",
+      donde: "en la VM de VMware",
+      fases: {
+        preparando: "comprobando que hay VM de análisis y herramientas",
+        arrancando: "volviendo a la instantánea limpia de la VM y copiando dentro la muestra (sin red)",
+        ejecutando: "ejecutando la muestra en la VM y grabando lo que hace con Process Monitor (tarda el tiempo pedido y un margen)",
+        apagando: "trayendo los resultados de la VM y devolviéndola a la instantánea limpia",
+      },
+    },
+    sandbox: {
+      leyenda: "Espacio aislado de Windows, sin red",
+      donde: "en el Espacio aislado de Windows",
+      fases: {
+        preparando: "comprobando que hay Espacio aislado y herramientas",
+        arrancando: "arrancando el Espacio aislado (sin red)",
+        ejecutando: "ejecutando la muestra y grabando lo que hace con Process Monitor (tarda el tiempo pedido y un margen)",
+        apagando: "apagando el Espacio aislado",
+      },
+    },
+  };
+  let maquinaDin = null;
+  // Lo que llega de Python como "maquina" solo vale si es una de las dos (un texto, y uno de los nombres de arriba: «__proto__» o una lista de un solo texto no lo son); si no, null
+  const maquinaValida = (valor) => (typeof valor === "string" && Object.hasOwn(MAQUINAS, valor) ? valor : null);
+  // Los documentos y paquetes que por dentro son zips (Python: ventana.FORMATOS_ZIP): se analizan como un fichero, sin contraseña. La máquina de análisis (la VM o el Espacio aislado) es un Windows
+  // sin Office, ni Java, ni Android, así que la muestra no se abre ni se ejecuta como tal: cada uno lleva su nota en la sección «Análisis dinámico». formatoElegido es el del fichero elegido (null si es otra cosa)
+  const NOTAS_FORMATO = {
+    "documento de Office": "La máquina de análisis no tiene Office: el documento no se abre y sus macros no se ejecutan. Lo que se vea aquí es lo que hizo Windows con el fichero, no lo que haría en un equipo con Office.",
+    "documento de OpenDocument": "La máquina de análisis no tiene LibreOffice ni OpenOffice: el documento no se abre y sus macros no se ejecutan. Lo que se vea aquí es lo que hizo Windows con el fichero, no lo que haría en un equipo con ellos.",
+    "aplicación Android (APK)": "La máquina de análisis es un Windows, sin Android: un APK no corre en Windows y la aplicación no se ejecuta. Lo que se vea aquí es lo que hizo Windows con el fichero, no lo que haría en un teléfono.",
+    "programa Java (JAR)": "La máquina de análisis no tiene Java: el programa no se ejecuta. Lo que se vea aquí es lo que hizo Windows con el fichero, no lo que haría en un equipo con Java.",
+  };
+  let formatoElegido = null;
   const actualizacion = $("actualizacion"), rellenoActualiza = $("relleno-actualiza"), actividadActualiza = $("actividad-actualiza");
   const tituloAvance = $("avance-titulo"), cajaEnCurso = $("en-curso"), cajaFin = $("fin"), finTitular = $("fin-titular"), finDin = $("fin-din");
   const recompone = $("recompone"), recomponeEstado = $("recompone-estado"), recomponeLista = $("recompone-lista");
@@ -599,18 +643,12 @@
     document.documentElement.dataset.tema = valido;
     tema.value = valido;
   }
-  try {
-    aplicarTema(localStorage.getItem("remany-tema"));
-  } catch (error) {
-    aplicarTema("clasico");
-  }
+  // El tema guardado lo pone Python al servir la página (ventana.pagina, en el atributo del <html>: así sale ya con él y sin parpadeo); aquí solo se alinea el selector. La página no guarda
+  // nada en el navegador: pywebview arranca en modo privado y se perdería al cerrar
+  aplicarTema(document.documentElement.dataset.tema);
   tema.addEventListener("change", () => {
     aplicarTema(tema.value);
-    try {
-      localStorage.setItem("remany-tema", tema.value);
-    } catch (error) {
-      // La página puede vivir en un origen opaco: el tema cambia igual en esta sesión.
-    }
+    llamar("guardar_tema", tema.value);  // Python lo guarda en ventana.json; si no puede, el tema cambia igual en esta sesión
   });
   const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, botonRecomponePropuesta, botonRecomponeConfirmar, botonModoAnalizar, botonModoRecomponer];
   const pestanas = $("pestanas"), paneles = $("paneles");
@@ -639,6 +677,7 @@
   let seccionDin = null; // el <fieldset> «Análisis dinámico» del informe
   let resumenEstatico = "";                          // lo que dijo la barra de estado al acabar el estático: el dinámico le añade lo suyo
   let analizados = 0;                                // cuántos ficheros dijo Python que se analizaron
+  let provisional = false;                           // el estático ya acabó y el dinámico sigue: el veredicto de cada pestaña aún no cuenta con lo que haga la muestra
   let pedido = { dinamico: false, conClave: false }; // lo que estaba marcado al pulsar «Analizar»
   let temporizador = null;
   let inicioAnalisis = Date.now();                   // cuándo llegó el «inicio» del último análisis: el tiempo total del recuadro «Análisis terminado»
@@ -835,6 +874,7 @@
     const dadas = v.reglas.filter((r) => r.nivel !== "nota"), notas = v.reglas.filter((r) => r.nivel === "nota");
     return [
       el("p", `titular ${clase}`, titular),
+      provisional ? el("p", "nota", "Provisional: falta el análisis dinámico") : null,  // el dinámico lo recalcula con lo que haga la muestra
       v.veredicto === "sin indicios" ? el("p", "nota", "Sin indicios no es una garantía de que sea seguro: solo dice que las reglas no encontraron nada en lo que se pudo comprobar.") : null,
       dadas.length ? el("ul", "reglas", ...dadas.map(reglaLi)) : null,
       notas.length ? el("p", "apagado", "Notas (no cambian el veredicto):") : null,
@@ -939,6 +979,7 @@
     enCurso = null;
     enDinamico = null;
     seccionDin = null;
+    provisional = false;
     pestanas.replaceChildren();
     pestanas.hidden = true;
     paneles.replaceChildren(el("p", "vacio apagado", texto));
@@ -988,8 +1029,9 @@
 
   function reloj() {
     if (!temporizador) return;
-    if (enDinamico) {  // el dinámico: la fase que manda Python y el tiempo desde que empezó (arrancar el Espacio aislado y grabar tarda minutos); lo mismo arriba y en su sección
-      const fase = Object.hasOwn(FASES_DINAMICO, enDinamico.fase) ? FASES_DINAMICO[enDinamico.fase] : enDinamico.fase;
+    if (enDinamico) {  // el dinámico: la fase que manda Python y el tiempo desde que empezó (arrancar la máquina y grabar tarda minutos); lo mismo arriba y en su sección
+      const fases = MAQUINAS[maquinaDin || "sandbox"].fases;  // en la que dijo Python, o la de siempre mientras no se sabe
+      const fase = Object.hasOwn(fases, enDinamico.fase) ? fases[enDinamico.fase] : enDinamico.fase;
       enDinamico.nodo.textContent = limpiar(`${fase} — ${cronometro(enDinamico.desde)}`);
       actividad.textContent = limpiar(`Análisis dinámico: ${enDinamico.nodo.textContent}`);
       return;
@@ -1015,6 +1057,8 @@
     document.body.classList.toggle("ocupado", si);
     if (si) {
       tituloAvance.textContent = "Análisis en curso";  // el recuadro vuelve de «Análisis terminado» (terminar)
+      botonCancelar.disabled = false;  // y el botón, de «Cancelando…»
+      botonCancelar.textContent = "Cancelar";
       cajaEnCurso.hidden = false;
       cajaFin.hidden = true;
       if (!temporizador) temporizador = setInterval(reloj, 1000);
@@ -1145,28 +1189,23 @@
 
   // El final del análisis, inconfundible (el usuario no se enteraba de que había acabado): tras ocupado(false), el recuadro «Análisis en curso» pasa a «Análisis terminado» con un
   // círculo verde (✓), o rojo (✕) si hubo error, el tiempo total y, si se hizo el dinámico, cómo acabó. Solo lleva texto fijo y números: nada de lo que llega de fuera.
-  // Se queda hasta que se elige otro fichero (case "elegido") o empieza otro análisis (ocupado(true))
-  function terminar(fallo, lineaDin = "") {
+  // Se queda hasta que se elige otro fichero (case "elegido") o empieza otro análisis (ocupado(true)).
+  // cancelado (lo pulsó el usuario): ni éxito ni fallo, así que el recuadro dice «Análisis cancelado», en gris y sin tiempo total
+  function terminar(fallo, lineaDin = "", cancelado = false) {
     const s = Math.round((Date.now() - inicioAnalisis) / 1000);
-    tituloAvance.textContent = "Análisis terminado";
-    finTitular.textContent = `Análisis terminado${fallo ? " con error" : ""} en ${s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}`;
+    tituloAvance.textContent = cancelado ? "Análisis cancelado" : "Análisis terminado";
+    finTitular.textContent = cancelado ? "Análisis cancelado" : `Análisis terminado${fallo ? " con error" : ""} en ${s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}`;
     finDin.textContent = lineaDin;
     finDin.hidden = !lineaDin;
-    cajaFin.className = fallo ? "fallo" : "";
+    cajaFin.className = cancelado ? "cancelado" : fallo ? "fallo" : "";
     cajaEnCurso.hidden = true;
     cajaFin.hidden = false;
     $("avance").hidden = false;
   }
 
-  // --- Análisis dinámico: la muestra se ejecuta en un Espacio aislado de Windows (Python manda las fases y, al final, lo que hizo según Noriben).
+  // --- Análisis dinámico: la muestra se ejecuta en una máquina aislada, la VM de VMware o un Espacio aislado de Windows (Python manda las fases, con la máquina de cada una, y al final lo que hizo según Noriben).
   // Todo lo que trae el «fin» sale de la carpeta de resultados, que la ha podido escribir la propia muestra: se pinta como el resto, solo con createElement, textContent y append de cadenas.
   // La carpeta de resultados es un TEXTO que se puede seleccionar: ni un enlace ni un botón que la abra (lo que hay dentro lo escribió la muestra) ---
-  const FASES_DINAMICO = {
-    preparando: "comprobando que hay Espacio aislado y herramientas",
-    arrancando: "arrancando el Espacio aislado (sin red)",
-    ejecutando: "ejecutando la muestra y grabando lo que hace con Process Monitor (tarda el tiempo pedido y un margen)",
-    apagando: "apagando el Espacio aislado",
-  };
   // Como en la terminal (remany/__main__.py, LINEAS_DINAMICO): título, clave en el informe y cómo se escribe cada entrada
   const SECCIONES_DINAMICO = [
     ["Procesos", "procesos", (p) => [el("strong", null, p.pid), " ", p.orden, el("span", "tecnica", ` (padre: ${p.padre})`)]],
@@ -1175,13 +1214,17 @@
     ["Red", "red", (r) => [el("strong", null, `${r.protocolo} ${r.direccion}`), " ", r.proceso, " ", r.servidor]],
   ];
 
+  // La leyenda de la sección dice en qué máquina corre (o corrió) el dinámico; sin máquina (no disponible), nada
+  const leyendaDinamico = () => `Análisis dinámico${maquinaDin ? ` (${MAQUINAS[maquinaDin].leyenda})` : ""}`;
+
   // La sección vive en #paneles tras los paneles de los ficheros (el dinámico solo se lanza con un fichero), y se rehace entera con cada mensaje
   function seccionDinamica(filas, pie = null) {
     if (!seccionDin || !seccionDin.isConnected) {
       seccionDin = el("fieldset", "dinamico");
       paneles.append(seccionDin);
     }
-    seccionDin.replaceChildren(...[el("legend", null, "Análisis dinámico (Espacio aislado de Windows, sin red)"), el("div", "filas", ...filas), pie].filter(Boolean));
+    const nota = formatoElegido ? el("p", "nota", NOTAS_FORMATO[formatoElegido]) : null;  // si el fichero es un documento de Office, un APK...: lo que la máquina de análisis no puede hacer con él
+    seccionDin.replaceChildren(...[el("legend", null, leyendaDinamico()), el("div", "filas", ...filas), nota, pie].filter(Boolean));
   }
 
   function iniciarDinamico() {
@@ -1342,6 +1385,20 @@
 
   const mapaConMalicioso = (mapa) => Boolean(mapa) && Array.isArray(mapa.nodos) && mapa.nodos.some((n) => n && n.riesgo === "malicioso");
 
+  // Lo que FakeNet-NG vio de la muestra: DNS y HTTP, con el proceso que lo pidió. Es texto de la muestra: todo va como texto y sin enlaces.
+  function fakenetDeLaMuestra(fakenet) {
+    const dns = Array.isArray(fakenet.dns) ? fakenet.dns : [];
+    const http = Array.isArray(fakenet.http) ? fakenet.http : [];
+    if (!dns.length && !http.length) return apagado("sin consultas DNS ni peticiones HTTP");
+    const filas = [
+      ...dns.map((c) => el("div", "fila", el("span", "etq", "DNS"), el("span", "val", `${c.tipo || "?"} ${c.dominio || "?"} — ${c.proceso || "?"}`))),
+      ...http.map((p) => el("div", "fila", el("span", "etq", p.metodo || "HTTP"), el("span", "val", `${p.url || p.host || "?"} — ${p.proceso || "?"}${p.agente ? ` (${p.agente})` : ""}`))),
+    ];
+    const d = el("details", null, el("summary", null, `${plural(dns.length + http.length, "entrada", "entradas")} (${plural(dns.length, "DNS", "DNS")}, ${plural(http.length, "HTTP", "HTTP")})`), ...filas);
+    d.open = filas.length <= 5;
+    return d;
+  }
+
   function filasDinamico(m) {
     const filas = [fila("Estado", m.estado + (m.motivo ? ` (${m.motivo})` : "")), fila("Carpeta de resultados", el("span", "huella", m.carpeta))];
     const informe = m.informe;
@@ -1352,6 +1409,7 @@
       // El mapa de conexiones va lo primero de la sección si algún nodo es malicioso; si no, tras este resumen y antes de las listas de lo que hizo la muestra
       if (m.mapa !== undefined) filas.splice(mapaConMalicioso(m.mapa) ? 0 : filas.length, 0, bloqueDelMapa(m.mapa));
       for (const seccion of SECCIONES_DINAMICO) filas.push(eventos(seccion, informe));
+      if (informe.fakenet) filas.push(fila("FakeNet-NG", fakenetDeLaMuestra(informe.fakenet)));
       // unique_hosts no lleva proceso: son los de todo el sistema, no solo los de la muestra
       filas.push(fila("Hosts (todo el sistema)", informe.hosts.length ? plegable(plural(informe.hosts.length, "host", "hosts"), informe.hosts.map((h) => el("li", null, h))) : "ninguno"));
       filas.push(fila("Indicadores de la muestra", indicadoresDeLaMuestra(m.indicadores)));
@@ -1361,20 +1419,36 @@
     return filas;
   }
 
+  // El dinámico acabó, de la manera que sea: los veredictos de las pestañas se repintan sin la nota de «provisional» (con el recalculado, si Python lo mandó, o con el del estático)
+  function sinProvisional() {
+    provisional = false;
+    for (const f of ficheros) if (f) f.resumen();
+  }
+
+  // Todos los finales del dinámico dejan el informe del estático a la vista (ya lo estaba desde su «terminado»: aquí se asegura) y quitan lo provisional
   function dinamicoRecibido(m) {
+    // La máquina en que corre (o corrió) el dinámico la dice Python en cada mensaje: si no es la que se esperaba, la leyenda de la sección y la nota de antes de analizar se corrigen
+    if ("maquina" in m) {
+      const dicha = maquinaValida(m.maquina);
+      if (dicha !== maquinaDin) {
+        maquinaDin = dicha;
+        if (dicha) actualizarNotaDin();
+        if (seccionDin && seccionDin.isConnected) seccionDin.querySelector("legend").textContent = leyendaDinamico();
+      }
+    }
     if (m.fase === "fin") {
       enDinamico = null;
       ocupado(false);
-      terminar(false, "Análisis dinámico terminado");
+      terminar(false, `Análisis dinámico terminado${maquinaDin ? ` ${MAQUINAS[maquinaDin].donde}` : ""}`);
       seccionDinamica(seguro(() => filasDinamico(m)), el("p", "nota", "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables"));
       informe.hidden = false;
-      // Python recalcula el veredicto del fichero (el dinámico solo se lanza con uno) con lo que vio la muestra; si no pudo, el del estático se queda
+      // Python recalcula el veredicto del fichero (el dinámico solo se lanza con uno) con lo que vio la muestra, y sustituye al provisional; si no pudo, el del estático se queda
       const unico = ficheros.find(Boolean);
       if (unico && m.veredicto) {
         unico.datos.veredicto = m.veredicto;
-        unico.resumen();
         resumenEstatico = textoTerminado();
       }
+      sinProvisional();
       estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: ${m.estado}`);
     } else if (m.fase === "error") {
       enDinamico = null;
@@ -1382,33 +1456,47 @@
       terminar(true, "Análisis dinámico: no realizado");
       seccionDinamica([fila("No se hizo", m.texto)]);  // el informe estático ya pintado se queda
       informe.hidden = false;
+      sinProvisional();
       estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: no realizado`);
       mostrarAviso("error", m.texto);
     } else if (m.fase === "no_disponible") {
-      // El equipo no tiene Espacio aislado o sus herramientas: una ausencia conocida y no un fallo (el veredicto ya la cuenta en «No se pudo comprobar»). Ni cuadro de error
+      // El equipo no tiene VM de VMware ni Espacio aislado, o sus herramientas: una ausencia conocida y no un fallo (el veredicto ya la cuenta en «No se pudo comprobar»). Ni cuadro de error
       // ni círculo rojo: el recuadro acaba como cualquier análisis terminado, con una línea neutra aquí, en el recuadro y en la barra de estado
       enDinamico = null;
       ocupado(false);
       terminar(false, "Análisis dinámico: no disponible en este equipo");
       seccionDinamica([fila("Estado", apagado(m.texto))]);
       informe.hidden = false;
+      sinProvisional();
       estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: no disponible en este equipo`);
+    } else if (m.fase === "cancelado") {
+      // El usuario canceló el dinámico: el informe estático, que ya estaba completo, se queda con su veredicto (sin recalcular); la sección lo dice en gris, y el recuadro, también
+      enDinamico = null;
+      ocupado(false);
+      terminar(false, "Análisis dinámico cancelado: se conserva el informe estático", true);
+      seccionDinamica([fila("Estado", apagado("Análisis dinámico cancelado"))]);
+      informe.hidden = false;
+      sinProvisional();
+      estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: cancelado`);
     } else if (enDinamico) {  // arrancando, ejecutando, apagando
       enDinamico.fase = m.fase;
       reloj();
     }
   }
 
-  // El dinámico es fijo: los segundos siguen disponibles y la nota explica qué va a pasar con ESTE fichero (un zip sin contraseña entra tal cual, como un fichero suelto)
+  // El dinámico es fijo: los segundos siguen disponibles y la nota explica dónde y qué va a pasar con ESTE fichero (un zip sin contraseña entra tal cual, como un fichero suelto)
   function actualizarNotaDin() {
     segundos.disabled = document.body.classList.contains("ocupado");
     notaDin.hidden = false;
     if (!dinamicoDisponible) {
-      notaDin.textContent = "Este equipo no tiene Espacio aislado: se hará solo el análisis estático, y el informe dirá que el dinámico no se hizo.";
+      notaDin.textContent = "Este equipo no tiene VM de VMware ni Espacio aislado: se hará solo el análisis estático, y el informe dirá que el dinámico no se hizo.";
       return;
     }
     const esZip = !$("campo-clave").hidden;
-    notaDin.textContent = "La muestra se EJECUTA dentro de un Espacio aislado de Windows, sin red: tarda al menos un minuto y se abre su ventana." +
+    const donde = maquinaDin === "vm"
+      ? "La muestra se EJECUTA en la VM de VMware, con Defender apagado dentro y sin red: tarda al menos un minuto, y al acabar la VM vuelve a su instantánea limpia."
+      : "La muestra se EJECUTA en el Espacio aislado de Windows, sin red: tarda al menos un minuto y se abre su ventana.";
+    notaDin.textContent = donde +
       (!esZip ? "" : clave.value === "" ? " Sin contraseña, el zip entra tal cual, como un fichero suelto: lo que se ejecuta es el propio .zip, no lo de dentro."
                                         : " Con contraseña el zip se abre dentro y solo se admite un fichero.");
   }
@@ -1475,6 +1563,9 @@
         $("tamano").textContent = tamano(m.bytes);
         $("campo-clave").hidden = !m.es_zip;
         if (!m.es_zip) clave.value = "";
+        formatoElegido = typeof m.formato === "string" && Object.hasOwn(NOTAS_FORMATO, m.formato) ? m.formato : null;  // solo uno de los conocidos: lo demás (un nombre como «__proto__», una lista de un solo texto...) no es un formato
+        notaFormato.hidden = !formatoElegido;
+        notaFormato.textContent = formatoElegido ? `${formatoElegido[0].toUpperCase()}${formatoElegido.slice(1)}: se analiza como un fichero` : "";
         $("elegido").hidden = false;
         botonModoRecomponer.disabled = document.body.classList.contains("ocupado");  // ya hay fichero: Recomponer se puede usar (salvo en una tarea), sin analizar antes
         actualizarNotaDin();  // lo que se explica del dinámico depende de si es un zip
@@ -1491,7 +1582,7 @@
       case "inicio":
         inicioAnalisis = Date.now();
         partes = m.partes;
-        informe.hidden = true;  // mientras dura el análisis solo se ve #avance (el recuadro de progreso); el informe sale al terminar, y aquí se esconde el de un análisis anterior
+        informe.hidden = true;  // mientras dura el estático solo se ve #avance (el recuadro de progreso); el informe sale al terminar el estático, y aquí se esconde el de un análisis anterior
         vaciarInforme("Preparando el análisis…");
         reiniciarRecompone();
         estadoBarra.textContent = "Analizando…";
@@ -1509,9 +1600,13 @@
         if (!ficheros.some(Boolean)) paneles.replaceChildren(el("p", "vacio apagado", "No había ningún fichero que analizar."));
         analizados = m.ficheros;
         resumenEstatico = textoTerminado();
-        // Con "dinamico": true Python sigue con el Espacio aislado: todo queda bloqueado, y el informe sin enseñar, hasta el último mensaje «dinamico» (fase fin, error o no_disponible)
+        // Con "dinamico": true Python sigue con la máquina aislada (la VM o el Espacio aislado): todo queda bloqueado (menos Cancelar) hasta el último mensaje «dinamico» (fase fin, error, no_disponible o cancelado). Pero el
+        // informe del estático ya está completo: se enseña ya, con el veredicto de cada pestaña como «provisional», y en su sección «Análisis dinámico» va la fase en curso con su cronómetro
         if (m.dinamico === true) {
           iniciarDinamico();
+          provisional = true;
+          for (const f of ficheros) if (f) f.resumen();
+          informe.hidden = false;
           estadoBarra.textContent = `${resumenEstatico}; análisis dinámico en curso…`;
         } else {
           ocupado(false);
@@ -1523,6 +1618,15 @@
       }
       case "dinamico":
         dinamicoRecibido(m);
+        break;
+      case "cancelado":
+        // El usuario canceló durante el estático: lo parcial se descarta (ni partes ni informe) y el recuadro dice «Análisis cancelado» en gris; todo vuelve a poder usarse
+        ocupado(false);
+        vaciarInforme("Análisis cancelado: pulsa «Analizar» para empezar otra vez.");
+        informe.hidden = true;
+        reiniciarRecompone();
+        terminar(false, "", true);
+        estadoBarra.textContent = "Análisis cancelado";
         break;
       case "recompone":
         return recomponeRecibido(m);
@@ -1582,6 +1686,18 @@
     const r = await llamar("analizar", clave.value, sinRed.checked, dinamico, dinamico ? Number.parseInt(segundos.value, 10) : Number(segundos.defaultValue));
     if (!r || !r.ok) mostrarAviso("rechazado", (r && r.motivo) || "No se pudo analizar");
   });
+  // Cancelar el análisis en marcha. Python contesta enseguida, pero lo que hay en marcha tarda en pararse (el Espacio aislado o devolver la VM a su instantánea limpia, segundos): el botón queda en «Cancelando…» hasta que llega el
+  // último mensaje del análisis (cancelado, o el informe completo si acabó justo antes), que vuelve a habilitar todo
+  botonCancelar.addEventListener("click", async () => {
+    botonCancelar.disabled = true;
+    botonCancelar.textContent = "Cancelando…";
+    const r = await llamar("cancelar");
+    if (!r || !r.ok) {  // no había nada que cancelar (acabó justo antes) o el puente no contestó: el botón vuelve, y se dice por qué si el análisis sigue a la vista
+      botonCancelar.disabled = false;
+      botonCancelar.textContent = "Cancelar";
+      if (!cajaEnCurso.hidden) mostrarAviso("rechazado", (r && r.motivo) || "No se pudo cancelar");
+    }
+  });
 
   botonRecomponePropuesta.addEventListener("click", async () => {
     recomponeActual = null;
@@ -1637,8 +1753,9 @@
       // disponible: el análisis dirá luego «no disponible en este equipo» si hace falta
       const estado = await window.pywebview.api.estado_dinamico();
       dinamicoDisponible = estado.disponible !== false;
+      maquinaDin = maquinaValida(estado.maquina);  // dónde irá: la nota del fichero elegido (actualizarNotaDin) lo dice, y si no hay ninguna, también
       sinEspacio.textContent = dinamicoDisponible ? "" : "Análisis dinámico no disponible en este equipo: " + estado.motivo;
-      sinEspacio.hidden = dinamicoDisponible;  // la nota del fichero elegido (actualizarNotaDin) lo tendrá en cuenta al elegir uno
+      sinEspacio.hidden = dinamicoDisponible;
     } catch (error) {
       dinamicoDisponible = true;
     }
