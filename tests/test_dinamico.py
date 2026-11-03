@@ -990,8 +990,17 @@ assert r["red"][:-1] == [
     {"protocolo": "DNS", "direccion": "intento", "proceso": "explorer.exe", "servidor": "despues.example (AAAA) (sin respuesta)"},
 ], r["red"]
 assert r["hosts"] == ["10.0.0.1", "203.0.113.5", "198.51.100.8", "2001:db8::1", "remany.example", "despues.example"], r["hosts"]
-# hosts_muestra: sin el 10.0.0.1 de Noriben (de todo el sistema), por hora los intentos de ETW de la muestra (sin repetir la IP del TCP y el UDP) y detrás los servidores de Noriben
-assert r["hosts_muestra"] == ["remany.example", "203.0.113.5", "198.51.100.8", "2001:db8::1", "despues.example", "127.0.0.1"], r["hosts_muestra"]
+# hosts_muestra: sin el 10.0.0.1 de Noriben (de todo el sistema), por hora los intentos de ETW de la muestra (sin repetir la IP del TCP y el UDP) y detrás los servidores de
+# Noriben, menos el 127.0.0.1 del ping: el bucle local no es un host que contactar (ruido_del_montaje); sigue en la lista de red
+assert r["hosts_muestra"] == ["remany.example", "203.0.113.5", "198.51.100.8", "2001:db8::1", "despues.example"], r["hosts_muestra"]
+assert r["red"][-1]["servidor"] == "127.0.0.1:9"
+# ruido_del_montaje(): el bucle local y la red falsa de la VM (su IP, la puerta de enlace y la IP de las respuestas falsas de FakeNet-NG), también como PTR
+for ruido in ("127.0.0.1", "127.5.5.5", "::1", "localhost", "LocalHost.", "192.168.249.123", "192.168.249.254", "192.0.2.123", "123.249.168.192.in-addr.arpa", "1.0.0.127.in-addr.arpa."):
+    assert dinamico.ruido_del_montaje(ruido), ruido
+for real_ in ("192.0.2.124", "192.168.249.1", "10.0.0.1", "remany.example", "8.8.8.8.in-addr.arpa", "evil.com", "", None, 5):
+    assert not dinamico.ruido_del_montaje(real_), real_
+from remany import vm as modulo_vm  # noqa: E402 (aquí, para no cargar la VM en todo el test)
+assert (dinamico.IP_RED_FALSA, dinamico.PUERTA_RED_FALSA) == (modulo_vm.IP_INVITADO, modulo_vm.PUERTA)
 assert sin_etw["hosts_muestra"] == []  # sin etw.json, solo lo de Noriben: el ping 7100 solo cuelga de la muestra según ETW
 # totales: todo lo que vio cada fuente; de la muestra: lo que se le atribuye. Procesos = Noriben + hilos remotos + accesos; red = Noriben + conexiones + consultas DNS
 assert r["totales"] == {"procesos": 4 + 6 + 5, "ficheros": 5, "registro": 1, "red": 1 + 6 + 4}, r["totales"]
@@ -1058,7 +1067,8 @@ assert len(hostil["procesos"]) == TOPE_E == len(hostil["red"]) and hostil["de_la
 assert hostil["totales"]["procesos"] == 4 + 2000 and hostil["totales"]["red"] == 1 + 3 + 2000  # de las listas de etw.json solo se leen 2000 entradas
 assert all(len(valor) <= TOPE_C for seccion in ("procesos", "ficheros", "registro", "red") for e in hostil[seccion] for valor in e.values()) and json.loads(json.dumps(hostil)) == hostil
 assert len(hostil["etw"]) < 400  # el estado es una frase corta, no se vuelca lo que trae
-assert hostil["hosts_muestra"] == ["A" * TOPE_C, "127.0.0.1"], [len(h) for h in hostil["hosts_muestra"]]  # 5000 consultas y conexiones al mismo host de 1000 caracteres: uno, recortado
+# 5000 consultas y conexiones al mismo host de 1000 caracteres: uno, recortado (el 127.0.0.1 del ping no: es el bucle local, ruido_del_montaje)
+assert hostil["hosts_muestra"] == ["A" * TOPE_C], [len(h) for h in hostil["hosts_muestra"]]
 (carpeta_h / "etw.json").unlink()
 
 # 5g. Pid reciclados. Medido: el 3900 era python.exe (la muestra) y al terminar Windows se lo dio a un WmiPrvSE.exe; dentro del Espacio aislado los pid se reciclan enseguida (el

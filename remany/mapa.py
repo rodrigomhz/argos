@@ -216,23 +216,29 @@ def construir(dinamico, indicadores, veredicto_fichero=None):
     for intento in veredicto._lista(dinamico.get("red")):
         if _con_textos(intento, "protocolo", "proceso", "servidor") and (palabras := intento["servidor"].split()):
             host = _normal(palabras[0] if intento["protocolo"] == "DNS" else modulo_dinamico._ip(palabras[0]))
+            if modulo_dinamico.ruido_del_montaje(host):  # el bucle local y la red falsa de la VM no son hosts que contactara la muestra
+                continue
             id_host = ids_host.setdefault(host, f"h{len(ids_host)}")
             enlaces.setdefault((gente.de_red(intento["proceso"]), id_host, "conecta"), set()).add(intento["protocolo"])
     fakenet = dinamico.get("fakenet") if isinstance(dinamico.get("fakenet"), dict) else {}
     for consulta in veredicto._lista(fakenet.get("dns")):
         if _con_textos(consulta, "proceso", "dominio") and (de := gente.de_red(consulta["proceso"])):
             host = _normal(consulta["dominio"])
+            if modulo_dinamico.ruido_del_montaje(host):
+                continue
             id_host = ids_host.setdefault(host, f"h{len(ids_host)}")
             enlaces.setdefault((de, id_host, "conecta"), set()).add("DNS")
     for peticion in veredicto._lista(fakenet.get("http")):
         if _con_textos(peticion, "proceso", "host") and (de := gente.de_red(peticion["proceso"])):
             host = _normal(peticion["host"])
+            if modulo_dinamico.ruido_del_montaje(host):
+                continue
             id_host = ids_host.setdefault(host, f"h{len(ids_host)}")
             enlaces.setdefault((de, id_host, "conecta"), set()).add("HTTP")
     if not enlaces:
         return None
     for host in veredicto._lista(dinamico.get("hosts_muestra")):  # los que ningún intento de la lista cuenta (las listas se recortan por separado)
-        if isinstance(host, str):
+        if isinstance(host, str) and not modulo_dinamico.ruido_del_montaje(host):  # un informe de antes del filtro aún puede traerlo
             ids_host.setdefault(_normal(host), f"h{len(ids_host)}")
     nombre_host = {id_host: host for host, id_host in ids_host.items()}
 

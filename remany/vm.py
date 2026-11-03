@@ -45,7 +45,7 @@ ESPERA = 3600  # s máximos de instalación. Medido en el portátil de Calvo: ~1
 PAUSA = 15
 ASENTAR = 60  # s tras la marca para que el escritorio acabe de arrancar antes de la instantánea
 ARRANQUE = 180  # s máximos desde «start» hasta que se puede entrar. Medido: ~23 s volviendo a «limpia» (con memoria)
-IP_INVITADO, PUERTA = "192.168.249.123", "192.168.249.254"  # las del ejemplo de FakeNet-NG; la puerta de enlace no existe: basta con que haya ruta
+IP_INVITADO, PUERTA = dinamico.IP_RED_FALSA, dinamico.PUERTA_RED_FALSA  # las del ejemplo de FakeNet-NG; la puerta de enlace no existe: basta con que haya ruta
 PYTHON_INVITADO = rf"{dinamico.INVITADO_HERRAMIENTAS}\python\python.exe"
 
 VMX = """.encoding = "UTF-8"

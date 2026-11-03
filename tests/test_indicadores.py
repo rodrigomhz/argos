@@ -478,15 +478,25 @@ with tempfile.TemporaryDirectory(prefix="remany-test-indicadores-") as nombre_tm
         listas.indicador = lambda host: consultados_local.append(host) or ([], {"URLhaus": "2026-10-22"})
         enlinea.reputacion = lambda host: consultados_red.append(host) or {"VirusTotal": {"estado": "no figura", "detalle": "no figura"}}
         try:
-            r = analisis.indicadores(["h0.example", "H0.example.", "10.0.0.1", "no vale", *[f"h{i}.example" for i in range(1, 25)]], sin_red=True)
+            # Nombres de un dominio cualquiera (.ejemplo.net): los .example son reservados y ya no se consultan (ver 7.10)
+            r = analisis.indicadores(["h0.ejemplo.net", "H0.ejemplo.net.", "10.0.0.1", "no vale", *[f"h{i}.ejemplo.net" for i in range(1, 25)]], sin_red=True)
             assert r["recortado"] is True and len(r["hosts"]) == 22, r  # 20 consultados + la IP privada y lo mal formado, que no cuentan para el tope
-            assert [f["host"] for f in r["hosts"][:3]] == ["h0.example", "10.0.0.1", "no vale"], r["hosts"][:3]
+            assert [f["host"] for f in r["hosts"][:3]] == ["h0.ejemplo.net", "10.0.0.1", "no vale"], r["hosts"][:3]
             assert r["hosts"][1]["motivo"] and "privada o reservada" in r["hosts"][1]["motivo"] and "bien formados" in r["hosts"][2]["motivo"], r["hosts"][1:3]
             assert all(f["en_linea"] is None for f in r["hosts"]) and consultados_red == []  # sin_red: no sale ningún host
-            assert len(consultados_local) == 20 and consultados_local[0] == "h0.example" and "no vale" not in consultados_local, consultados_local
-            r = analisis.indicadores(["h0.example", "h1.example"], sin_red=False)
-            assert consultados_red == ["h0.example", "h1.example"] and r["hosts"][0]["en_linea"]["VirusTotal"]["estado"] == "no figura", r
+            assert len(consultados_local) == 20 and consultados_local[0] == "h0.ejemplo.net" and "no vale" not in consultados_local, consultados_local
+            r = analisis.indicadores(["h0.ejemplo.net", "h1.ejemplo.net"], sin_red=False)
+            assert consultados_red == ["h0.ejemplo.net", "h1.ejemplo.net"] and r["hosts"][0]["en_linea"]["VirusTotal"]["estado"] == "no figura", r
             assert json.loads(json.dumps(r)) == r
+            # 7.10 Los dominios reservados (.example, .test, .invalid, .localhost, .local) no existen en internet: no se consultan en ningún sitio, como las IP
+            # privadas (VirusTotal contestaba HTTP 400 a remany-prueba.example y salía como error); un dominio de verdad, aunque se llame example.com, sí
+            del consultados_local[:], consultados_red[:]
+            r = analisis.indicadores(["remany-prueba.example", "x.TEST.", "http://y.invalid/ruta", "localhost", "pc.local", "example.com"], sin_red=False)
+            assert [f["host"] for f in r["hosts"] if f["motivo"]] == ["remany-prueba.example", "x.test", "http://y.invalid/ruta", "localhost", "pc.local"], r["hosts"]
+            motivos = {f["host"]: f["motivo"] for f in r["hosts"] if f["motivo"]}
+            assert all("dominio reservado" in motivos[h] for h in ("remany-prueba.example", "x.test", "http://y.invalid/ruta", "pc.local")), motivos
+            assert "bien formados" in motivos["localhost"]  # una sola etiqueta ya no era un dominio bien formado: tampoco salía
+            assert consultados_red == ["example.com"] and consultados_local == ["example.com"], (consultados_red, consultados_local)
         finally:
             listas.indicador, enlinea.reputacion = listas_real, reputacion_real
     finally:

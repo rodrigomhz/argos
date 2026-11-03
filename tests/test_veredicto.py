@@ -288,7 +288,8 @@ if real.exists() and dinamico.informe(real):
     r = decidir(notepad(), informe_real, indicadores, "ok")
     assert r["veredicto"] == "sospechoso" and ids(r, "sospechoso") == ["INYECCION"] and regla(r, "INYECCION")["prueba"].startswith("INYECCIÓN: hilo remoto en PING.EXE"), r
     assert "argos-prueba.example, 203.0.113.5" in regla(r, "RED-INTENTOS")["prueba"], r
-    assert "hosts de la muestra: sin consulta en línea (sin red)" in r["no_comprobado"], r
+    # Sus dos hosts (un dominio .example y una IP de documentación) son reservados: no hay nada que consultar en línea, así que «sin red» no deja nada sin comprobar
+    assert not any("sin consulta en línea" in nota for nota in r["no_comprobado"]), r
 real = dinamico.CARPETA / "20261021-193827"  # argos-prueba.cmd: escribe un fichero y HKCU\Software\ArgosPrueba\Valor, que no es una persistencia
 if real.exists() and dinamico.informe(real):
     r = decidir(notepad(), dinamico.informe(real), analisis.indicadores(dinamico.informe(real)["hosts_muestra"], sin_red=True), "ok")

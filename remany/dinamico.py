@@ -14,6 +14,7 @@ Por qué la CLI wsb.exe y no un fichero .wsb con WindowsSandbox.exe:
 - Se paga con depender de Windows 11 24H2 o posterior (la CLI viene con ese Windows).
 """
 import bisect
+import ipaddress
 import itertools
 import json
 import math
@@ -65,6 +66,9 @@ ESTADOS = {
     9701: "sin respuesta", 9501: "sin respuesta", 9003: "el nombre no existe", 1460: "tiempo agotado",
 }
 TIPOS_DNS = {"1": "A", "2": "NS", "5": "CNAME", "12": "PTR", "15": "MX", "16": "TXT", "28": "AAAA", "33": "SRV"}
+# La red falsa de la VM: su IP (FakeNet-NG le pone ahí el DNS), la puerta de enlace, que no existe, y la IP con la que FakeNet-NG contesta a todo nombre (DNSResponse
+# de su default.ini). Son del montaje, no de la muestra: ver ruido_del_montaje. vm.py usa las dos primeras
+IP_RED_FALSA, PUERTA_RED_FALSA, RESPUESTA_FAKENET = "192.168.249.123", "192.168.249.254", "192.0.2.123"
 # FakeNet-NG escribe su registro en texto; aquí se aíslan las consultas DNS y las peticiones HTTP, con el proceso que las hizo
 FAKENET_HORA = re.compile(r"^(\d{1,2}/\d{1,2}/\d{2} \d{1,2}:\d{2}:\d{2} [AP]M)")
 FAKENET_DNS = re.compile(r"\[[^\]]*DNS Server[^\]]*\]\s+Received ([A-Z]+) request for domain '([^']+)' from (\S+) \((\d+)\)")
@@ -438,6 +442,25 @@ def _ip(direccion):
     return direccion[1:direccion.index("]")] if direccion.startswith("[") and "]" in direccion else direccion.rsplit(":", 1)[0]
 
 
+def ruido_del_montaje(host):
+    """True si host (un nombre, una IP o una búsqueda inversa «d.c.b.a.in-addr.arpa») no es algo que la muestra intentara contactar: el bucle local (127.0.0.0/8,
+    ::1, localhost; p. ej. el socket interno de curl) o la red falsa de la VM (IP_RED_FALSA, PUERTA_RED_FALSA, RESPUESTA_FAKENET). No sale ni en hosts_muestra ni
+    en el mapa, para no ensuciarlos ni consultarlo; los intentos siguen en la lista de red."""
+    # ponytail: una muestra que use un servicio en 127.0.0.1 (un proxy local, p. ej.) sale en la lista de red pero no en el mapa
+    if not isinstance(host, str):
+        return False
+    host = host.strip().rstrip(".").lower()
+    if host.endswith(".in-addr.arpa"):
+        host = ".".join(reversed(host.removesuffix(".in-addr.arpa").split(".")))
+    if host == "localhost":
+        return True
+    try:
+        direccion = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return direccion.is_loopback or str(direccion) in (IP_RED_FALSA, PUERTA_RED_FALSA, RESPUESTA_FAKENET)
+
+
 def _leer_etw(resultados):
     """(etw, estado) de etw.json, que escribió el invitado y es dato NO fiable: se valida su forma y se descarta lo que no encaje.
 
@@ -760,7 +783,7 @@ def informe(resultados):
     salida["urls_muestra"] = list(dict.fromkeys(url[:TOPE_CADENA] for url in urls_f))[:TOPE_ENTRADAS]
     salida["recortado"] |= recortado_f or len(urls_f) > TOPE_ENTRADAS
     # hosts_muestra: solo los de la muestra, sin repetir y en orden: los intentos de ETW por hora, los servidores de Noriben y los de FakeNet.
-    tocados = [host for host in [*(host for _, _, host in intentos), *hosts_noriben, *hosts_f] if host]
+    tocados = [host for host in [*(host for _, _, host in intentos), *hosts_noriben, *hosts_f] if host and not ruido_del_montaje(host)]
     muestra = list(dict.fromkeys(host[:TOPE_CADENA] for host in tocados))
     salida["hosts_muestra"] = muestra[:TOPE_ENTRADAS]
     salida["recortado"] |= len(muestra) > TOPE_ENTRADAS or any(len(host) > TOPE_CADENA for host in tocados)

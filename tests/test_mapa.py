@@ -424,4 +424,15 @@ real = dinamico.CARPETA / "20261021-193827"  # argos-prueba.cmd: escribe un fich
 if real.exists() and dinamico.informe(real):
     assert mapa.construir(dinamico.informe(real), analisis.indicadores(dinamico.informe(real)["hosts_muestra"], sin_red=True)) is None
 
+# El ruido del montaje no es un host de la muestra (dinamico.ruido_del_montaje): ni el socket interno de curl (127.0.0.1), ni la IP de la VM a la que FakeNet-NG pone el DNS,
+# ni la IP de sus respuestas falsas (192.0.2.123), ni la búsqueda inversa de la VM; sí lo que pidió de verdad, por ETW y por FakeNet-NG (el caso real del 2026-11-04)
+ruidoso = informe([proceso("1", "0", "cmd.exe /K remany-red-prueba.cmd"), proceso("2", "cmd.exe", "nslookup remany-prueba.example"), proceso("3", "cmd.exe", "curl.exe -s ...")], [
+    intento("TCP", "nslookup.exe", "192.168.249.123:53 (éxito)"), intento("DNS", "nslookup.exe", "123.249.168.192.in-addr.arpa (PTR) (sin respuesta)"),
+    intento("TCP", "curl.exe", "127.0.0.1:64114"), intento("TCP", "curl.exe", "192.0.2.123:80 (éxito)"), intento("TCP", "curl.exe", "198.51.100.7:80 (éxito)"),
+    intento("DNS", "curl.exe", "remany-prueba.example (A) (sin respuesta)")])
+ruidoso["fakenet"] = {"dns": [{"proceso": "nslookup.exe", "dominio": "123.249.168.192.in-addr.arpa", "tipo": "PTR"}],
+                      "http": [{"proceso": "curl.exe", "host": "remany-prueba.example", "metodo": "GET"}, {"proceso": "curl.exe", "host": "192.0.2.123", "metodo": "GET"}]}
+m = mapa.construir(ruidoso, indicadores())
+assert sorted(n["completo"] for n in m["nodos"] if n["tipo"] == "host") == ["198.51.100.7", "remany-prueba.example"], [n["completo"] for n in m["nodos"]]
+
 print("OK")

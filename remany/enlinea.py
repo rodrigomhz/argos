@@ -141,6 +141,10 @@ def _lista(valor):
     return valor if isinstance(valor, list) else []
 
 
+# Los nombres de primer nivel reservados (RFC 2606 y 6761, y .local de mDNS, RFC 6762): no existen en internet, y VirusTotal contesta HTTP 400 a uno .example
+DOMINIOS_RESERVADOS = ("example", "test", "invalid", "localhost", "local")
+
+
 def _ip(host):
     """La IP (ipaddress) de un host, o None si es un nombre de dominio."""
     try:
@@ -251,12 +255,17 @@ def consultar(sha256):
 
 
 def no_sale(valor):
-    """Por qué un indicador de red no sale del equipo (no está bien formado, o es una IP privada o reservada), o None si puede salir."""
+    """Por qué un indicador de red no sale del equipo (no está bien formado, es una IP privada o reservada, o un dominio reservado), o None si puede salir."""
     try:
-        privada = (ip := _ip(listas.analizar(valor)[2])) is not None and not ip.is_global
+        host = listas.analizar(valor)[2]
+        privada = (ip := _ip(host)) is not None and not ip.is_global
     except (ValueError, AttributeError):  # AttributeError: no es ni un texto
         return "no es un dominio, una IP, ip:puerto ni una URL bien formados: no sale del equipo"
-    return "es una IP privada o reservada: no sale del equipo" if privada else None
+    if privada:
+        return "es una IP privada o reservada: no sale del equipo"
+    if ip is None and host.rstrip(".").rsplit(".", 1)[-1].lower() in DOMINIOS_RESERVADOS:
+        return "es un dominio reservado, que no existe en internet: no sale del equipo"
+    return None
 
 
 def reputacion(valor):
