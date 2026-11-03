@@ -218,6 +218,17 @@ def construir(dinamico, indicadores, veredicto_fichero=None):
             host = _normal(palabras[0] if intento["protocolo"] == "DNS" else modulo_dinamico._ip(palabras[0]))
             id_host = ids_host.setdefault(host, f"h{len(ids_host)}")
             enlaces.setdefault((gente.de_red(intento["proceso"]), id_host, "conecta"), set()).add(intento["protocolo"])
+    fakenet = dinamico.get("fakenet") if isinstance(dinamico.get("fakenet"), dict) else {}
+    for consulta in veredicto._lista(fakenet.get("dns")):
+        if _con_textos(consulta, "proceso", "dominio") and (de := gente.de_red(consulta["proceso"])):
+            host = _normal(consulta["dominio"])
+            id_host = ids_host.setdefault(host, f"h{len(ids_host)}")
+            enlaces.setdefault((de, id_host, "conecta"), set()).add("DNS")
+    for peticion in veredicto._lista(fakenet.get("http")):
+        if _con_textos(peticion, "proceso", "host") and (de := gente.de_red(peticion["proceso"])):
+            host = _normal(peticion["host"])
+            id_host = ids_host.setdefault(host, f"h{len(ids_host)}")
+            enlaces.setdefault((de, id_host, "conecta"), set()).add("HTTP")
     if not enlaces:
         return None
     for host in veredicto._lista(dinamico.get("hosts_muestra")):  # los que ningún intento de la lista cuenta (las listas se recortan por separado)

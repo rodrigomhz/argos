@@ -366,6 +366,15 @@ comprobar(ms)
 assert sorted(n["etiqueta"] for n in ms["nodos"] if n["tipo"] == "proceso") == ["desconocido.exe", "m.exe", "pid 12"]
 assert nodo(ms, "pid 12")["detalle"] == "pid 12" and nodo(ms, "desconocido.exe")["detalle"] == "pid ?"
 assert mapa._enumerar([]) == "" and mapa._enumerar(["DNS"]) == "DNS" and mapa._enumerar(["DNS", "TCP"]) == "DNS y TCP" and mapa._enumerar(["DNS", "TCP", "UDP"]) == "DNS, TCP y UDP"
+# Lo que vio FakeNet-NG (DNS y HTTP) también dibuja conexiones, aunque ETW no las tenga en «red»
+con_fakenet = informe([raiz], [])
+con_fakenet["fakenet"] = {"dns": [{"proceso": "m.exe", "dominio": "a.example", "tipo": "A"}],
+                          "http": [{"proceso": "m.exe", "host": "203.0.113.5", "url": "http://203.0.113.5/x", "metodo": "GET"}]}
+mf = mapa.construir(con_fakenet, indicadores(fila("a.example"), fila("203.0.113.5")))
+comprobar(mf)
+assert sorted((a["de"], a["a"], tuple(a["protocolos"])) for a in mf["aristas"] if a["tipo"] == "conecta") == [("a0", "h0", ("DNS",)), ("a0", "h1", ("HTTP",))]
+con_fakenet["fakenet"]["http"] = [{"proceso": "m.exe", "host": 3}]  # con otra forma no se inventa la conexión
+assert len([a for a in mapa.construir(con_fakenet, None)["aristas"] if "HTTP" in a["protocolos"]]) == 0
 
 # --- 7. Sin nada que dibujar: None. Y los datos con otra forma no lanzan ---
 assert mapa.construir(informe([raiz, proceso("2", "m.exe", "b.exe")]), None) is None  # un árbol sin conexiones ni inyecciones
