@@ -69,10 +69,11 @@ TIPOS_DNS = {"1": "A", "2": "NS", "5": "CNAME", "12": "PTR", "15": "MX", "16": "
 FAKENET_HORA = re.compile(r"^(\d{1,2}/\d{1,2}/\d{2} \d{1,2}:\d{2}:\d{2} [AP]M)")
 FAKENET_DNS = re.compile(r"\[[^\]]*DNS Server[^\]]*\]\s+Received ([A-Z]+) request for domain '([^']+)' from (\S+) \((\d+)\)")
 FAKENET_PID = re.compile(r"\bpid:\s*(\d+)\s+name:\s*(\S+)")
-FAKENET_DIVER = re.compile(r"\[[^\]]*Diverter[^\]]*\]\s+(\S+) \((\d+)\) requested TCP\s+(\S+)")
+# El nombre del proceso puede llevar espacios: «program name unknown (3792) requested TCP 192.0.2.123:443» (registro real, 2026-11-03)
+FAKENET_DIVER = re.compile(r"\[[^\]]*Diverter[^\]]*\]\s+(.+?) \((\d+)\) requested (?:TCP|UDP)\s+(\S+)")
 FAKENET_HTTP_START = re.compile(r"\[[^\]]*HTTPListener(\d+)[^\]]*\]\s+Received an? (\w+) request", re.I)
 FAKENET_HTTP_REQ = re.compile(r"\[[^\]]*HTTPListener(\d+)[^\]]*\]\s+(GET|POST|PUT|HEAD|DELETE|OPTIONS|PATCH|TRACE|CONNECT)\s+(\S+)\s+HTTP/", re.I)
-FAKENET_HTTP_HEADER = re.compile(r"\[[^\]]*HTTPListener\d*[^\]]*\]\s+([A-Za-z-]+):\s*(.*)")
+FAKENET_HTTP_HEADER = re.compile(r"\[[^\]]*HTTPListener(\d+)[^\]]*\]\s+([A-Za-z-]+):\s*(.*)")
 # Lo que se enseña de cada tipo de evento: (nombre en el informe de remAny, clave en el JSON de Noriben, {campo de remAny: campo de Noriben})
 SECCIONES = (
     ("procesos", "processes", {"pid": "child_pid", "padre": "process", "orden": "cmdline"}),
@@ -488,12 +489,21 @@ def _fakenet(resultados, pids):
         return [], [], [], [], False
     dns, http, urls = [], [], []
     recortado = False
-    actual = (None, None)  # (pid, proceso) del último Diverter
-    destino = None
-    peticion = None
+    actual = (None, None)  # (pid, proceso) del último Diverter: lo que vale si el puerto de la petición no salió en ninguno
+    # Cada petición es del último proceso que el Diverter vio pedir el puerto de su oyente (HTTPListener80, HTTPListener443...), y cada oyente lleva la suya:
+    # los oyentes escriben sus líneas mezcladas, y con «el último Diverter» una petición de la activación de Windows salía como de curl (registro real, 2026-11-03).
+    # ponytail: dos procesos que piden el mismo puerto a la vez se pueden cruzar (el registro no trae el puerto de origen); mejorar con el pcap
+    por_puerto = {}
+    peticiones = {}
 
-    def cerrar():
-        nonlocal peticion, recortado
+    def nueva(puerto, metodo, hora):
+        pid, proceso = por_puerto.get(puerto, actual)
+        peticiones[puerto] = {"hora": hora, "pid": pid, "proceso": proceso, "metodo": metodo, "host": None, "ruta": None, "agente": None,
+                              "esquema": "https" if puerto == "443" else "http"}
+
+    def cerrar(puerto):
+        nonlocal recortado
+        peticion = peticiones.pop(puerto, None)
         if peticion is None:
             return
         if peticion["pid"] in pids and peticion["metodo"] and peticion["ruta"]:
@@ -515,7 +525,6 @@ def _fakenet(resultados, pids):
                 http.append(peticion)
             else:
                 recortado = True
-        peticion = None
 
     for linea in lineas:
         hora = FAKENET_HORA.match(linea)
@@ -533,32 +542,30 @@ def _fakenet(resultados, pids):
             actual = (cambio.group(1), cambio.group(2))
         cambio = FAKENET_DIVER.search(linea)
         if cambio:
-            nuevo = (cambio.group(2), cambio.group(1))
-            if actual != nuevo:
-                cerrar()
-            actual, destino = nuevo, cambio.group(3)
+            actual = (cambio.group(2), cambio.group(1))
+            por_puerto[cambio.group(3).rsplit(":", 1)[-1]] = actual
         inicio = FAKENET_HTTP_START.search(linea)
         if inicio:
-            cerrar()
-            peticion = {"hora": hora, "pid": actual[0], "proceso": actual[1], "metodo": inicio.group(2).upper(),
-                        "host": None, "ruta": None, "agente": None, "esquema": "https" if inicio.group(1) == "443" else "http"}
+            cerrar(inicio.group(1))
+            nueva(inicio.group(1), inicio.group(2).upper(), hora)
         pedido = FAKENET_HTTP_REQ.search(linea)
         if pedido:
-            if peticion is not None and peticion["ruta"] and (peticion["metodo"], peticion["ruta"]) != (pedido.group(2).upper(), pedido.group(3)):
-                cerrar()
-            if peticion is None:
-                peticion = {"hora": hora, "pid": actual[0], "proceso": actual[1], "metodo": pedido.group(2).upper(),
-                            "host": None, "ruta": None, "agente": None, "esquema": "https" if pedido.group(1) == "443" else "http"}
-            peticion["metodo"] = pedido.group(2).upper()
-            peticion["ruta"] = pedido.group(3)
+            puerto = pedido.group(1)
+            if puerto in peticiones and peticiones[puerto]["ruta"] is not None:  # cada línea de petición es una petición nueva (la de «Received» no trae ruta)
+                cerrar(puerto)
+            if puerto not in peticiones:
+                nueva(puerto, pedido.group(2).upper(), hora)
+            peticiones[puerto]["metodo"] = pedido.group(2).upper()
+            peticiones[puerto]["ruta"] = pedido.group(3)
         cabecera = FAKENET_HTTP_HEADER.search(linea)
-        if cabecera and peticion is not None:
-            campo, valor = cabecera.group(1).lower(), cabecera.group(2).strip()
+        if cabecera and cabecera.group(1) in peticiones:
+            campo, valor = cabecera.group(2).lower(), cabecera.group(3).strip()
             if campo == "host":
-                peticion["host"] = valor
+                peticiones[cabecera.group(1)]["host"] = valor
             elif campo == "user-agent":
-                peticion["agente"] = valor
-    cerrar()
+                peticiones[cabecera.group(1)]["agente"] = valor
+    for puerto in list(peticiones):
+        cerrar(puerto)
     hosts = [entrada["dominio"] for entrada in dns] + [entrada["host"] for entrada in http if entrada.get("host")]
     return dns, http, hosts, urls, recortado
 

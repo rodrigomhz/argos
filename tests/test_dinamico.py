@@ -797,6 +797,35 @@ with (fakenet_carpeta / "fakenet.log").open("a", encoding="utf-8") as registro:
                    "11/03/26 05:16:51 PM [    HTTPListener80] Host: remany-prueba.example\n")
 r = dinamico.informe(fakenet_carpeta)
 assert [p["metodo"] for p in r["fakenet"]["http"]] == ["GET", "POST"] and r["fakenet"]["http"][1]["ruta"] == "/gate.php", r["fakenet"]
+# Registro REAL (VM, 2026-11-03, con remany-arp-prueba.cmd): un proceso de nombre con espacios («program name unknown») pide el 443 y los oyentes del 80 y del 443
+# escriben mezclados. Antes, la activación de Windows (SLSSoapClient) salía como petición de curl; ahora cada petición va con quien pidió el puerto de su oyente
+real_carpeta = noriben_json(tmp / "inf-fakenet-real", [evento_proceso("cmd.exe", "6056", ORDEN_RAIZ, "2776"), evento_proceso("cmd.exe", "6056", ORDEN_RAIZ, "2140")])
+(real_carpeta / "fakenet.log").write_text("\n".join(f"11/03/26 11:42:5{s} PM [{c}] {t}" for s, c, t in (
+    ("4", "          Diverter", "curl.exe (2776) requested TCP 198.51.100.7:80"),
+    ("4", "    HTTPListener80", "  POST /gate.php HTTP/1.1"), ("4", "    HTTPListener80", "  Host: 198.51.100.7"), ("4", "    HTTPListener80", "  User-Agent: curl/8.8.0"),
+    ("4", "    HTTPListener80", "b'  dato=hola'"), ("4", "    HTTPListener80", "Storing HTTP POST headers and data to http_20261103_234254.txt."),
+    ("4", "          Diverter", "curl.exe (2140) requested TCP 127.0.0.1:63521"), ("4", "          Diverter", "curl.exe (2140) requested TCP 192.0.2.123:80"),
+    ("4", "    HTTPListener80", "  GET /ruta/prueba?x=1 HTTP/1.1"), ("4", "    HTTPListener80", "  Host: remany-prueba.example"),
+    ("4", "    HTTPListener80", "  User-Agent: remany-prueba/1.0"),
+    ("5", "          Diverter", "program name unknown (3792) requested TCP 192.0.2.123:443"),
+    ("6", "   HTTPListener443", "  POST /SLActivateProduct/SLActivateProduct.asmx?configextension=Retail HTTP/1.1"),
+    ("6", "   HTTPListener443", "  User-Agent: SLSSoapClient"), ("6", "   HTTPListener443", "  Host: activation-v2.sls.microsoft.com"),
+    ("8", "          Diverter", "svchost.exe (1592) requested TCP 192.0.2.123:80"),
+    ("8", "    HTTPListener80", "  GET /connecttest.txt HTTP/1.1"),
+    ("8", "   HTTPListener443", "  GET /config/v1/EdgeUpdate/1.3.185.27 HTTP/1.1"),  # el 443 de antes sigue escribiendo, mezclado con el 80
+    ("8", "    HTTPListener80", "  Host: www.msftconnecttest.com"), ("8", "   HTTPListener443", "  User-Agent: Microsoft Edge Update/1.3.185.27;winhttp"),
+)) + "\n", encoding="utf-8")
+r = dinamico.informe(real_carpeta)
+assert [(p["pid"], p["metodo"], p["url"], p["agente"]) for p in r["fakenet"]["http"]] == [
+    ("2776", "POST", "http://198.51.100.7/gate.php", "curl/8.8.0"), ("2140", "GET", "http://remany-prueba.example/ruta/prueba?x=1", "remany-prueba/1.0")], r["fakenet"]
+assert not any("microsoft" in url or "msftconnecttest" in url for url in r["urls_muestra"]), r["urls_muestra"]
+# Si otro proceso pide otro puerto entre medias, la petición del 80 sigue siendo de quien pidió el 80 (con «el último Diverter» se perdía)
+(real_carpeta / "fakenet.log").write_text(
+    "11/03/26 11:43:00 PM [          Diverter] curl.exe (2140) requested TCP 192.0.2.123:80\n"
+    "11/03/26 11:43:00 PM [          Diverter] otro.exe (9999) requested TCP 192.0.2.123:443\n"
+    "11/03/26 11:43:00 PM [    HTTPListener80]   GET /tarde HTTP/1.1\n"
+    "11/03/26 11:43:00 PM [    HTTPListener80]   Host: tarde.example\n", encoding="utf-8")
+assert [(p["pid"], p["url"]) for p in dinamico.informe(real_carpeta)["fakenet"]["http"]] == [("2140", "http://tarde.example/tarde")]
 
 
 # Las mayúsculas de la ruta de la muestra no cuentan; la carpeta sí tiene que ser entera (ni «muestra» a secas, ni «muestra-otra», ni el lanzador son la muestra)
