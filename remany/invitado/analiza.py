@@ -53,6 +53,7 @@ NS_ETW = "{http://schemas.microsoft.com/win/2004/08/events/event}"
 FAKENET_CLAVE = b"remany"
 FAKENET_LISTO = "Capturing traffic to"  # lo que apunta su Diverter al empezar a desviar y grabar el tráfico (README de FakeNet-NG)
 FAKENET_ARRANQUE = 60  # s máximos hasta que lo apunta
+FAKENET_MAC_PUERTA = "02-00-00-00-00-01"  # MAC inventada (con el bit de «administrada localmente») para la puerta de enlace, que no existe: ver fijar_puerta
 FAKENET_PARADA = 30  # s que se le dejan antes de matarlo: FakeNet-NG 3.5 tarda en volcar el pcap al cerrar con Ctrl-C
 # Un proceso aparte manda Ctrl-C a la consola de FakeNet-NG; así el script principal no toca su propia consola (dio WinError 6)
 FAKENET_CTRL_C = (
@@ -299,6 +300,24 @@ def parar_etw(trabajo, resultados, error):
     (resultados / "etw.json").write_text(json.dumps(datos), encoding="utf-8")
 
 
+def fijar_puerta():
+    """Entrada ARP fija para la puerta de enlace de la ruta por defecto. En el segmento aislado nadie la contesta y, sin eso, lo que va a una IP de fuera no llega
+    a salir: FakeNet-NG apuntaba «Failed calling GetBestInterface» e ICMP «host inalcanzable», y no veía ni una petición; con ella, sí (medido en la VM el
+    2026-11-03). Devuelve lo que pasó, para consola.txt; nunca lanza."""
+    orden = ("$r = Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction Stop | Select-Object -First 1; "
+             "Remove-NetNeighbor -IPAddress $r.NextHop -Confirm:$false -ErrorAction SilentlyContinue; "
+             f"New-NetNeighbor -IPAddress $r.NextHop -InterfaceIndex $r.ifIndex -LinkLayerAddress {FAKENET_MAC_PUERTA} -State Permanent -ErrorAction Stop | Out-Null; "
+             "$r.NextHop")
+    try:
+        r = subprocess.run([str(SISTEMA32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", orden],
+                           capture_output=True, text=True, errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"sin ARP fijo para la puerta de enlace: {error}"
+    if r.returncode != 0:
+        return f"sin ARP fijo para la puerta de enlace: {' '.join((r.stderr or r.stdout).split())[:200]}"
+    return f"ARP fijo para la puerta de enlace {r.stdout.strip()[:60]}"
+
+
 def iniciar_fakenet(herramientas, trabajo):
     """Abre el zip cifrado de FakeNet-NG en trabajo\\fakenet y lo arranca en segundo plano. Vuelve con el proceso cuando ya desvía el tráfico; Fallo si no."""
     import pyzipper  # en la carpeta de herramientas, como para el zip de la muestra
@@ -384,6 +403,7 @@ def analizar(config, entrada, resultados):
     # Si no arranca, el análisis sigue como sin él: la muestra no recibe respuestas, y el motivo queda en consola.txt
     fakenet = None
     if config["desechable"] and config.get("red_falsa") is True:
+        marca(consola, fijar_puerta())
         try:
             fakenet = iniciar_fakenet(herramientas, trabajo)
             marca(consola, "FakeNet-NG iniciado")

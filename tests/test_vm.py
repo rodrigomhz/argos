@@ -414,6 +414,26 @@ try:
         assert "no se pudo abrir FakeNet-NG" in str(error), error
     else:
         raise AssertionError("un fakenet.zip roto tenía que fallar")
+
+    # 9c. fijar_puerta(): ARP fijo (MAC inventada, Permanent) para la puerta de enlace de la ruta por defecto, con el PowerShell de System32; nunca lanza.
+    # Con un run falso: JAMÁS el de verdad, cambiaría la tabla ARP de ESTE equipo
+    pedidas, respuesta = [], {}
+
+    def run_falso(orden, **kwargs):
+        pedidas.append(orden)
+        if isinstance(respuesta.get("lanza"), Exception):
+            raise respuesta["lanza"]
+        return subprocess.CompletedProcess(orden, respuesta.get("codigo", 0), respuesta.get("salida", ""), respuesta.get("errores", ""))
+
+    analiza.subprocess = types.SimpleNamespace(run=run_falso, TimeoutExpired=subprocess.TimeoutExpired)
+    respuesta.update(salida="192.168.249.254\r\n")
+    assert analiza.fijar_puerta() == "ARP fijo para la puerta de enlace 192.168.249.254"
+    assert Path(pedidas[0][0]) == analiza.SISTEMA32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    assert all(trozo in pedidas[0][-1] for trozo in ("Get-NetRoute -DestinationPrefix 0.0.0.0/0", "New-NetNeighbor", "-State Permanent", analiza.FAKENET_MAC_PUERTA))
+    respuesta.update(codigo=1, salida="", errores="New-NetNeighbor : No\r\n  existe   la ruta")
+    assert analiza.fijar_puerta() == "sin ARP fijo para la puerta de enlace: New-NetNeighbor : No existe la ruta"
+    respuesta["lanza"] = OSError("no hay PowerShell")
+    assert analiza.fijar_puerta() == "sin ARP fijo para la puerta de enlace: no hay PowerShell"
     analiza.subprocess = subprocess
 
     # 6. Las órdenes «remany vm crear» y «remany vm borrar» dan el motivo en una línea, sin traza
