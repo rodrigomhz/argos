@@ -3,7 +3,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from remany import estatico
+from remany import estatico, herramientas
 
 notepad = r"C:\Windows\System32\notepad.exe"
 
@@ -15,10 +15,11 @@ assert estatico._nombre_seguro("a/b/factura.pdf") == "muestra.pdf"
 # El ajuste se lee de verdad de Windows (0 preguntar, 1 enviar las seguras, 2 nunca, 3 enviar todas)
 assert estatico.consentimiento_muestras() in (0, 1, 2, 3)
 
-# Se anota cada orden externa que se lanza, para saber si se ha ejecutado MpCmdRun
+# Se anota cada orden externa que se lanza, para saber si se ha ejecutado MpCmdRun. El escaneo pasa por herramientas._lanzar (como capa y DIE: así lo cortan
+# cancelar() y cortar(), y tiene tiempo máximo), que arranca el proceso con subprocess.Popen
 lanzadas = []
 creadas = []
-lanzar = subprocess.run
+lanzar = subprocess.Popen
 
 
 def espia(orden, *args, **kwargs):
@@ -27,7 +28,7 @@ def espia(orden, *args, **kwargs):
     return lanzar(orden, *args, **kwargs)
 
 
-estatico.subprocess.run = espia
+subprocess.Popen = espia
 
 # La puerta: con 1 o 3 (Windows enviaría muestras sin preguntar) no se ejecuta MpCmdRun ni se escribe nada en el disco
 crear_carpeta = tempfile.TemporaryDirectory
@@ -70,9 +71,51 @@ with estatico.copia_temporal(b"texto inofensivo", "../../escape.txt") as copia:
 assert not copia.parent.exists() and not list(temporal.glob("remany-defender-*"))
 assert not (temporal / "escape.txt").exists() and not (temporal.parent / "escape.txt").exists()  # ni donde caería "../escape.txt" ni "../../escape.txt"
 
+subprocess.Popen = lanzar  # se acabó el espía
+
+# cancelar() (el botón «Cancelar») corta el escaneo como el de capa y DIE: _lanzar no arranca MpCmdRun y el resultado es un error, no una excepción; reanudar() lo deshace
+estatico.consentimiento_muestras = lambda: 2
+herramientas.cancelar()
+cancelado = estatico.defender(notepad)
+herramientas.reanudar()
+assert cancelado["estado"] == "error" and "cancelado" in cancelado["detalle"], cancelado
+assert estatico.defender(notepad)["estado"] == "sin amenazas"  # y el siguiente análisis escanea con normalidad
+
 # Código 2 con una amenaza nombrada en la salida (formato real de MpCmdRun, con un nombre inventado) = detectado
+lanzar_real = herramientas._lanzar
 salida = "Scanning x found 1 threats.\n\n----- Threat information -----\nThreat                  : Virus:Test/Falso\nResources               : 1 total\n"
-estatico.subprocess.run = lambda orden, *args, **kwargs: subprocess.CompletedProcess(orden, 2, stdout=salida)
+herramientas._lanzar = lambda orden, espera, env=None: (2, salida, "")
 assert estatico.defender(notepad) == {"estado": "DETECTADO", "detalle": "Virus:Test/Falso"}
+
+# El escaneo tiene tiempo máximo: con el servicio de Defender colgado, _lanzar lo mata y lanza TimeoutExpired, y el resultado es «tiempo agotado» (nadie espera para siempre)
+esperas = []
+
+
+def colgado(orden, espera, env=None):
+    esperas.append(espera)
+    raise subprocess.TimeoutExpired(orden, espera)
+
+
+herramientas._lanzar = colgado
+assert herramientas.ESPERA["defender"] >= 300  # generoso: un fichero grande o un servicio lento no deben dar un falso «tiempo agotado»
+assert estatico.defender(notepad) == {"estado": "tiempo agotado", "detalle": f"más de {herramientas.ESPERA['defender']} s"} and esperas == [herramientas.ESPERA["defender"]]
+
+# La consulta del nombre de la amenaza también pasa por _lanzar (con la carpeta en el entorno de PowerShell, no en la orden) y con su tiempo máximo; sin nombre ("") si se cuelga o se corta
+consultas = []
+
+
+def powershell_falso(orden, espera, env=None):
+    consultas.append((Path(orden[0]).name, espera, env["REMANY_CARPETA"], len(env) > 1, "remany-defender-abc" not in orden[-1]))
+    return 0, "  Trojan:Win32/Falso \n", ""
+
+
+herramientas._lanzar = powershell_falso
+assert estatico._amenaza_registrada("remany-defender-abc") == "Trojan:Win32/Falso"
+assert consultas == [("powershell", herramientas.ESPERA["amenaza"], "remany-defender-abc", True, True)], consultas  # el entorno de remAny más la carpeta, y el valor de la carpeta no va dentro de la orden
+herramientas._lanzar = colgado
+assert estatico._amenaza_registrada("x") == ""
+herramientas._lanzar = lambda orden, espera, env=None: (_ for _ in ()).throw(OSError("análisis cancelado"))
+assert estatico._amenaza_registrada("x") == ""
+herramientas._lanzar = lanzar_real
 
 print("OK")

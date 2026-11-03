@@ -92,6 +92,7 @@ def analizar(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
     avisar(indice, parte, valor), si se da, se llama primero con ("nombre", nombre) y después en cuanto cada parte está lista, de la
     barata a la cara: identificacion, en_linea, pe, firma, suplantacion, defender, yara, ember, die, capa y veredicto (indice es la posición del
     fichero en la lista que se devuelve). ErrorAnalisis si la contraseña es mala o el zip está roto. partes: ver informes().
+    Si avisar lanza una excepción, el análisis se interrumpe y esta sube tal cual (la ventana cancela así, entre una parte y la siguiente).
     """
     return list(informes(ruta, clave, sin_red, secciones, avisar, partes))
 

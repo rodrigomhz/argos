@@ -15,7 +15,9 @@ EJECUTABLES = {"die": "diec.exe"}
 # DIE (medido con notepad.exe): 0,8 s en caliente, 26 s la primera vez tras descargarla.
 # capa (medido con notepad.exe): 124 s la primera vez, porque construye su caché de reglas, y 89 s en caliente.
 # ponytail: 180 s es margen de 1,45x sobre el peor caso medido y un ejecutable grande puede pasarse (saldría «tiempo agotado»). Mejorar: en la interfaz del hito 5, correrlo en segundo plano y sin tope
-ESPERA = {"capa": 180, "die": 90}
+# defender (el escaneo de MpCmdRun) y amenaza (la consulta del nombre de la amenaza, que reintenta hasta 10 s dentro de PowerShell) no tenían tope: con el servicio de Defender colgado, remAny esperaba para siempre
+# ponytail: 600 s y 120 s son márgenes a ojo, sin medir el peor caso (notepad.exe: ~1 s); un fichero enorme podría pasarse (saldría «tiempo agotado»)
+ESPERA = {"capa": 180, "die": 90, "defender": 600, "amenaza": 120}
 # Lo que DIE dice del fichero y remAny enseña: tipo en su JSON → etiqueta
 TIPOS_DIE = {"compiler": "compilador", "language": "lenguaje", "packer": "empaquetador"}
 
@@ -43,10 +45,11 @@ def datos_capa():
     return (reglas, firmas) if reglas.is_dir() and firmas.is_dir() else None
 
 
-# Los procesos que _lanzar tiene en marcha. Cerrar la ventana a medias de un análisis los corta con cortar(): sin eso capa seguiría hasta su tiempo máximo (180 s)
+# Los procesos que _lanzar tiene en marcha. Cerrar la ventana a medias de un análisis los corta con cortar(), y el botón «Cancelar» con cancelar(): sin eso capa seguiría hasta su tiempo máximo (180 s)
 _en_marcha = set()
 _cortado = False  # tras cortar() no se lanza nada más: el hilo del análisis seguiría con la herramienta siguiente (capa después de DIE) con la ventana ya cerrada
-_cerrojo = threading.Lock()  # protege _en_marcha y _cortado, y hace que «mirar _cortado y arrancar» no se cruce con cortar()
+_cancelado = False  # lo mismo tras cancelar() (el usuario pulsó «Cancelar»), pero hasta reanudar(): la ventana sigue abierta y el siguiente análisis tiene que poder lanzar herramientas
+_cerrojo = threading.Lock()  # protege _en_marcha, _cortado y _cancelado, y hace que «mirar _cortado y arrancar» no se cruce con cortar() ni con cancelar()
 
 
 def _matar(proceso):
@@ -64,20 +67,42 @@ def cortar():
             _matar(proceso)
 
 
+def cancelar():
+    """Mata los procesos en marcha y no deja lanzar más (OSError) hasta reanudar(). Es la del botón «Cancelar»: reversible, a diferencia de cortar(), porque remAny sigue vivo."""
+    global _cancelado
+    with _cerrojo:  # con el cerrojo, por lo mismo que cortar()
+        _cancelado = True
+        for proceso in _en_marcha:
+            _matar(proceso)
+
+
+def reanudar():
+    """Deshace cancelar(): se llama cuando el análisis cancelado ya terminó, para que el siguiente (u otra tarea, como recomponer) pueda lanzar herramientas."""
+    global _cancelado
+    with _cerrojo:
+        _cancelado = False
+
+
 def cortado():
     """True si cortar() ya se llamó: lo que siga (una recomposición, otro análisis) debe parar en el siguiente paso."""
     with _cerrojo:
         return _cortado
 
 
-def _lanzar(orden, espera):
-    """(código de salida, salida, errores) de la orden (lista: programa y argumentos), como proceso aparte y sin shell. TimeoutExpired si tarda más de espera."""
+def _lanzar(orden, espera, env=None):
+    """(código de salida, salida, errores) de la orden (lista: programa y argumentos), como proceso aparte y sin shell. TimeoutExpired si tarda más de espera.
+
+    Por aquí pasa todo lo externo del análisis estático (capa, DIE, el escaneo de Defender y la consulta del nombre de su amenaza), para que cortar() y cancelar() lo alcancen.
+    env: el entorno del proceso (None: el de remAny).
+    """
     with _cerrojo:
         if _cortado:
             raise OSError("remAny se está cerrando")
+        if _cancelado:
+            raise OSError("análisis cancelado")
         proceso = subprocess.Popen(
             orden,  # lista y sin shell: la ruta del fichero va como argumento suelto y un nombre raro no puede colar órdenes
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", creationflags=SIN_VENTANA,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", creationflags=SIN_VENTANA, env=env,
         )
         _en_marcha.add(proceso)
     with proceso:

@@ -3,6 +3,7 @@
 # No usa la red ni escribe en tu remany-datos)
 import atexit
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -162,6 +163,61 @@ assert herramientas._en_marcha == set()
 assert herramientas._correr("capa", dormir, lambda salida: {}) == {"estado": "error", "detalle": "no se pudo lanzar: remAny se está cerrando"}
 herramientas._cortado = False  # solo para que el resto de las pruebas puedan lanzar procesos
 print(f"cortar(): {len(pids)} procesos (lanzador e intérprete) muertos en {time.monotonic() - inicio:.1f} s")
+
+# 2b3. cancelar() (el botón «Cancelar»): mata lo que hay en marcha igual que cortar(), y no deja lanzar nada más... hasta reanudar(): remAny sigue vivo y el siguiente análisis
+# tiene que poder lanzar herramientas (con cortar() no, a propósito)
+assert herramientas._en_marcha == set() and herramientas._cancelado is False
+salida_lanzar = []
+hilo_lanzar = threading.Thread(target=lambda: salida_lanzar.append(herramientas._lanzar(dormir, 120)), daemon=True)
+hilo_lanzar.start()
+limite = time.monotonic() + 15
+while not herramientas._en_marcha and time.monotonic() < limite:
+    time.sleep(0.05)
+(en_marcha,) = herramientas._en_marcha
+pids = [en_marcha.pid]
+while not hijos_de(en_marcha.pid) and time.monotonic() < limite:
+    time.sleep(0.2)
+pids += hijos_de(en_marcha.pid)
+assert all(vive(pid) for pid in pids), pids
+inicio = time.monotonic()
+herramientas.cancelar()
+hilo_lanzar.join(15)
+assert not hilo_lanzar.is_alive() and time.monotonic() - inicio < 15, "_lanzar no volvió tras cancelar()"
+assert salida_lanzar and salida_lanzar[0][0] != 0 and herramientas._en_marcha == set()
+assert not any(vive(pid) for pid in pids), [pid for pid in pids if vive(pid)]  # ni el lanzador ni su hijo
+assert herramientas._cancelado is True and herramientas._cortado is False  # no es lo mismo que cortar(): esta no cierra la puerta para siempre
+try:
+    herramientas._lanzar(dormir, 5)
+    raise AssertionError("tras cancelar() no debía lanzarse nada")
+except OSError as error:
+    assert "cancelado" in str(error) and "cerrando" not in str(error), error
+assert herramientas._en_marcha == set()
+# y las herramientas lo cuentan como un fallo normal, sin excepción (el análisis que sigue vivo en su hilo termina rápido, y la ventana descarta lo que salga)
+assert herramientas._correr("capa", dormir, lambda salida: {}) == {"estado": "error", "detalle": "no se pudo lanzar: análisis cancelado"}
+# reanudar() deshace cancelar(): lanza con normalidad. Cancelar sin nada en marcha solo cierra la puerta, y es idempotente
+herramientas.reanudar()
+assert herramientas._cancelado is False and herramientas._lanzar([sys.executable, "-c", "pass"], 30)[0] == 0
+herramientas.cancelar()
+herramientas.cancelar()
+assert herramientas._cancelado is True and herramientas._en_marcha == set()
+herramientas.reanudar()
+assert herramientas._lanzar([sys.executable, "-c", "pass"], 30)[0] == 0
+# reanudar() NO deshace cortar() (el cierre de la ventana es irreversible), y cortar() tampoco se confunde con cancelar()
+herramientas.cortar()
+herramientas.reanudar()
+try:
+    herramientas._lanzar(dormir, 5)
+    raise AssertionError("reanudar() no debe deshacer cortar()")
+except OSError as error:
+    assert "cerrando" in str(error), error
+assert herramientas._cortado is True and herramientas._cancelado is False
+herramientas._cortado = False  # solo para que el resto de las pruebas puedan lanzar procesos
+print(f"cancelar(): {len(pids)} procesos (lanzador e intérprete) muertos en {time.monotonic() - inicio:.1f} s; reanudar() deja lanzar de nuevo")
+
+# _lanzar pasa el entorno que se le da (la consulta del nombre de la amenaza lleva la carpeta en una variable) y, sin él, el de remAny
+codigo, salida, errores = herramientas._lanzar([sys.executable, "-I", "-c", "import os; print(os.environ.get('REMANY_PRUEBA', 'sin variable'))"], 30, env={**os.environ, "REMANY_PRUEBA": "hola"})
+assert (codigo, salida.strip()) == (0, "hola"), (codigo, salida, errores)
+assert herramientas._lanzar([sys.executable, "-I", "-c", "import os; print(os.environ.get('REMANY_PRUEBA', 'sin variable'))"], 30)[1].strip() == "sin variable"
 
 # 2c.Un fichero que viene de un zip necesita copia en disco (estatico.copia_temporal): con el envío automático de muestras activado (1 o 3) no se escribe NADA
 # y Defender, capa y DIE lo dicen (SinCopia); si Defender bloquea la copia, también lo dicen en vez de fallar

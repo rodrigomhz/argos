@@ -89,8 +89,10 @@ NOMBRES_DE_REMANY = ("analiza.py", "config.json")
 # El Id del Espacio aislado que remAny tiene en marcha, y si ya no se deja arrancar otro: cortar() los usa al cerrar la ventana a medias de un análisis
 _instancia = None
 _cortado = False
-_cerrojo = threading.Lock()  # protege _instancia y _cortado; analizar() lo tiene cogido durante «wsb start» (de ~5 s a ARRANQUE s medidos), así que cortar() nunca se cruza con una instancia a medio crear
+_cancelado = False  # lo mismo con cancelar() (el botón «Cancelar»), pero hasta reanudar(): el análisis en marcha acaba como «cancelado» y el siguiente tiene que poder arrancar
+_cerrojo = threading.Lock()  # protege _instancia, _cortado y _cancelado; analizar() lo tiene cogido durante «wsb start» (de ~5 s a ARRANQUE s medidos), así que cortar() y cancelar() nunca se cruzan con una instancia a medio crear
 CERRANDO = "remAny se está cerrando: no se arranca otro Espacio aislado"
+CANCELADO = "cancelado por el usuario"  # el motivo del estado «cancelado» de analizar()
 
 SIN_SANDBOX = (
     "no está disponible el Espacio aislado de Windows (Windows Sandbox), que necesita la orden wsb.exe de Windows 11 24H2 o posterior, en edición "
@@ -235,12 +237,14 @@ def _leer_fin(resultados):
 
 
 def _esperar(id_, resultados, maximo):
-    """(estado, motivo) del análisis: lo de fin.json, o «sin respuesta» si el Espacio aislado desapareció sin él, o «tiempo agotado»."""
+    """(estado, motivo) del análisis: lo de fin.json, o «sin respuesta» si el Espacio aislado desapareció sin él, «tiempo agotado», o «cancelado» si se llamó a cancelar()."""
     # ponytail: la carpeta de resultados es escribible desde dentro mientras corre la muestra, así que una muestra que sepa de remAny puede escribir un fin.json
     # falso antes de tiempo (remAny esperaría la gracia y pararía con los registros a medias) o llenar el disco del anfitrión. Mejorar: compartir resultados
     # solo al final con `wsb share`, o una cuota
     limite = time.monotonic() + maximo
     while time.monotonic() < limite:
+        if _cancelado:  # antes que fin.json: lo que se cancela se da por cancelado aunque el invitado acabara justo entonces
+            return "cancelado", CANCELADO
         fin = _leer_fin(resultados)
         if fin:
             return fin
@@ -311,6 +315,24 @@ def cortar():
         _parar(id_, 0)  # sin gracia: ya no hay a quién esperar
 
 
+def cancelar():
+    """Para el Espacio aislado que remAny tenga en marcha y hace que analizar() acabe como «cancelado» (y no arranque otro) hasta reanudar(). Como cortar(), pero reversible:
+    es la del botón «Cancelar» y remAny sigue vivo. Vuelve cuando la instancia ya no existe (o ErrorDinamico si no hubo manera)."""
+    global _cancelado
+    with _cerrojo:  # si analizar() está en mitad de «wsb start», esto espera a que termine: la instancia que cree ya tendrá su Id apuntado y se para aquí
+        _cancelado = True
+        id_ = _instancia
+    if id_ is not None:
+        _parar(id_, 0)  # sin gracia: ya no hay a quién esperar
+
+
+def reanudar():
+    """Deshace cancelar(): se llama cuando el análisis cancelado ya acabó, para que el siguiente pueda arrancar un Espacio aislado."""
+    global _cancelado
+    with _cerrojo:
+        _cancelado = False
+
+
 def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
     """Ejecuta `fichero` en un Espacio aislado nuevo y devuelve {"resultados": carpeta, "estado": ..., "motivo": ...}.
 
@@ -320,7 +342,8 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
     esperar a que se apague y, si no se apaga, pararlo). Si lanza una excepción, el Espacio aislado se para igualmente.
     estado: «ok» o «error» (lo dice el script del invitado en fin.json), «sin respuesta» (el Espacio aislado se cerró sin dejarlo) o
     «tiempo agotado» (pasaron tiempo + MARGEN segundos, o `maximo` si se da). Si en esos dos casos fin.json aparece una vez parado el Espacio aislado (la carpeta
-    compartida tarda en verse), valen su estado y su motivo, con la nota de que llegó tarde. ErrorDinamico si no se pudo ni arrancar (ni parar lo que «wsb start»
+    compartida tarda en verse), valen su estado y su motivo, con la nota de que llegó tarde. «cancelado» si se llamó a cancelar() antes de que acabara (no arranca nada, o
+    el Espacio aislado ya está parado; la carpeta de resultados se queda como está: no se borra nada). ErrorDinamico si no se pudo ni arrancar (ni parar lo que «wsb start»
     dejara a medias) o si cortar() ya se llamó.
     """
     global _instancia
@@ -340,10 +363,12 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
         preparar_entrada(Path(entrada), fichero, clave, tiempo)
         if aviso:
             aviso("arrancando")
-        with _cerrojo:  # «mirar _cortado, arrancar y apuntar el Id» sin que cortar() se cruce (ver cortar)
+        with _cerrojo:  # «mirar _cortado y _cancelado, arrancar y apuntar el Id» sin que cortar() ni cancelar() se crucen (ver cortar)
             if _cortado:
                 resultados.rmdir()
                 raise ErrorDinamico(CERRANDO)
+            if _cancelado:  # cancelado antes de arrancar nada: no hay Espacio aislado que parar, y la carpeta de resultados se queda como está
+                return {"resultados": resultados, "estado": "cancelado", "motivo": CANCELADO}
             try:
                 id_ = _instancia = _arrancar(configuracion(herramientas.INVITADO, entrada, resultados), en_marcha)
             except ErrorDinamico:
@@ -355,13 +380,16 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
         gracia = 0
         try:
             codigo, salida, errores = _wsb("connect", "--id", id_, "--raw")  # abre la ventana; sin esta conexión no hay inicio de sesión y no corre el script
-            if codigo != 0:
+            if codigo == 0:
+                if aviso:
+                    aviso("ejecutando")
+                estado, motivo = _esperar(id_, resultados, maximo or tiempo + MARGEN)
+                if estado in ("ok", "error"):
+                    gracia = GRACIA
+            elif _cancelado:  # cancelar() paró la instancia (recién nacida) antes de que se pudiera conectar: no es un fallo
+                estado, motivo = "cancelado", CANCELADO
+            else:
                 raise ErrorDinamico(f"no se pudo conectar al Espacio aislado: {(errores or salida).strip()}")
-            if aviso:
-                aviso("ejecutando")
-            estado, motivo = _esperar(id_, resultados, maximo or tiempo + MARGEN)
-            if estado in ("ok", "error"):
-                gracia = GRACIA
         finally:  # también con un error o un Ctrl-C: nunca queda una instancia abandonada
             try:
                 if aviso:
@@ -370,7 +398,9 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
                 _parar(id_, gracia)
                 with _cerrojo:
                     _instancia = None  # solo si se paró: si _parar no pudo, cortar() aún lo intentará al cerrar la ventana
-    if estado in ("tiempo agotado", "sin respuesta"):  # la carpeta compartida puede tardar en mostrar en el anfitrión lo que el invitado ya escribió (medido: fin.json «ok» y todo lo demás a 3 s del límite)
+    if _cancelado:  # también si el invitado acabó justo antes de que llegara cancelar(): lo que se cancela se da por cancelado
+        estado, motivo = "cancelado", CANCELADO
+    elif estado in ("tiempo agotado", "sin respuesta"):  # la carpeta compartida puede tardar en mostrar en el anfitrión lo que el invitado ya escribió (medido: fin.json «ok» y todo lo demás a 3 s del límite)
         fin = _leer_fin(resultados)
         if fin:
             tarde = f"fin.json llegó tarde, cuando remAny ya había dado el análisis por «{estado}» ({motivo})"

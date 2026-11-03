@@ -497,6 +497,111 @@ dinamico._cortado = False
 dinamico.ESPERA_NUEVAS = ESPERA_NUEVAS_REAL
 cerradas.clear()
 
+# 5a-quinquies. cancelar() (el botón «Cancelar» de la ventana): como cortar(), para el Espacio aislado que haya y hace que analizar() acabe como «cancelado» sin arrancar otro, pero es
+# reversible: reanudar() deja que el siguiente análisis arranque con normalidad. La carpeta de resultados se queda como está: no se borra nada
+assert dinamico._cancelado is False and dinamico._cortado is False
+# sin nada en marcha solo cierra la puerta (no toca wsb); el análisis siguiente no arranca nada y termina como cancelado, con su carpeta de resultados ahí...
+wsb = dinamico._wsb = WsbFalso()
+dinamico.cancelar()
+assert wsb.llamadas == [] and dinamico._cancelado is True and dinamico._cortado is False
+resultado = dinamico.analizar(zip_cualquiera, "prueba", 30)
+assert resultado["estado"] == "cancelado" and resultado["motivo"] == dinamico.CANCELADO, resultado
+assert "start" not in wsb.llamadas and "connect" not in wsb.llamadas and resultado["resultados"].is_dir(), wsb.llamadas
+# ...hasta reanudar(), que lo deja como estaba: el siguiente análisis arranca con normalidad
+dinamico.reanudar()
+assert dinamico._cancelado is False
+resultado = dinamico.analizar(zip_cualquiera, "prueba", 30)
+assert resultado["estado"] == "ok" and wsb.llamadas.count("start") == 1 and not wsb.vivo, wsb.llamadas
+# cancelar() justo antes de «wsb start» (el aviso «arrancando» va antes): no arranca nada
+wsb = dinamico._wsb = WsbFalso()
+resultado = dinamico.analizar(zip_cualquiera, "prueba", 30, aviso=lambda fase: dinamico.cancelar() if fase == "arrancando" else None)
+assert resultado["estado"] == "cancelado" and "start" not in wsb.llamadas and "stop" not in wsb.llamadas, (resultado, wsb.llamadas)
+dinamico.reanudar()
+
+# ...con un Espacio aislado en marcha (el invitado sigue ejecutando la muestra y ya dejó algo): cancelar() lo para con «wsb stop», cierra su ventana y vuelve cuando ya no existe
+dentro_c, seguir_c = threading.Event(), threading.Event()
+
+
+def quedarse_c(resultados):
+    (resultados / "Noriben_parcial.txt").write_text("a medias")
+    dentro_c.set()
+    assert seguir_c.wait(10), "el test no soltó al invitado"
+
+
+wsb = dinamico._wsb = WsbFalso(apaga_solo=False, escribir=quedarse_c)
+cerradas.clear()
+hilo, salida_hilo = en_hilo(zip_cualquiera, "prueba", 30)
+assert dentro_c.wait(10) and dinamico._instancia == ID
+dinamico.cancelar()
+assert wsb.llamadas.count("stop") == 1 and not wsb.vivo and cerradas == [ID], (wsb.llamadas, cerradas)  # cuando cancelar() vuelve, la máquina ya no existe
+dinamico.cancelar()  # dos cancelaciones valen lo mismo que una: no hay nada más que parar
+assert wsb.llamadas.count("stop") == 1
+seguir_c.set()
+hilo.join(10)
+assert not hilo.is_alive() and salida_hilo[0]["estado"] == "cancelado" and dinamico._instancia is None, salida_hilo  # acaba solo, sin esperar al tiempo máximo
+carpeta_cancelada = salida_hilo[0]["resultados"]
+assert (carpeta_cancelada / "Noriben_parcial.txt").read_text() == "a medias"  # lo grabado hasta entonces se queda: no se borra nada
+assert wsb.llamadas.count("stop") == 1 and wsb.llamadas.count("start") == 1  # ni una segunda parada ni otra instancia
+resultado = dinamico.analizar(zip_cualquiera, "prueba", 30)
+assert resultado["estado"] == "cancelado" and wsb.llamadas.count("start") == 1  # sigue cancelado hasta reanudar()
+dinamico.reanudar()
+wsb = dinamico._wsb = WsbFalso()
+resultado = dinamico.analizar(zip_cualquiera, "prueba", 30)  # y después de reanudar, el siguiente arranca normal, en una carpeta nueva y sin tocar la cancelada
+assert resultado["estado"] == "ok" and wsb.llamadas.count("start") == 1 and not wsb.vivo and resultado["resultados"] != carpeta_cancelada, wsb.llamadas
+assert (carpeta_cancelada / "Noriben_parcial.txt").is_file()
+
+# ...y si cancelar() llega a mitad de «wsb start» espera a que termine (el cerrojo) y para la instancia que acaba de nacer: analizar() acaba cancelado, no con un error de conexión
+en_start, soltar_start, conectar = threading.Event(), threading.Event(), threading.Event()
+wsb = dinamico._wsb = WsbLento(apaga_solo=False)
+cerradas.clear()
+hilo, salida_hilo = en_hilo(zip_cualquiera, "prueba", 30)
+assert en_start.wait(10)
+cancelador = threading.Thread(target=dinamico.cancelar)
+cancelador.start()
+cancelador.join(0.5)
+assert cancelador.is_alive() and "stop" not in wsb.llamadas  # esperando al cerrojo: aún no hay Id que parar
+soltar_start.set()
+cancelador.join(10)
+assert not cancelador.is_alive() and not wsb.vivo and wsb.llamadas.count("stop") == 1 and cerradas == [ID], (wsb.llamadas, cerradas)
+conectar.set()  # «wsb connect» sobre una máquina ya parada falla, y eso no es un error: se canceló
+hilo.join(10)
+assert not hilo.is_alive() and salida_hilo[0]["estado"] == "cancelado", salida_hilo
+assert dinamico._instancia is None and wsb.llamadas.count("stop") == 1
+dinamico.reanudar()
+
+# ...si el invitado acabó bien (fin.json «ok») y cancelar() llega mientras se apaga, lo que se cancela se da por cancelado
+wsb = dinamico._wsb = WsbFalso(apaga_solo=False)
+resultado = dinamico.analizar(zip_cualquiera, "prueba", 30, aviso=lambda fase: dinamico.cancelar() if fase == "apagando" else None)
+assert resultado["estado"] == "cancelado" and not wsb.vivo and wsb.llamadas.count("stop") == 1, (resultado, wsb.llamadas)
+dinamico.reanudar()
+
+# ...y si no hay manera de pararlo, ErrorDinamico con cómo hacerlo a mano: nunca en silencio (y el cancelado se deshace con reanudar())
+wsb = dinamico._wsb = WsbQueNoPara(vivo_antes=True)
+dinamico._instancia = ID  # como si analizar() la hubiera arrancado
+try:
+    dinamico.cancelar()
+    raise AssertionError("una instancia que no se para debía dar error")
+except dinamico.ErrorDinamico as error:
+    assert f"wsb stop --id {ID}" in str(error) and "páralo a mano" in str(error), error
+dinamico._instancia = None
+dinamico.reanudar()
+
+# cancelar() no es cortar(): no cierra la puerta del cierre de la ventana, y reanudar() no deshace cortar() (que es irreversible a propósito)
+wsb = dinamico._wsb = WsbFalso()
+dinamico.cancelar()
+assert dinamico._cancelado is True and dinamico._cortado is False
+dinamico.reanudar()
+dinamico.cortar()
+dinamico.reanudar()
+try:
+    dinamico.analizar(zip_cualquiera, "prueba", 30)
+    raise AssertionError("reanudar() no debía deshacer cortar()")
+except dinamico.ErrorDinamico as error:
+    assert "cerrando" in str(error), error
+assert dinamico._cortado is True and dinamico._cancelado is False and wsb.llamadas == []
+dinamico._cortado = False
+cerradas.clear()
+
 
 # 5a-quater. fin.json que llega tarde: la carpeta compartida puede tardar en mostrarse en el anfitrión (medido: el invitado terminó bien, con fin.json «ok», a 3 s del límite
 # y remAny lo dio por «tiempo agotado»). Si tras la espera ya está, valen su estado y su motivo, con la nota de que llegó tarde

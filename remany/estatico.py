@@ -14,7 +14,7 @@ import pefile
 import pyzipper
 import yara_x
 
-from remany import DATOS
+from remany import DATOS, herramientas
 
 ARQUITECTURAS = {0x14C: "x86 (32 bits)", 0x8664: "x64 (64 bits)", 0xAA64: "ARM64"}
 # Por encima de esto, una sección parece comprimida o cifrada: indicio de empaquetado
@@ -126,6 +126,8 @@ ESTADOS_FIRMA = {
 
 def verificar_firma(ruta):
     """Pregunta a Windows (Get-AuthenticodeSignature) si el fichero está firmado, por quién y si la firma es válida."""
+    # ponytail: ni esto ni consentimiento_muestras pasan por herramientas._lanzar (tardan unos segundos): cancelar() no los corta, y el análisis cancelado se nota cuando acaba cada uno, y
+    # tampoco tienen tiempo máximo. Mejorar: lanzarlos por _lanzar como el escaneo de Defender
     # La ruta va en una variable de entorno y no dentro de la orden, para que un nombre raro no pueda inyectar código
     orden = (
         "$s = Get-AuthenticodeSignature -LiteralPath $env:REMANY_RUTA; "
@@ -218,21 +220,24 @@ def _puerta():
 
 def _escanear(ruta):
     """Escanea un fichero con MpCmdRun (la orden de Defender); -DisableRemediation: no borra ni pone en cuarentena nada."""
-    # ponytail: sin timeout; si el servicio de Defender se cuelga, remAny espera. Mejorar: timeout= y tratar TimeoutExpired como error
+    # Por herramientas._lanzar, como capa y DIE: cancelar() y cortar() lo matan, y pasado su tiempo máximo se da por colgado
     # abspath: MpCmdRun no entiende rutas relativas (falla con 0x80508023)
-    # errors="replace": la salida va en la página de códigos de la consola y solo leemos su parte ASCII
-    r = subprocess.run(
-        [str(MPCMDRUN), "-Scan", "-ScanType", "3", "-File", os.path.abspath(ruta), "-DisableRemediation"],
-        capture_output=True, text=True, errors="replace", creationflags=SIN_VENTANA,
-    )
-    if r.returncode == 0:
+    # _lanzar decodifica en UTF-8 con errors="replace": la salida va en la página de códigos de la consola y solo leemos su parte ASCII
+    espera = herramientas.ESPERA["defender"]
+    try:
+        codigo, salida, _ = herramientas._lanzar([str(MPCMDRUN), "-Scan", "-ScanType", "3", "-File", os.path.abspath(ruta), "-DisableRemediation"], espera)
+    except subprocess.TimeoutExpired:
+        return {"estado": "tiempo agotado", "detalle": f"más de {espera} s"}
+    except OSError as error:  # ni arranca, o se canceló el análisis o se cerró la ventana
+        return {"estado": "error", "detalle": f"no se pudo lanzar MpCmdRun: {error}"}
+    if codigo == 0:
         return {"estado": "sin amenazas", "detalle": ""}
     # El código 2 también lo da MpCmdRun cuando falla (p. ej. si el fichero no existe): solo es una amenaza si su salida la nombra
-    amenaza = re.search(r"^Threat\s*:\s*(.+)$", r.stdout, re.MULTILINE)
-    if r.returncode == 2 and amenaza:
+    amenaza = re.search(r"^Threat\s*:\s*(.+)$", salida, re.MULTILINE)
+    if codigo == 2 and amenaza:
         return {"estado": "DETECTADO", "detalle": amenaza.group(1).strip()}
-    ultima_linea = " ".join(r.stdout.strip().splitlines()[-1:])
-    return {"estado": "error", "detalle": f"MpCmdRun devolvió el código {r.returncode}: {ultima_linea}"}
+    ultima_linea = " ".join(salida.strip().splitlines()[-1:])
+    return {"estado": "error", "detalle": f"MpCmdRun devolvió el código {codigo}: {ultima_linea}"}
 
 
 def defender(ruta, puerta=True):
@@ -256,10 +261,13 @@ def _amenaza_registrada(carpeta):
         "$d = Get-MpThreatDetection | Where-Object { $_.Resources -like ('*' + $env:REMANY_CARPETA + '*') } | Select-Object -First 1; "
         "if ($d) { (Get-MpThreat -ThreatID $d.ThreatID).ThreatName; break }; Start-Sleep -Seconds 1 }"
     )
-    return subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", orden],
-        capture_output=True, text=True, env={**os.environ, "REMANY_CARPETA": carpeta}, creationflags=SIN_VENTANA,
-    ).stdout.strip()
+    # Por herramientas._lanzar, como el escaneo: se corta al cancelar o cerrar la ventana y tiene su tiempo máximo. Sin nombre ("") si no llega a dar uno
+    try:
+        return herramientas._lanzar(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", orden], herramientas.ESPERA["amenaza"], env={**os.environ, "REMANY_CARPETA": carpeta},
+        )[1].strip()
+    except (subprocess.TimeoutExpired, OSError):  # colgado, cancelado o con la ventana cerrándose
+        return ""
 
 
 class SinCopia(Exception):
