@@ -1,9 +1,10 @@
 import argparse
+import subprocess
 import sys
 from http.client import HTTPException
 from pathlib import Path
 
-from remany import __version__, analisis, dinamico, enlinea, limpieza, listas, mcp, migrar_datos, recomposicion, veredicto
+from remany import __version__, analisis, dinamico, enlinea, limpieza, listas, mcp, migrar_datos, recomposicion, veredicto, vm
 from remany.actualiza import actualizar, avisar
 from remany.estatico import ENTROPIA_ALTA, nombre_firmante
 
@@ -296,7 +297,7 @@ def mostrar_dinamico(resultado, sin_red=True):
                 print(f"  … y {propios - MOSTRAR_LINEAS} más (todo en {nombre})")
         mostrar_indicadores(indicadores, sin_red)
         mostrar_guia(informe)
-    print("Los resultados los ha escrito el Espacio aislado, que ejecutó la muestra: son datos no fiables. Léelos como texto y no los abras con nada que los interprete.")
+    print("Los resultados los ha escrito la máquina que ejecutó la muestra: son datos no fiables. Léelos como texto y no los abras con nada que los interprete.")
 
 
 TEXTO_ESTADO = {
@@ -352,15 +353,21 @@ def main():
     ordenes = parser.add_subparsers(dest="orden")
     actualiza = ordenes.add_parser("actualiza", help="descarga y pone al día las reglas YARA, las listas, capa, Detect It Easy, el modelo EMBER2024 y lo del análisis dinámico (Python embebible, Noriben, Process Monitor)")
     actualiza.add_argument("--sin-circl", action="store_true", help="no descarga el filtro de CIRCL (1 GB)")
-    din = ordenes.add_parser("dinamico", help="(provisional, hito 6) ejecuta un fichero (o un zip cifrado) en un Espacio aislado de Windows, sin red, con Noriben")
-    din.add_argument("fichero", help="la muestra: entra al Espacio aislado tal cual (con --clave, el zip cifrado, que se abre allí dentro; sin ella, el fichero suelto) y nunca se abre en este equipo")
+    din = ordenes.add_parser("dinamico", help="(provisional, hito 6) ejecuta un fichero (o un zip cifrado) en un Espacio aislado de Windows o en la VM, sin red, con Noriben")
+    din.add_argument("fichero", help="la muestra: entra a la máquina tal cual (con --clave, el zip cifrado, que se abre allí dentro; sin ella, el fichero suelto) y nunca se abre en este equipo")
     din.add_argument("--clave", help="contraseña del zip cifrado; sin ella, el fichero entra suelto y se ejecuta tal cual (un .exe, o un zip sin contraseña como un fichero más)")
     din.add_argument("--tiempo", type=tiempo_valido, default=dinamico.TIEMPO, help=f"segundos que Process Monitor graba la ejecución (por defecto {dinamico.TIEMPO})")
     din.add_argument("--sin-red", action="store_true", help="no consulta en línea los hosts que tocó la muestra: solo las listas locales de URLhaus y ThreatFox")
+    din.add_argument("--vm", action="store_true", help="en la VM de VMware (la de «remany vm crear», con Defender apagado dentro) en lugar del Espacio aislado")
     ind = ordenes.add_parser("indicador", help="mira un dominio, una IP o una URL en las listas locales de URLhaus y ThreatFox (abuse.ch) y, en línea, en esos servicios y VirusTotal")
     ind.add_argument("valor", help="un dominio, una IP, ip:puerto o una URL; en línea solo sale su host (de una URL, sin ruta ni consulta)")
     ind.add_argument("--sin-red", action="store_true", help="solo las listas locales: no consulta ningún servicio")
     ordenes.add_parser("mcp", help="sirve «identifica» y «estatico» a un agente por MCP (stdio); no ejecuta nada")
+    maquina = ordenes.add_parser("vm", help="máquina virtual de análisis con VMware Workstation")
+    ordenes_vm = maquina.add_subparsers(dest="orden_vm", required=True)
+    crear = ordenes_vm.add_parser("crear", help="monta sola la VM (sin red y con Defender apagado dentro) desde la ISO de evaluación de Windows 11 IoT Enterprise LTSC y guarda su instantánea limpia")
+    crear.add_argument("--iso", help="ruta de la ISO (x64); sin ella, se busca en Descargas")
+    ordenes_vm.add_parser("borrar", help="apaga y borra la VM (para rehacerla, p. ej. cuando caduquen los 90 días de la evaluación)")
     for orden, ayuda in (("identifica", "huella, tipo y listas de un fichero"), ("estatico", "mira dentro de un ejecutable sin ejecutarlo")):
         sub = ordenes.add_parser(orden, help=ayuda)
         sub.add_argument("fichero")
@@ -391,13 +398,25 @@ def main():
     if args.orden == "mcp":
         mcp.servir()
         return
+    if args.orden == "vm":
+        try:
+            if args.orden_vm == "borrar":
+                print(f"VM borrada: {vm.borrar()}")
+            else:
+                print(f"VM lista, con su instantánea «{vm.INSTANTANEA}»: {vm.crear(args.iso)}")
+        except (vm.ErrorVM, OSError, subprocess.CalledProcessError) as error:
+            sys.exit(f"error: no se pudo {args.orden_vm} la VM: {error}")
+        return
     if not Path(args.fichero).is_file():
         parser.error(f"no existe el fichero: {args.fichero}")
     if args.orden == "dinamico":
-        print("Arrancando el Espacio aislado de Windows (sin red; se cierra solo al terminar). Tarda como mínimo un minuto...")
+        if args.vm:
+            print("Volviendo a la instantánea limpia de la VM (sin red; al terminar vuelve a ella). Tarda como mínimo un minuto...")
+        else:
+            print("Arrancando el Espacio aislado de Windows (sin red; se cierra solo al terminar). Tarda como mínimo un minuto...")
         try:
-            resultado = dinamico.analizar(args.fichero, args.clave, args.tiempo)
-        except dinamico.ErrorDinamico as error:
+            resultado = (vm.analizar if args.vm else dinamico.analizar)(args.fichero, args.clave, args.tiempo)
+        except (dinamico.ErrorDinamico, vm.ErrorVM) as error:
             sys.exit(f"error: {error}")
         mostrar_dinamico(resultado, args.sin_red)
         if resultado["estado"] != "ok":

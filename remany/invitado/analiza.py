@@ -336,10 +336,11 @@ def apagar():
 
 def main(entrada, resultados):
     entrada, resultados = Path(entrada), Path(resultados)
-    desechable = False
+    apagar_al_final = False
     try:
         config = leer_config(entrada)
-        desechable = config["desechable"]
+        # «apagar» (opcional): la VM de VMware manda false, porque sus resultados salen copiándolos con vmrun antes de volver a su instantánea
+        apagar_al_final = config["desechable"] and config.get("apagar", True) is True
         analizar(config, entrada, resultados)
         estado, motivo = "ok", ""
     except Fallo as error:
@@ -350,7 +351,7 @@ def main(entrada, resultados):
         marca(resultados / "consola.txt", "fin")  # en la copia de resultados, que se hizo antes: así se ve lo que tardó copiar
     escribir_fin(resultados, estado, motivo)
     # Solo se apaga una máquina que el lanzador declaró desechable: ejecutado a mano en el anfitrión, esto no lo apaga
-    if desechable:
+    if apagar_al_final:
         apagar()
     return 0 if estado == "ok" else 1
 
