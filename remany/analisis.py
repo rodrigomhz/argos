@@ -134,9 +134,9 @@ def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
         yield informe
 
 
-def indicadores(hosts, sin_red):
-    """Los hosts que tocó la muestra (nombres DNS e IP sin puerto: dinamico.informe()["hosts_muestra"]) contrastados con las listas locales de URLhaus y ThreatFox y,
-    salvo con sin_red, con su reputación en línea (URLhaus, ThreatFox y VirusTotal: solo sale el host). Todo es JSON, apto para la ventana:
+def indicadores(hosts, sin_red, urls=()):
+    """Los hosts y URLs que tocó la muestra (dinamico.informe()["hosts_muestra"] y ["urls_muestra"]) contrastados con las listas locales de URLhaus y ThreatFox y,
+    salvo con sin_red, con la reputación en línea de su host (URLhaus, ThreatFox y VirusTotal: solo sale el host). Todo es JSON, apto para la ventana:
 
     {"hosts": [{"host", "listas": listas.indicador(host) (None si faltan las dos listas; la tupla pasa a lista en JSON), "en_linea": enlinea.reputacion(host), o None con
     sin_red, "motivo": None, o por qué no se consulta}], "recortado": bool}. Sin repetir y en orden. Lo mal formado y las IP privadas o reservadas (enlinea.no_sale) no
@@ -147,20 +147,20 @@ def indicadores(hosts, sin_red):
     # ponytail: VirusTotal gratuito admite 4 consultas por minuto y aquí va una por host, seguidas: con más de 4 hosts los últimos salen «límite» (los demás servicios no
     # se resienten). Mejorar: esperar ~15 s entre hosts o dejar de preguntar a VirusTotal tras el primer «límite»
     filas, vistos, consultados, recortado = [], set(), 0, False
-    for valor in hosts:
+    for valor in [*hosts, *urls]:
         try:
-            host = listas.analizar(valor)[2]  # su forma normal: Evil.COM y evil.com. son el mismo host
+            _tipo, normal, host = listas.analizar(valor)  # su forma normal: Evil.COM y evil.com. son el mismo host
         except (ValueError, AttributeError):  # AttributeError: no es ni un texto
-            host = valor
-        if host in vistos:
+            normal, host = valor, valor
+        if normal in vistos:
             continue
-        vistos.add(host)
+        vistos.add(normal)
         if motivo := enlinea.no_sale(host):
-            filas.append({"host": host, "listas": None, "en_linea": None, "motivo": motivo})
+            filas.append({"host": normal, "listas": None, "en_linea": None, "motivo": motivo})
         elif consultados < TOPE_INDICADORES:
             consultados += 1
-            local = listas.indicador(host)
-            filas.append({"host": host, "listas": None if local is None else [local[0], local[1]],  # lista, no tupla: el informe va tal cual a la ventana
+            local = listas.indicador(normal)
+            filas.append({"host": normal, "listas": None if local is None else [local[0], local[1]],  # lista, no tupla: el informe va tal cual a la ventana
                           "en_linea": None if sin_red else enlinea.reputacion(host), "motivo": None})
         else:
             recortado = True

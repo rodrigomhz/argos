@@ -30,6 +30,9 @@ def ruta(herramienta):
 # Lo que corre dentro del Espacio aislado (hito 6): cada parte en su carpeta, con su version.txt. Va entera y en solo lectura a la máquina aislada (dinamico.py)
 INVITADO = CARPETA / "invitado"
 PARTES_INVITADO = ("python", "noriben", "procmon")  # Python embebible (con pyzipper), Noriben y Process Monitor
+# FakeNet-NG (invitado\fakenet, opcional: solo lo usa la VM) se guarda en un zip cifrado con esta clave, que no es un secreto: el Defender del anfitrión lo
+# toma por un troyano y remAny no toca su configuración (como las reglas YARA). Se abre dentro de la VM; remany/invitado/analiza.py lleva la misma
+CLAVE_FAKENET = b"remany"
 
 
 def datos_invitado():

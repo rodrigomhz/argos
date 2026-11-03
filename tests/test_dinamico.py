@@ -769,6 +769,35 @@ assert "  RegCreateKey  reg.exe  HKCU\\Software\\RemanyPrueba\n" in impreso and 
 assert "Guía:        qué dejaría la muestra en un equipo real" in impreso and "Lo que esta guía no cubre" in impreso, impreso  # la guía de limpieza, solo texto
 assert not any(ruido in impreso for ruido in ("msedgewebview2", "svchost", "ruido", "lanza-muestra", "10.0.0.1")), impreso
 assert "no fiables" in impreso
+# 5c-ter. FakeNet-NG: de su registro solo salen las consultas y peticiones de la muestra; las URL completas van a los indicadores.
+fakenet_carpeta = noriben_json(tmp / "inf-fakenet", [
+    evento_proceso("cmd.exe", "6056", ORDEN_RAIZ, "7144"),
+    evento_proceso("cmd.exe", "6056", ORDEN_RAIZ, "5856"),
+])
+(fakenet_carpeta / "fakenet.log").write_text(
+    "11/03/26 05:16:49 PM [        DNS Server] Received A request for domain 'remany-prueba.example' from nslookup.exe (7144)\n"
+    "11/03/26 05:16:49 PM [          Diverter] curl.exe (5856) requested TCP 127.0.0.1:54212\n"
+    "11/03/26 05:16:50 PM [    HTTPListener80] Received a GET request.\n"
+    "11/03/26 05:16:50 PM [    HTTPListener80] GET /ruta/prueba?x=1 HTTP/1.1\n"
+    "11/03/26 05:16:50 PM [    HTTPListener80] Host: remany-prueba.example\n"
+    "11/03/26 05:16:50 PM [    HTTPListener80] User-Agent: remany-prueba/1.0\n"
+    "11/03/26 05:16:50 PM [        DNS Server] Received A request for domain 'ruido.example' from svchost.exe (1788)\n",
+    encoding="utf-8",
+)
+r = dinamico.informe(fakenet_carpeta)
+assert [d["dominio"] for d in r["fakenet"]["dns"]] == ["remany-prueba.example"], r["fakenet"]
+assert r["fakenet"]["http"] == [{"hora": "11/03/26 05:16:50 PM", "pid": "5856", "proceso": "curl.exe", "metodo": "GET", "host": "remany-prueba.example",
+                                 "ruta": "/ruta/prueba?x=1", "agente": "remany-prueba/1.0", "esquema": "http", "url": "http://remany-prueba.example/ruta/prueba?x=1"}], r["fakenet"]
+assert "remany-prueba.example" in r["hosts_muestra"] and r["urls_muestra"] == ["http://remany-prueba.example/ruta/prueba?x=1"], (r["hosts_muestra"], r["urls_muestra"])
+assert "FakeNet:" in pantalla(fakenet_carpeta) and "HTTP GET http://remany-prueba.example/ruta/prueba?x=1" in pantalla(fakenet_carpeta)
+# El registro real no siempre trae la línea «Received a ... request»: una segunda petición del mismo proceso no puede pisar a la primera
+with (fakenet_carpeta / "fakenet.log").open("a", encoding="utf-8") as registro:
+    registro.write("11/03/26 05:16:51 PM [          Diverter] curl.exe (5856) requested TCP 127.0.0.1:54213\n"
+                   "11/03/26 05:16:51 PM [    HTTPListener80] POST /gate.php HTTP/1.1\n"
+                   "11/03/26 05:16:51 PM [    HTTPListener80] Host: remany-prueba.example\n")
+r = dinamico.informe(fakenet_carpeta)
+assert [p["metodo"] for p in r["fakenet"]["http"]] == ["GET", "POST"] and r["fakenet"]["http"][1]["ruta"] == "/gate.php", r["fakenet"]
+
 
 # Las mayúsculas de la ruta de la muestra no cuentan; la carpeta sí tiene que ser entera (ni «muestra» a secas, ni «muestra-otra», ni el lanzador son la muestra)
 r = dinamico.informe(noriben_json(tmp / "inf-may", [evento_proceso("cmd.exe", "1", r'"c:\REMANY-TRABAJO\Muestra\X.EXE" /s', "2")],
@@ -1950,7 +1979,8 @@ reales = {n: getattr(actualiza, n) for n in ("pendiente_reglas", "pendiente_list
 for nombre in reales:
     setattr(actualiza, nombre, lambda *args, **kwargs: None)
 (herramientas.INVITADO / "python" / "version.txt").unlink()
-assert [p.nombre for p in actualiza.comprobar(sin_circl=True)] == ["Python embebible 3.12.10", f"Noriben {actualiza.VERSION_NORIBEN}"]
+assert [p.nombre for p in actualiza.comprobar(sin_circl=True)] == ["Python embebible 3.12.10", f"Noriben {actualiza.VERSION_NORIBEN}", f"FakeNet-NG {actualiza.VERSION_FAKENET}"]
+assert actualiza.URL_FAKENET.startswith("https://github.com/mandiant/flare-fakenet-ng/releases/download/v") and len(actualiza.SHA256_FAKENET) == 64
 for nombre, funcion in reales.items():
     setattr(actualiza, nombre, funcion)
 

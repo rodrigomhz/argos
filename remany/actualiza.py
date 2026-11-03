@@ -55,6 +55,12 @@ SHA256_NORIBEN_PY = "42e5f2a7d8f4646e74171eafc7c4eaa7038bba0735fb483316272d10efb
 # listas) y, al instalar, se comprueba que sus ejecutables lleven una firma Authenticode válida de Microsoft Corporation
 URL_PROCMON = "https://download.sysinternals.com/files/ProcessMonitor.zip"
 FIRMANTE_PROCMON = "Microsoft Corporation"
+# FakeNet-NG (mandiant/flare-fakenet-ng, Apache-2.0; su LICENSE.txt va dentro): dentro de la VM contesta con respuestas falsas a lo que la muestra intenta
+# por la red y apunta sus peticiones. Release fijada; GitHub no da su digest, así que la huella se anotó al elegirla (2026-11-03, bajada en memoria)
+VERSION_FAKENET = "3.5"
+URL_FAKENET = f"https://github.com/mandiant/flare-fakenet-ng/releases/download/v{VERSION_FAKENET}/fakenet{VERSION_FAKENET}.zip"
+TAMANO_FAKENET = 8351400
+SHA256_FAKENET = "89d85290a570ef509b40137b6cf61895da1cebfe8b5cbe2882639461149ef7bc"
 # Desde octubre de 2026 el export viejo (bazaar.abuse.ch/export/txt/...) da 410. El nuevo lleva la Auth-Key de abuse.ch EN LA RUTA ({} = la clave, ya escapada):
 # es el volcado completo en CSV (un zip con full.csv, ~226 MB) y se regenera cada hora
 URL_MALWAREBAZAAR = "https://mb-api.abuse.ch/v2/files/exports/{}/full.csv.zip"
@@ -307,6 +313,7 @@ def comprobar(sin_circl, espera=ESPERA):
     pendientes.append(pendiente_invitado("noriben", "Noriben", VERSION_NORIBEN, URL_NORIBEN, None, None,
                                          functools.partial(instalar, preparar=preparar_noriben)))
     pendientes.append(pendiente_procmon(espera))
+    pendientes.append(pendiente_invitado("fakenet", "FakeNet-NG", VERSION_FAKENET, URL_FAKENET, TAMANO_FAKENET, SHA256_FAKENET, instalar_fakenet))
     return [p for p in pendientes if p]
 
 
@@ -346,6 +353,34 @@ def instalar(p, progreso=None, preparar=None):
         os.replace(nueva, p.destino)
     finally:
         zip_descargado.unlink(missing_ok=True)
+        shutil.rmtree(nueva, ignore_errors=True)  # tras el replace ya no existe; si algo falló, no deja el temporal
+
+
+def instalar_fakenet(p, progreso=None):
+    """Baja el zip de FakeNet-NG en memoria y lo deja CIFRADO (herramientas.CLAVE_FAKENET) en su carpeta, con su version.txt: el zip original nunca toca el disco.
+
+    El Defender del anfitrión lo toma por un troyano (Trojan:Win32/Egairtigado!rfn el 2026-11-03: lleva un controlador para desviar el tráfico) y remAny no
+    toca su configuración; se abre dentro de la VM, que va con Defender apagado. Si el tamaño o la huella no coinciden, OSError y no se escribe nada.
+    """
+    with abrir(p.url) as r:
+        datos = r.read()
+    if len(datos) != p.tamano:
+        raise OSError(f"la descarga llegó incompleta ({mb(len(datos))} de {mb(p.tamano)})")
+    if (obtenida := hashlib.sha256(datos).hexdigest()) != p.huella:
+        raise OSError(f"la descarga no coincide con la huella fijada (SHA-256 {obtenida}, y debía ser {p.huella})")
+    if progreso:
+        progreso(len(datos), p.tamano)
+    nueva = p.destino.with_name(p.destino.name + ".parte")
+    try:
+        shutil.rmtree(nueva, ignore_errors=True)  # restos de un intento anterior
+        nueva.mkdir(parents=True)
+        with pyzipper.AESZipFile(nueva / "fakenet.zip", "w", encryption=pyzipper.WZ_AES) as z:  # sin comprimir: el zip de dentro ya lo está
+            z.setpassword(herramientas.CLAVE_FAKENET)
+            z.writestr(p.url.rsplit("/", 1)[-1], datos)
+        (nueva / "version.txt").write_text(p.version)
+        shutil.rmtree(p.destino, ignore_errors=True)  # la versión vieja
+        os.replace(nueva, p.destino)
+    finally:
         shutil.rmtree(nueva, ignore_errors=True)  # tras el replace ya no existe; si algo falló, no deja el temporal
 
 

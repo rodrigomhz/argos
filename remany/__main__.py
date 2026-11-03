@@ -280,14 +280,22 @@ def mostrar_dinamico(resultado, sin_red=True):
     print(f"Resultados:  {resultado['resultados']}")
     print(f"Estado:      {resultado['estado']}{motivo}")
     informe = dinamico.informe(resultado["resultados"])
-    indicadores = analisis.indicadores(informe.get("hosts_muestra", []), sin_red) if informe is not None else None  # antes que el veredicto, que los usa
-    mostrar_veredicto(veredicto.decidir({}, informe, indicadores, resultado["estado"]))
+    indicadores = analisis.indicadores(informe.get("hosts_muestra", []), sin_red, informe.get("urls_muestra", ())) if informe is not None else None  # antes que el veredicto, que los usa
+    mostrar_veredicto(veredicto.decidir({}, informe, indicadores, resultado["estado"], resultado.get("maquina"), resultado.get("red_falsa")))
     if informe is None:
         print("Noriben:     sin informe legible")
     else:
         nombre = visible(informe["informe"] or "ninguno")
         print(f"Noriben:     informe completo en {nombre}; abajo, solo lo que hizo el árbol de procesos de la muestra")
         print(f"ETW:         {visible(informe['etw'])}")  # la red va apagada: lo que intentó conectar solo lo ve ETW. Sin esta línea, una grabación que falló parecería «no hizo nada»
+        fakenet = informe.get("fakenet") or {}
+        if fakenet.get("dns") or fakenet.get("http"):
+            print(f"{'FakeNet:':<13}{len(fakenet.get('dns', []))} consultas DNS y {len(fakenet.get('http', []))} peticiones HTTP de la muestra")
+            for consulta in fakenet.get("dns", [])[:MOSTRAR_LINEAS]:
+                print(visible(f"  DNS {consulta['tipo']} {consulta['dominio']}  ({consulta['proceso']}, pid {consulta['pid']})"))
+            for peticion in fakenet.get("http", [])[:MOSTRAR_LINEAS]:
+                agente = f"  User-Agent: {peticion['agente']}" if peticion.get("agente") else ""
+                print(visible(f"  HTTP {peticion['metodo']} {peticion.get('url') or peticion.get('ruta')}  ({peticion['proceso']}, pid {peticion['pid']}){agente}"))
         for titulo, clave, linea in LINEAS_DINAMICO:
             propios = informe["de_la_muestra"][clave]
             print(f"{titulo + ':':<13}{propios} de la muestra (de {informe['totales'][clave]} en total)")

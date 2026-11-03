@@ -299,7 +299,7 @@ def _sin_respuesta(servicios, etiqueta=""):
             for nombre, r in _dict(servicios).items() if isinstance(r, dict) and r.get("estado") in SIN_RESPUESTA]
 
 
-def _no_comprobado(informe, dinamico, indicadores, estado):
+def _no_comprobado(informe, dinamico, indicadores, estado, maquina=None, red_falsa=None):
     """Lo que no se pudo comprobar, tomado de los estados de cada parte: «sin indicios» siempre va con esta lista."""
     falta = []
     ident = informe.get("identificacion")
@@ -337,6 +337,8 @@ def _no_comprobado(informe, dinamico, indicadores, estado):
     etw = dinamico.get("etw")
     if not (isinstance(etw, str) and etw.startswith(ETW_GRABADO)):
         falta.append("ETW (intentos de red e inyecciones): " + _texto(etw if isinstance(etw, str) else "sin dato", 160))
+    if red_falsa is False:
+        falta.append("peticiones HTTP/DNS de la muestra: sin red falsa (FakeNet-NG), no se ven")
     if dinamico.get("recortado") is True:
         falta.append("informe dinámico recortado: lo que falta está en el informe completo de Noriben")
     if [h for h in _lista(dinamico.get("hosts_muestra")) if isinstance(h, str)]:
@@ -357,7 +359,7 @@ def _no_comprobado(informe, dinamico, indicadores, estado):
     return list(dict.fromkeys(falta))
 
 
-def decidir(informe, dinamico=None, indicadores=None, estado_dinamico=None):
+def decidir(informe, dinamico=None, indicadores=None, estado_dinamico=None, maquina=None, red_falsa=None):
     """El veredicto: {"veredicto": "malicioso" | "sospechoso" | "sin indicios", "reglas": [{"id", "nivel", "que", "prueba"}], "no_comprobado": [str]}. Todo es JSON.
 
     informe: el de analisis.informes() (puede traer solo algunas secciones, o ninguna: lo que falta sale en no_comprobado). dinamico: el de dinamico.informe() y
@@ -366,7 +368,7 @@ def decidir(informe, dinamico=None, indicadores=None, estado_dinamico=None):
     No lanza por datos con una forma que no espera: la regla afectada sale en no_comprobado.
     """
     informe = informe if isinstance(informe, dict) else {}
-    falta = _no_comprobado(informe, dinamico if isinstance(dinamico, dict) else None, indicadores, estado_dinamico)
+    falta = _no_comprobado(informe, dinamico if isinstance(dinamico, dict) else None, indicadores, estado_dinamico, maquina, red_falsa)
     reglas = []
     for id_, nivel, que, comprobar in REGLAS:
         try:
@@ -378,3 +380,4 @@ def decidir(informe, dinamico=None, indicadores=None, estado_dinamico=None):
             reglas.append({"id": id_, "nivel": nivel, "que": que, "prueba": _texto(prueba)})
     mas_alto = max((r["nivel"] for r in reglas), key=NIVELES.index, default="nota")
     return {"veredicto": "sin indicios" if mas_alto == "nota" else mas_alto, "reglas": reglas, "no_comprobado": falta}
+

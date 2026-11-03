@@ -45,6 +45,7 @@ ESPERA = 3600  # s máximos de instalación. Medido en el portátil de Calvo: ~1
 PAUSA = 15
 ASENTAR = 60  # s tras la marca para que el escritorio acabe de arrancar antes de la instantánea
 ARRANQUE = 180  # s máximos desde «start» hasta que se puede entrar. Medido: ~23 s volviendo a «limpia» (con memoria)
+IP_INVITADO, PUERTA = "192.168.249.123", "192.168.249.254"  # las del ejemplo de FakeNet-NG; la puerta de enlace no existe: basta con que haya ruta
 PYTHON_INVITADO = rf"{dinamico.INVITADO_HERRAMIENTAS}\python\python.exe"
 
 VMX = """.encoding = "UTF-8"
@@ -89,7 +90,12 @@ sata0:3.present = "TRUE"
 sata0:3.deviceType = "cdrom-image"
 sata0:3.fileName = "{tools}"
 sata0:3.startConnected = "TRUE"
-ethernet0.present = "FALSE"
+ethernet0.present = "TRUE"
+ethernet0.connectionType = "pvn"
+ethernet0.pvnID = "{segmento}"
+ethernet0.virtualDev = "e1000e"
+ethernet0.addressType = "generated"
+ethernet0.startConnected = "FALSE"
 usb.present = "FALSE"
 ehci.present = "FALSE"
 usb_xhci.present = "FALSE"
@@ -104,7 +110,10 @@ tools.upgrade.policy = "manual"
 powerType.powerOff = "soft"
 powerType.reset = "soft"
 """
-# firmware bios: con el disco vacío, el CD de Windows arranca sin el «Press any key to boot from CD» de UEFI, que nadie pulsaría
+# firmware bios: con el disco vacío, el CD de Windows arranca sin el «Press any key to boot from CD» de UEFI, que nadie pulsaría.
+# ethernet0: la única tarjeta, en un segmento LAN de VMware («pvn») propio de esta VM: no hay nada más conectado, ni tu equipo ni internet, y no toca la red
+# del anfitrión. Existe para que FakeNet-NG tenga dónde escuchar (sin ruta, Windows no deja salir el paquete y FakeNet-NG no lo ve). Va desconectada
+# durante la instalación y se conecta justo antes de la instantánea
 
 # Lo que corre en WinPE en lugar de setup.exe (ver arriba). Termina reiniciando: setup.exe no llega a instalar nada. Si falla, se queda parado con el motivo en la
 # ventana de la VM, y crear() acaba por tiempo
@@ -215,6 +224,11 @@ RESPUESTAS = """<?xml version="1.0" encoding="utf-8"?>
       <FirstLogonCommands>
         <SynchronousCommand wcm:action="add">
           <Order>1</Order>
+          <CommandLine>powershell -NoProfile -Command "$a = Get-NetAdapter -Physical | Select-Object -First 1; $a | New-NetIPAddress -IPAddress {ip} -PrefixLength 24 -DefaultGateway {puerta} | Out-Null; $a | Set-DnsClientServerAddress -ServerAddresses {puerta}"</CommandLine>
+          <Description>IP fija en el segmento aislado, con puerta de enlace: FakeNet-NG solo ve lo que tiene ruta</Description>
+        </SynchronousCommand>
+        <SynchronousCommand wcm:action="add">
+          <Order>2</Order>
           <CommandLine>cmd /c mkdir {carpeta_marca} &amp; echo listo&gt; {marca}</CommandLine>
           <Description>Marca de lista para remAny</Description>
         </SynchronousCommand>
@@ -255,12 +269,14 @@ class ErrorVM(Exception):
 
 
 def vmx(iso, respuestas):
-    return VMX.format(nombre=NOMBRE, iso=iso, respuestas=respuestas, tools=ISO_TOOLS)
+    segmento = secrets.token_hex(16)  # el Id del segmento LAN, como lo escribe VMware: «89 33 2a f5 61 da b1 9f-1a 25 86 0f db ef 4a b4»
+    segmento = " ".join(segmento[i:i + 2] for i in range(0, 16, 2)) + "-" + " ".join(segmento[i:i + 2] for i in range(16, 32, 2))
+    return VMX.format(nombre=NOMBRE, iso=iso, respuestas=respuestas, tools=ISO_TOOLS, segmento=segmento)
 
 
 def respuestas(usuario, clave):
     carpeta_marca = MARCA.rsplit("\\", 1)[0]
-    return RESPUESTAS.format(usuario=escape(usuario), clave=escape(clave), carpeta_marca=carpeta_marca, marca=MARCA)
+    return RESPUESTAS.format(usuario=escape(usuario), clave=escape(clave), carpeta_marca=carpeta_marca, marca=MARCA, ip=IP_INVITADO, puerta=PUERTA)
 
 
 def buscar_iso(carpeta=None):
@@ -314,7 +330,8 @@ def crear(iso=None, aviso=print):
     if carpeta.exists():
         raise ErrorVM(f"ya hay una VM en {carpeta}: si quieres otra, bórrala antes (con VMware apagada)")
     carpeta.mkdir(parents=True)
-    config = {"vmx": str(carpeta / f"{NOMBRE}.vmx"), "usuario": USUARIO, "clave": secrets.token_urlsafe(18)}
+    # red_aislada: la VM tiene la tarjeta del segmento aislado para FakeNet-NG (las creadas antes del 2026-11-03 no la tienen)
+    config = {"vmx": str(carpeta / f"{NOMBRE}.vmx"), "usuario": USUARIO, "clave": secrets.token_urlsafe(18), "red_aislada": True}
     CONFIG.write_text(json.dumps(config), encoding="utf-8")  # antes de nada: sin ella, una VM a medias no tendría quien la abriera
     aviso("Creando el disco (64 GB, crece según se usa)...")
     subprocess.run([str(VDISK), "-c", "-s", "64GB", "-a", "lsilogic", "-t", "0", str(carpeta / f"{NOMBRE}.vmdk")], check=True, capture_output=True,
@@ -340,6 +357,9 @@ def crear(iso=None, aviso=print):
         time.sleep(PAUSA)
     for cd in CD:  # que la instantánea no lleve los CD: el del autounattend tiene la contraseña y el de Windows ofrecería reinstalar
         _vmrun("disconnectNamedDevice", config["vmx"], cd)
+    codigo, salida = _vmrun("connectNamedDevice", config["vmx"], "ethernet0")  # la tarjeta del segmento aislado, ya con su IP fija: conectada en «limpia»
+    if codigo != 0:
+        raise ErrorVM(f"no se pudo conectar la tarjeta del segmento aislado: {salida}")
     respuestas_iso.unlink(missing_ok=True)
     time.sleep(ASENTAR)
     aviso(f"Guardando la instantánea «{INSTANTANEA}»...")
@@ -456,12 +476,15 @@ def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None):
     vmx, aviso = config["vmx"], aviso or (lambda fase: None)
     espera, codigo, traida, salida = maximo or tiempo + dinamico.MARGEN, 0, 0, ""
     resultados = dinamico.nueva_carpeta_resultados()
-    cancelado = {"resultados": resultados, "estado": "cancelado", "motivo": dinamico.CANCELADO}
+    cancelado = {"resultados": resultados, "estado": "cancelado", "motivo": dinamico.CANCELADO, "maquina": "vm", "red_falsa": None}
     with tempfile.TemporaryDirectory(prefix="remany-entrada-") as entrada:
         entrada = Path(entrada)
         dinamico.preparar_entrada(entrada, fichero, clave, tiempo)
         ajustes = json.loads((entrada / "config.json").read_text(encoding="utf-8"))
-        (entrada / "config.json").write_text(json.dumps({**ajustes, "apagar": False}), encoding="utf-8")  # sin apagar: sus resultados salen por vmrun
+        # sin apagar: sus resultados salen por vmrun. red_falsa: el script arranca FakeNet-NG, si la VM tiene la tarjeta aislada y «remany actualiza» lo bajó
+        red_falsa = config.get("red_aislada") is True and (herramientas.INVITADO / "fakenet" / "version.txt").is_file()
+        cancelado["red_falsa"] = red_falsa
+        (entrada / "config.json").write_text(json.dumps({**ajustes, "apagar": False, "red_falsa": red_falsa}), encoding="utf-8")
         with _cerrojo:  # «mirar _cortado y _cancelado y apuntar la VM» sin que cortar() ni cancelar() se crucen
             if _cortado:
                 resultados.rmdir()
@@ -514,4 +537,5 @@ def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None):
         estado, motivo = "sin respuesta", f"no se pudieron traer los resultados de la VM: {salida}"
     else:
         estado, motivo = "sin respuesta", "la VM no dejó fin.json"
-    return {"resultados": resultados, "estado": estado, "motivo": motivo}
+    return {"resultados": resultados, "estado": estado, "motivo": motivo, "maquina": "vm", "red_falsa": red_falsa}
+

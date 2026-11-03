@@ -28,6 +28,7 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from remany import DATOS, herramientas
 
@@ -64,6 +65,14 @@ ESTADOS = {
     9701: "sin respuesta", 9501: "sin respuesta", 9003: "el nombre no existe", 1460: "tiempo agotado",
 }
 TIPOS_DNS = {"1": "A", "2": "NS", "5": "CNAME", "12": "PTR", "15": "MX", "16": "TXT", "28": "AAAA", "33": "SRV"}
+# FakeNet-NG escribe su registro en texto; aquí se aíslan las consultas DNS y las peticiones HTTP, con el proceso que las hizo
+FAKENET_HORA = re.compile(r"^(\d{1,2}/\d{1,2}/\d{2} \d{1,2}:\d{2}:\d{2} [AP]M)")
+FAKENET_DNS = re.compile(r"\[[^\]]*DNS Server[^\]]*\]\s+Received ([A-Z]+) request for domain '([^']+)' from (\S+) \((\d+)\)")
+FAKENET_PID = re.compile(r"\bpid:\s*(\d+)\s+name:\s*(\S+)")
+FAKENET_DIVER = re.compile(r"\[[^\]]*Diverter[^\]]*\]\s+(\S+) \((\d+)\) requested TCP\s+(\S+)")
+FAKENET_HTTP_START = re.compile(r"\[[^\]]*HTTPListener(\d+)[^\]]*\]\s+Received an? (\w+) request", re.I)
+FAKENET_HTTP_REQ = re.compile(r"\[[^\]]*HTTPListener(\d+)[^\]]*\]\s+(GET|POST|PUT|HEAD|DELETE|OPTIONS|PATCH|TRACE|CONNECT)\s+(\S+)\s+HTTP/", re.I)
+FAKENET_HTTP_HEADER = re.compile(r"\[[^\]]*HTTPListener\d*[^\]]*\]\s+([A-Za-z-]+):\s*(.*)")
 # Lo que se enseña de cada tipo de evento: (nombre en el informe de remAny, clave en el JSON de Noriben, {campo de remAny: campo de Noriben})
 SECCIONES = (
     ("procesos", "processes", {"pid": "child_pid", "padre": "process", "orden": "cmdline"}),
@@ -368,7 +377,7 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
                 resultados.rmdir()
                 raise ErrorDinamico(CERRANDO)
             if _cancelado:  # cancelado antes de arrancar nada: no hay Espacio aislado que parar, y la carpeta de resultados se queda como está
-                return {"resultados": resultados, "estado": "cancelado", "motivo": CANCELADO}
+                return {"resultados": resultados, "estado": "cancelado", "motivo": CANCELADO, "maquina": "sandbox", "red_falsa": False}
             try:
                 id_ = _instancia = _arrancar(configuracion(herramientas.INVITADO, entrada, resultados), en_marcha)
             except ErrorDinamico:
@@ -405,7 +414,7 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
         if fin:
             tarde = f"fin.json llegó tarde, cuando remAny ya había dado el análisis por «{estado}» ({motivo})"
             estado, motivo = fin[0], f"{fin[1]}. {tarde}" if fin[1] else tarde
-    return {"resultados": resultados, "estado": estado, "motivo": motivo}
+    return {"resultados": resultados, "estado": estado, "motivo": motivo, "maquina": "sandbox", "red_falsa": False}
 
 
 def _segundos(hora):
@@ -470,6 +479,88 @@ def _leer_etw(resultados):
         estado += ". AVISO: " + datos["aviso"][:TOPE_CADENA]
     return etw, estado
 
+
+def _fakenet(resultados, pids):
+    """(dns, http, hosts, urls, recortado) de fakenet.log, solo lo de los pids de la muestra. Todo es texto no fiable."""
+    try:
+        lineas = _leer(resultados / "fakenet.log").splitlines()
+    except OSError:
+        return [], [], [], [], False
+    dns, http, urls = [], [], []
+    recortado = False
+    actual = (None, None)  # (pid, proceso) del último Diverter
+    destino = None
+    peticion = None
+
+    def cerrar():
+        nonlocal peticion, recortado
+        if peticion is None:
+            return
+        if peticion["pid"] in pids and peticion["metodo"] and peticion["ruta"]:
+            ruta = peticion["ruta"]
+            host = peticion["host"]
+            if ruta.startswith(("http://", "https://")):
+                partes = urlsplit(ruta)
+                host = partes.hostname or host
+                ruta = partes.path + ("?" + partes.query if partes.query else "")
+                peticion["esquema"] = partes.scheme
+            if host:
+                url = f"{peticion['esquema']}://{host}{ruta}"
+                urls.append(url[:TOPE_CADENA])
+                peticion["url"] = url[:TOPE_CADENA]
+            peticion["host"] = None if host is None else host[:TOPE_CADENA]
+            peticion["ruta"] = ruta[:TOPE_CADENA]
+            peticion["agente"] = None if peticion["agente"] is None else peticion["agente"][:TOPE_CADENA]
+            if len(http) < TOPE_ENTRADAS:
+                http.append(peticion)
+            else:
+                recortado = True
+        peticion = None
+
+    for linea in lineas:
+        hora = FAKENET_HORA.match(linea)
+        hora = hora.group(1) if hora else None
+        consulta = FAKENET_DNS.search(linea)
+        if consulta:
+            tipo, dominio, proceso, pid = consulta.group(1), consulta.group(2), consulta.group(3), consulta.group(4)
+            if pid in pids:
+                if len(dns) < TOPE_ENTRADAS:
+                    dns.append({"hora": hora, "pid": pid, "proceso": proceso[:TOPE_CADENA], "dominio": dominio[:TOPE_CADENA], "tipo": tipo})
+                else:
+                    recortado = True
+        cambio = FAKENET_PID.search(linea)
+        if cambio:
+            actual = (cambio.group(1), cambio.group(2))
+        cambio = FAKENET_DIVER.search(linea)
+        if cambio:
+            nuevo = (cambio.group(2), cambio.group(1))
+            if actual != nuevo:
+                cerrar()
+            actual, destino = nuevo, cambio.group(3)
+        inicio = FAKENET_HTTP_START.search(linea)
+        if inicio:
+            cerrar()
+            peticion = {"hora": hora, "pid": actual[0], "proceso": actual[1], "metodo": inicio.group(2).upper(),
+                        "host": None, "ruta": None, "agente": None, "esquema": "https" if inicio.group(1) == "443" else "http"}
+        pedido = FAKENET_HTTP_REQ.search(linea)
+        if pedido:
+            if peticion is not None and peticion["ruta"] and (peticion["metodo"], peticion["ruta"]) != (pedido.group(2).upper(), pedido.group(3)):
+                cerrar()
+            if peticion is None:
+                peticion = {"hora": hora, "pid": actual[0], "proceso": actual[1], "metodo": pedido.group(2).upper(),
+                            "host": None, "ruta": None, "agente": None, "esquema": "https" if pedido.group(1) == "443" else "http"}
+            peticion["metodo"] = pedido.group(2).upper()
+            peticion["ruta"] = pedido.group(3)
+        cabecera = FAKENET_HTTP_HEADER.search(linea)
+        if cabecera and peticion is not None:
+            campo, valor = cabecera.group(1).lower(), cabecera.group(2).strip()
+            if campo == "host":
+                peticion["host"] = valor
+            elif campo == "user-agent":
+                peticion["agente"] = valor
+    cerrar()
+    hosts = [entrada["dominio"] for entrada in dns] + [entrada["host"] for entrada in http if entrada.get("host")]
+    return dns, http, hosts, urls, recortado
 
 def informe(resultados):
     """Lo que hizo la muestra según Noriben y ETW, leído como texto: None si no hay un JSON de Noriben legible; si no, un dict solo de dicts, listas, str, int y bool
@@ -656,8 +747,13 @@ def informe(resultados):
     hosts += [host for host in dict.fromkeys(hosts_etw) if host and host not in conocidos]
     salida["hosts"] = [host[:TOPE_CADENA] for host in hosts[:TOPE_ENTRADAS]]
     salida["recortado"] |= len(hosts) > TOPE_ENTRADAS or salida["hosts"] != hosts[:TOPE_ENTRADAS]
-    # hosts_muestra: solo los de la muestra, sin repetir y en orden: los intentos de ETW por hora y luego los servidores de Noriben. Mismos topes que hosts
-    tocados = [host for host in [*(host for _, _, host in intentos), *hosts_noriben] if host]
+    # FakeNet-NG solo está en la VM: añade las consultas DNS y las peticiones HTTP que sí llegaron a su red falsa.
+    dns_f, http_f, hosts_f, urls_f, recortado_f = _fakenet(resultados, set(arbol))
+    salida["fakenet"] = {"dns": dns_f, "http": http_f}
+    salida["urls_muestra"] = list(dict.fromkeys(url[:TOPE_CADENA] for url in urls_f))[:TOPE_ENTRADAS]
+    salida["recortado"] |= recortado_f or len(urls_f) > TOPE_ENTRADAS
+    # hosts_muestra: solo los de la muestra, sin repetir y en orden: los intentos de ETW por hora, los servidores de Noriben y los de FakeNet.
+    tocados = [host for host in [*(host for _, _, host in intentos), *hosts_noriben, *hosts_f] if host]
     muestra = list(dict.fromkeys(host[:TOPE_CADENA] for host in tocados))
     salida["hosts_muestra"] = muestra[:TOPE_ENTRADAS]
     salida["recortado"] |= len(muestra) > TOPE_ENTRADAS or any(len(host) > TOPE_CADENA for host in tocados)

@@ -10,13 +10,16 @@ mismo script). La carpeta de entrada lleva config.json y el zip CIFRADO (solo le
 ETW (el seguimiento de eventos que trae Windows) graba lo que Process Monitor no ve con la red apagada: las consultas DNS y los intentos de conexión
 (medido: solo ETW los ve, aunque fallen al instante), y los hilos remotos y las aperturas de procesos que delatan una inyección.
 """
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -45,6 +48,27 @@ ETW_TOPE_CADENA = 500  # caracteres de cada texto de etw.json: lo ha podido escr
 ETW_TOPE_XML = 256 * 1024 * 1024  # un XML mayor que esto no se lee (ponytail: tampoco hay tope para el tamaño del .etl; mejorar con «logman -max»)
 ETW_ACCESO = 0x2 | 0x8 | 0x20  # permisos de OpenProcess que sirven para inyectar: crear hilos, operar en la memoria y escribir en ella
 NS_ETW = "{http://schemas.microsoft.com/win/2004/08/events/event}"
+# FakeNet-NG (solo en la VM): su zip cifrado (herramientas\fakenet\fakenet.zip) se abre con la clave de remany/herramientas.py CLAVE_FAKENET, que no es un
+# secreto (solo esconde el zip del Defender del anfitrión). Su registro y su pcap se copian a resultados: son de la red falsa, dato no fiable como lo demás
+FAKENET_CLAVE = b"remany"
+FAKENET_LISTO = "Capturing traffic to"  # lo que apunta su Diverter al empezar a desviar y grabar el tráfico (README de FakeNet-NG)
+FAKENET_ARRANQUE = 60  # s máximos hasta que lo apunta
+FAKENET_PARADA = 30  # s que se le dejan antes de matarlo: FakeNet-NG 3.5 tarda en volcar el pcap al cerrar con Ctrl-C
+# Un proceso aparte manda Ctrl-C a la consola de FakeNet-NG; así el script principal no toca su propia consola (dio WinError 6)
+FAKENET_CTRL_C = (
+    "import ctypes, sys\n"
+    "k = ctypes.windll.kernel32\n"
+    "try:\n"
+    "    k.FreeConsole()\n"
+    "    if not k.AttachConsole(int(sys.argv[1])):\n"
+    "        sys.exit(2)\n"
+    "    k.SetConsoleCtrlHandler(None, True)\n"
+    "    ok = bool(k.GenerateConsoleCtrlEvent(0, 0))\n"
+    "    k.FreeConsole()\n"
+    "    sys.exit(0 if ok else 3)\n"
+    "except OSError:\n"
+    "    sys.exit(4)\n"
+)
 HORA_ETW = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T([0-9]{2}:[0-9]{2}:[0-9]{2})\.([0-9]{7})")  # SystemTime de tracerpt: la hora local es buena (el desfase «+01:59» no)
 
 
@@ -275,6 +299,65 @@ def parar_etw(trabajo, resultados, error):
     (resultados / "etw.json").write_text(json.dumps(datos), encoding="utf-8")
 
 
+def iniciar_fakenet(herramientas, trabajo):
+    """Abre el zip cifrado de FakeNet-NG en trabajo\\fakenet y lo arranca en segundo plano. Vuelve con el proceso cuando ya desvía el tráfico; Fallo si no."""
+    import pyzipper  # en la carpeta de herramientas, como para el zip de la muestra
+
+    carpeta = trabajo / "fakenet"
+    try:
+        with pyzipper.AESZipFile(herramientas / "fakenet" / "fakenet.zip") as cifrado:
+            cifrado.setpassword(FAKENET_CLAVE)
+            interior = cifrado.read(cifrado.namelist()[0])
+        with zipfile.ZipFile(io.BytesIO(interior)) as z:
+            z.extractall(carpeta)  # el zip de la release fijada: su huella se comprobó al bajarlo
+        exe = next(carpeta.rglob("fakenet.exe"))
+    except (OSError, RuntimeError, ValueError, IndexError, StopIteration, zipfile.BadZipFile, pyzipper.BadZipFile) as error:
+        raise Fallo(f"no se pudo abrir FakeNet-NG: {error}") from error
+    registro = trabajo / "fakenet.log"
+    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+    proceso = subprocess.Popen([str(exe), "-l", str(registro)], cwd=exe.parent,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+    if flags:
+        proceso._consola_fakenet = True
+    limite = time.monotonic() + FAKENET_ARRANQUE
+    while time.monotonic() < limite:
+        if proceso.poll() is not None:
+            raise Fallo(f"FakeNet-NG se cerró al arrancar (código {proceso.returncode}): {ultima_linea(registro)}")
+        if registro.is_file() and FAKENET_LISTO in registro.read_text(encoding="utf-8", errors="replace"):
+            return proceso
+        time.sleep(1)
+    matar(proceso)
+    raise Fallo(f"FakeNet-NG no empezó a desviar el tráfico en {FAKENET_ARRANQUE} s: {ultima_linea(registro)}")
+
+
+
+def parar_fakenet(proceso, trabajo, resultados):
+    """Para FakeNet-NG (3.5 no tiene fichero de parada: se cierra con Ctrl-C), copia a resultados su registro y el pcap y devuelve lo que pasó, para consola.txt."""
+    como = "FakeNet-NG parado a la fuerza (el pcap puede estar a medias)"
+    try:
+        if getattr(proceso, "_consola_fakenet", False) and subprocess.run(
+            [sys.executable, "-I", "-c", FAKENET_CTRL_C, str(proceso.pid)], capture_output=True, timeout=15
+        ).returncode == 0:
+            try:
+                proceso.wait(timeout=FAKENET_PARADA)
+                como = "FakeNet-NG parado"
+            except subprocess.TimeoutExpired:
+                matar(proceso)
+        else:
+            matar(proceso)
+    except (OSError, subprocess.TimeoutExpired):
+        matar(proceso)
+    for fichero in (trabajo / "fakenet.log", *(trabajo / "fakenet").rglob("packets_*.pcap")):
+        if fichero.is_file():
+            shutil.copyfile(fichero, resultados / fichero.name)
+    return como
+
+
+def matar(proceso):
+    # /T: fakenet.exe es un lanzador de PyInstaller que arranca al programa de verdad como hijo
+    subprocess.run(["taskkill", "/F", "/T", "/PID", str(proceso.pid)], capture_output=True, check=False)
+
+
 def ultima_linea(fichero):
     """La última línea de un registro de texto (sin las marcas de hora de remAny), o «» si no existe."""
     if not fichero.is_file():
@@ -297,6 +380,15 @@ def analizar(config, entrada, resultados):
         muestra = descomprimir(entrada / config["muestra"], config["clave"], trabajo / "muestra")
     marca(consola, "muestra preparada")
     salida = trabajo / "salida"
+    # FakeNet-NG solo si lo pide el lanzador (la VM, que tiene la tarjeta del segmento aislado) en una máquina desechable: cambia la red de toda la máquina.
+    # Si no arranca, el análisis sigue como sin él: la muestra no recibe respuestas, y el motivo queda en consola.txt
+    fakenet = None
+    if config["desechable"] and config.get("red_falsa") is True:
+        try:
+            fakenet = iniciar_fakenet(herramientas, trabajo)
+            marca(consola, "FakeNet-NG iniciado")
+        except Fallo as error:
+            marca(consola, f"FakeNet-NG no iniciado: {error}")
     # Como el EULA de Procmon y el apagado, la sesión ETW (de toda la máquina) solo se abre en una máquina desechable: a mano en el anfitrión no se toca
     error_etw = iniciar_etw(trabajo) if config["desechable"] else "no se graba ETW fuera de una máquina desechable"
     marca(consola, "ETW iniciado" if error_etw is None else "ETW no iniciado")
@@ -306,6 +398,8 @@ def analizar(config, entrada, resultados):
         ultima = ultima_linea(consola)  # antes de que ETW anote nada ahí: es el motivo si Noriben falló
         marca(consola, "Noriben terminado")
         parar_etw(trabajo, resultados, error_etw)
+        if fakenet:
+            marca(consola, parar_fakenet(fakenet, trabajo, resultados))
         copiar_registros(salida, trabajo / "consola.txt", resultados)
     if codigo != 0:
         raise Fallo(f"Noriben terminó con código {codigo}: {ultima}")
@@ -360,3 +454,7 @@ if __name__ == "__main__":
     if len(sys.argv) != 3:
         sys.exit("uso: analiza.py <carpeta de entrada> <carpeta de resultados>")
     sys.exit(main(*sys.argv[1:]))
+
+
+
+

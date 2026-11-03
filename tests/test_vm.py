@@ -1,8 +1,10 @@
 # Se lanza con: python tests/test_vm.py (no arranca VMware ni crea ninguna VM de verdad: vmrun, vdiskmanager y el ISO son falsos, y no toca tu remany-datos)
 import contextlib
+import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -10,6 +12,7 @@ import tempfile
 import time
 import types
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 from remany import __main__ as principal
@@ -49,17 +52,23 @@ try:
     # VMware Tools en specialize, antes del primer inicio (al entrar, su instalador reiniciaba la VM y la marca no llegaba); al entrar, solo la marca
     especializa = raiz.find(f"{U}settings[@pass='specialize']//{U}RunSynchronousCommand/{U}Path").text
     assert especializa.endswith(r"call %d:\instalar-tools.cmd"), especializa
+    # Al entrar: la IP fija del segmento aislado (con puerta de enlace, para que FakeNet-NG tenga ruta) y, la última, la marca
     ordenes = [e.text for e in raiz.iter(f"{U}CommandLine")]
-    assert len(ordenes) == 1 and ordenes[0].endswith(vm.MARCA), ordenes
-    assert "TCPIP" not in vm.respuestas("marta", "x")  # nada de red en el autounattend
+    assert len(ordenes) == 2 and ordenes[-1].endswith(vm.MARCA), ordenes
+    assert f"-IPAddress {vm.IP_INVITADO} " in ordenes[0] and f"-DefaultGateway {vm.PUERTA} " in ordenes[0] and f"-ServerAddresses {vm.PUERTA}" in ordenes[0]
+    assert "TCPIP" not in vm.respuestas("marta", "x")
 
-    # 2. vmx(): sin red ni nada compartido con el anfitrión, con los tres CD y arranque BIOS
+    # 2. vmx(): nada compartido con el anfitrión; su única tarjeta, en un segmento LAN propio (ni puente, ni NAT, ni solo anfitrión) y desconectada al instalar
     texto = vm.vmx(r"C:\isos\win.iso", r"C:\vm\respuestas.iso")
-    for apagado in ("ethernet0", "usb", "ehci", "usb_xhci", "sound", "serial0", "floppy0"):
+    for apagado in ("usb", "ehci", "usb_xhci", "sound", "serial0", "floppy0"):
         assert f'{apagado}.present = "FALSE"' in texto, apagado
     for herramienta in ("dnd", "copy", "paste"):
         assert f'isolation.tools.{herramienta}.disable = "TRUE"' in texto, herramienta
-    assert 'mks.enable3d = "FALSE"' in texto and 'firmware = "bios"' in texto and "ethernet0.connectionType" not in texto
+    assert 'mks.enable3d = "FALSE"' in texto and 'firmware = "bios"' in texto
+    assert 'ethernet0.connectionType = "pvn"' in texto and 'ethernet0.startConnected = "FALSE"' in texto and "ethernet1" not in texto
+    assert re.search(r'ethernet0\.pvnID = "([0-9a-f]{2} ){7}[0-9a-f]{2}-([0-9a-f]{2} ){7}[0-9a-f]{2}"', texto), texto
+    assert not re.search(r'connectionType = "(bridged|nat|hostonly|custom)"', texto)
+    assert vm.vmx("a", "b").split("pvnID")[1] != vm.vmx("a", "b").split("pvnID")[1]  # un segmento por VM
     assert r'sata0:1.fileName = "C:\isos\win.iso"' in texto and r'sata0:2.fileName = "C:\vm\respuestas.iso"' in texto
     assert f'sata0:3.fileName = "{vm.ISO_TOOLS}"' in texto
 
@@ -114,11 +123,13 @@ try:
     carpeta = vm.CARPETA / vm.NOMBRE
     assert ruta == str(carpeta / f"{vm.NOMBRE}.vmx") and Path(ruta).is_file()
     config = json.loads(vm.CONFIG.read_text(encoding="utf-8"))
-    assert config["usuario"] == vm.USUARIO and len(config["clave"]) >= 20 and config["vmx"] == ruta
+    assert config["usuario"] == vm.USUARIO and len(config["clave"]) >= 20 and config["vmx"] == ruta and config["red_aislada"] is True
     acciones = [orden[7] if orden[3] == "-gu" else orden[3] for orden in llamadas[1:]]
     assert llamadas[0][0] == str(vm.VDISK) and llamadas[0][1:7] == ["-c", "-s", "64GB", "-a", "lsilogic", "-t"], llamadas[0]
+    # La tarjeta del segmento aislado se conecta después de quitar los CD y antes de la instantánea: «limpia» la lleva conectada
     assert acciones == ["start", "checkToolsState", "checkToolsState", "checkToolsState", "fileExistsInGuest",
-                        "disconnectNamedDevice", "disconnectNamedDevice", "disconnectNamedDevice", "snapshot"], acciones
+                        "disconnectNamedDevice", "disconnectNamedDevice", "disconnectNamedDevice", "connectNamedDevice", "snapshot"], acciones
+    assert next(orden for orden in llamadas if "connectNamedDevice" in orden)[-1] == "ethernet0"
     assert llamadas[1][-1] == "nogui" and llamadas[-1][-1] == vm.INSTANTANEA
     assert [orden[-1] for orden in llamadas if "disconnectNamedDevice" in orden] == list(vm.CD)
     dentro = next(orden for orden in llamadas if "fileExistsInGuest" in orden)
@@ -221,6 +232,18 @@ try:
     assert acciones == ["revertToSnapshot", "start", "fileExistsInGuest", "CopyFileFromHostToGuest", "CopyFileFromHostToGuest",
                         "createDirectoryInGuest", "runProgramInGuest", "CopyFileFromGuestToHost", "revertToSnapshot"], acciones
     assert escenario["config"]["apagar"] is False and escenario["config"]["desechable"] is True and escenario["config"]["muestra"] == "notepad.exe"
+    assert escenario["config"]["red_falsa"] is False  # una VM de antes de la tarjeta aislada (sin red_aislada) y sin FakeNet-NG bajado
+    # FakeNet-NG va solo si la VM tiene la tarjeta aislada Y «remany actualiza» lo bajó
+    for red_aislada, con_fakenet, esperado in ((True, False, False), (False, True, False), (True, True, True)):
+        vm.CONFIG.write_text(json.dumps({"vmx": str(ruta_vmx), "usuario": "marta", "clave": "secreta", "red_aislada": red_aislada}), encoding="utf-8")
+        (invitado / "fakenet").mkdir(exist_ok=True)
+        (invitado / "fakenet" / "version.txt").unlink(missing_ok=True)
+        if con_fakenet:
+            (invitado / "fakenet" / "version.txt").write_text("3.5")
+        vm.analizar(muestra, None, 60)
+        assert escenario["config"]["red_falsa"] is esperado, (red_aislada, con_fakenet)
+    shutil.rmtree(invitado / "fakenet")
+    vm.CONFIG.write_text(json.dumps({"vmx": str(ruta_vmx), "usuario": "marta", "clave": "secreta"}), encoding="utf-8")
     lanzar = next(a for a, _, _ in llamadas if a[0] == "runProgramInGuest")
     assert lanzar[2:] == [vm.PYTHON_INVITADO, "-I", rf"{vm.dinamico.INVITADO_ENTRADA}\analiza.py", vm.dinamico.INVITADO_ENTRADA, vm.dinamico.INVITADO_RESULTADOS]
     assert "-interactive" not in lanzar  # con -interactive, vmrun lo lanza sin elevar y Process Monitor no arranca
@@ -317,6 +340,82 @@ try:
         assert json.loads((salida / "fin.json").read_text(encoding="utf-8"))["estado"] == "error"
         assert apagados == (["apagar"] if apaga else []), (extra, apagados)
 
+    # 9. FakeNet-NG: «remany actualiza» lo guarda CIFRADO (el Defender del anfitrión lo toma por un troyano) y el invitado lo abre con la misma clave
+    from remany import actualiza, herramientas as modulo_herramientas
+    assert analiza.FAKENET_CLAVE == modulo_herramientas.CLAVE_FAKENET
+    interior = io.BytesIO()
+    with zipfile.ZipFile(interior, "w") as z:  # la forma del zip de la release: fakenet3.5/fakenet.exe y sus configs
+        z.writestr("fakenet3.5/fakenet.exe", b"MZ falso")
+        z.writestr("fakenet3.5/configs/default.ini", "[FakeNet]\n")
+    interior = interior.getvalue()
+    actualiza_abrir = actualiza.abrir
+    actualiza.abrir = lambda url, *a, **k: contextlib.nullcontext(io.BytesIO(interior))
+    destino = tmp / "herr" / "fakenet"
+    for tamano, huella, fallo in ((len(interior) + 1, hashlib.sha256(interior).hexdigest(), "incompleta"), (len(interior), "0" * 64, "no coincide con la huella")):
+        try:
+            actualiza.instalar_fakenet(actualiza.Pendiente("FakeNet-NG 3.5", "", tamano, actualiza.URL_FAKENET, destino, "3.5", None, huella))
+        except OSError as error:
+            assert fallo in str(error) and not destino.exists() and not destino.with_name("fakenet.parte").exists(), error
+        else:
+            raise AssertionError(fallo)
+    actualiza.instalar_fakenet(actualiza.Pendiente("FakeNet-NG 3.5", "", len(interior), actualiza.URL_FAKENET, destino, "3.5", None, hashlib.sha256(interior).hexdigest()))
+    actualiza.abrir = actualiza_abrir
+    assert sorted(p.name for p in destino.iterdir()) == ["fakenet.zip", "version.txt"] and (destino / "version.txt").read_text() == "3.5"
+    try:
+        zipfile.ZipFile(destino / "fakenet.zip").read("fakenet3.5.zip")  # sin la clave no se lee: es lo que no ve el Defender del anfitrión
+    except (RuntimeError, NotImplementedError):
+        pass
+    else:
+        raise AssertionError("el zip de FakeNet-NG tenía que ir cifrado")
+
+    # 9b. En el invitado: iniciar_fakenet() lo abre en trabajo\fakenet, lo arranca y vuelve cuando apunta que ya desvía; parar_fakenet() lo mata
+    # (FakeNet-NG 3.5 no tiene fichero de parada) y trae a resultados su registro y el pcap. Con un Popen falso: JAMÁS el de verdad, cambiaría la red de ESTE equipo
+    trabajo, salida = tmp / "f-trabajo", tmp / "f-resultados"
+    salida.mkdir()
+
+    class FakeNetFalso:
+        modo = "bien"
+
+        def __init__(self, orden, cwd=None, **kwargs):
+            self.orden, self.cwd, self.pid, self.returncode = orden, Path(cwd), 4242, None
+            registro = Path(orden[orden.index("-l") + 1])
+            if FakeNetFalso.modo != "cae":
+                registro.write_text(f"[Diverter] {analiza.FAKENET_LISTO} packets_1.pcap\n", encoding="utf-8")
+                (self.cwd / "packets_1.pcap").write_bytes(b"\xd4\xc3\xb2\xa1")
+
+        def poll(self):
+            if FakeNetFalso.modo == "cae":
+                self.returncode = 1
+            return self.returncode
+
+        def wait(self, timeout=None):
+            raise subprocess.TimeoutExpired("fakenet.exe", timeout)  # FakeNet-NG 3.5 no tiene fichero de parada: se mata
+
+    matados = []
+    analiza.subprocess = types.SimpleNamespace(Popen=FakeNetFalso, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired,
+                                              run=lambda orden, **kwargs: matados.append(orden))
+    herr = tmp / "herr"
+    proceso = analiza.iniciar_fakenet(herr, trabajo)
+    assert (trabajo / "fakenet" / "fakenet3.5" / "fakenet.exe").read_bytes() == b"MZ falso" and proceso.cwd == trabajo / "fakenet" / "fakenet3.5"
+    assert proceso.orden[1:] == ["-l", str(trabajo / "fakenet.log")]
+    assert analiza.parar_fakenet(proceso, trabajo, salida) == "FakeNet-NG parado a la fuerza (el pcap puede estar a medias)" and matados == [["taskkill", "/F", "/T", "/PID", "4242"]]
+    assert sorted(p.name for p in salida.iterdir()) == ["fakenet.log", "packets_1.pcap"]
+    FakeNetFalso.modo = "cae"
+    try:
+        analiza.iniciar_fakenet(herr, tmp / "f-trabajo-2")
+    except analiza.Fallo as error:
+        assert "se cerró al arrancar (código 1)" in str(error), error
+    else:
+        raise AssertionError("FakeNet-NG que se cae al arrancar tenía que fallar")
+    (herr / "fakenet" / "fakenet.zip").write_bytes(b"no es un zip")
+    try:
+        analiza.iniciar_fakenet(herr, tmp / "f-trabajo-3")
+    except analiza.Fallo as error:
+        assert "no se pudo abrir FakeNet-NG" in str(error), error
+    else:
+        raise AssertionError("un fakenet.zip roto tenía que fallar")
+    analiza.subprocess = subprocess
+
     # 6. Las órdenes «remany vm crear» y «remany vm borrar» dan el motivo en una línea, sin traza
     for argumentos, esperado in ((["crear", "--iso", str(tmp / "no-existe.iso")], "error: no se pudo crear la VM: falta la ISO"),
                                  (["borrar"], "error: no se pudo borrar la VM: no hay ninguna VM")):
@@ -331,3 +430,6 @@ try:
 finally:
     shutil.rmtree(tmp)
 print("test_vm OK")
+
+
+
