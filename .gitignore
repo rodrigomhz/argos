@@ -2,3 +2,5 @@
 __pycache__/
 # pip lo crea al instalar remAny en el entorno virtual: datos de la instalación, no código
 *.egg-info/
+# setuptools lo crea al construir la rueda de remAny (empaquetar.py): copia del código, se regenera
+build/
