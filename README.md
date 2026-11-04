@@ -1,10 +1,80 @@
-# remAny
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-oscuro.svg">
+    <img src="docs/logo-claro.svg" alt="Logo de remAny" width="96">
+  </picture>
+</p>
 
-(antes se llamaba Argos)
+<h1 align="center">remAny</h1>
 
-> Analizador local de ficheros sospechosos: una alternativa sin conexión a any.run, VirusTotal y CAPE
+<p align="center">
+  <b>Analizador de malware para Windows que explica su veredicto.</b><br>
+  Identifica el fichero, lo examina por dentro, lo ejecuta en una máquina aislada y dice si es malicioso, con la prueba de cada regla.
+</p>
 
-remAny analiza ficheros sospechosos íntegramente en tu equipo. **Por defecto, ninguna muestra sale de tu máquina.**
+<p align="center">
+  <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
+  <img alt="Windows 10 y 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white">
+  <img alt="22 de 22 tests" src="https://img.shields.io/badge/tests-22%2F22-2ea44f">
+  <img alt="Muestras que salen de tu equipo: ninguna" src="https://img.shields.io/badge/muestras%20que%20salen-ninguna-6f42c1">
+</p>
+
+<p align="center">
+  <img src="docs/img/03-malicioso-azorult.png" alt="remAny con AZORult: veredicto MALICIOSO con cuatro reglas, cada una con su prueba" width="860">
+</p>
+
+> Un analizador local de ficheros sospechosos, una alternativa sin conexión a any.run, VirusTotal y CAPE: **por defecto, ninguna muestra sale de tu equipo**. Antes se llamaba Argos.
+
+## De un vistazo
+
+- **Cuatro capas, siempre.** Identificación (huellas, el tipo real con Magika, listas de MalwareBazaar y CIRCL); análisis estático (PE, firma Authenticode, suplantación de fabricante, Microsoft Defender, más de 5.000 reglas YARA-X, capacidades con capa y su técnica de MITRE ATT&CK, Detect It Easy y el modelo EMBER2024); análisis dinámico (la muestra se ejecuta de verdad en una VM de VMware que remAny monta sola, o en el Espacio aislado de Windows, con Noriben, Process Monitor, ETW y FakeNet-NG); y reputación en línea (VirusTotal, URLhaus y ThreatFox: solo sale la huella o el host, nunca el fichero).
+- **Un veredicto que se puede auditar.** Malicioso, sospechoso o sin indicios: cada regla con su prueba, y siempre con la lista de lo que no se pudo comprobar.
+- **Mapa de conexiones y guía de limpieza.** Qué procesos lanzó la muestra, en cuáles se inyectó y con qué hosts habló, coloreado por riesgo; y qué dejaría en un equipo real y cómo quitarlo.
+- **Seguro por diseño.** La muestra nunca se ejecuta en tu equipo: un zip cifrado se lee en memoria y, si una herramienta necesita el fichero en el disco, la copia pasa antes por Defender y se borra al acabar. La VM vuelve a su instantánea limpia pase lo que pase. La ventana no levanta ningún servidor y va con una CSP con nonce y un puente mínimo. Lo que vuelve de la máquina aislada se trata como dato no fiable.
+- **Sin instalar nada.** Un zip con su propio Python oficial (`empaquetar.py`), probado en un Windows limpio.
+
+## Capturas
+
+| Estático de `notepad.exe` | Dinámico en la VM |
+|---|---|
+| ![Estático de notepad.exe: sin indicios, con EMBER2024 en 0,03 frente al umbral de 0,63](docs/img/02-estatico-notepad.png) | ![Mapa de conexiones de una muestra de prueba: cmd.exe lanza nslookup y curl, que hablan con remany-prueba.example y 198.51.100.7](docs/img/04-dinamico-mapa.png) |
+| Sin indicios, EMBER2024 en 0,03 (umbral 0,63) y las huellas | El mapa de conexiones de una muestra de prueba, con FakeNet-NG contestando |
+
+## Cómo funciona
+
+```mermaid
+flowchart LR
+    M([Fichero o zip cifrado]) --> I[Identificación<br/>huellas · Magika · MalwareBazaar · CIRCL]
+    I --> E[Estático<br/>PE · firma · Defender · YARA-X · capa · DIE · EMBER2024]
+    E --> D{¿Máquina aislada?}
+    D -- VMware --> V[VM limpia con FakeNet-NG<br/>Noriben · Process Monitor · ETW]
+    D -- Windows Pro --> S[Espacio aislado<br/>Noriben · Process Monitor · ETW]
+    I -. solo la huella .-> L[(VirusTotal · MalwareBazaar · CIRCL)]
+    V -. solo los hosts .-> H[(URLhaus · ThreatFox · VirusTotal)]
+    S -. solo los hosts .-> H
+    E --> R{{Veredicto con reglas}}
+    V --> R
+    S --> R
+    R --> O[Informe · mapa de conexiones · guía de limpieza]
+```
+
+## Resultados medidos
+
+| Qué se midió | Resultado |
+|---|---|
+| Umbral de EMBER2024 | 0,63: 1,02 % de falsos positivos y 96,8 % de detección en su test oficial (539.940 muestras) |
+| Malware real de 2026 (100 PE de cuatro familias, de MalwareBazaar) | 100 de 100; sin contar MalwareBazaar, 98 de 100 con YARA o EMBER2024 |
+| Benignos: 100 de System32 y 61 de 28 editores distintos | 0 falsas alarmas |
+| Umbrales de VirusTotal (261 muestras) | el malware da de 17 a 71 motores y ningún benigno pasa de 1: sospechoso desde 2, malicioso desde 5 |
+| Análisis dinámico en la VM con una muestra de prueba | 195 s (eran 261: las herramientas entran en un zip comprimido) |
+
+El método y los límites de cada cifra, en [`evaluacion/README.md`](evaluacion/README.md).
+
+## Calidad
+
+- 22 suites de tests, que se ejecutan una a una. Los cambios importantes se prueban además con mutaciones: si un test no falla cuando se rompe el código, no prueba nada.
+- Cada commit se prueba en una copia aparte del repo antes de darlo por bueno.
+- El paquete se prueba en un Espacio aislado nuevo, que es un Windows limpio: `python empaquetar.py --probar`.
 
 ## Qué hace
 
