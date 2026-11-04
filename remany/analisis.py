@@ -1,6 +1,7 @@
 """El motor de remAny: analiza y devuelve datos, no imprime nada. La terminal (__main__) y la ventana usan el mismo."""
 import contextlib
 import json
+import time
 from pathlib import Path
 
 import pyzipper
@@ -16,6 +17,9 @@ PARTES_ESTATICAS = ("pe", "firma", "suplantacion", "defender", "yara", "ember", 
 NO_PEDIDO = {"estado": "no pedido", "detalle": ""}
 SIN_CAPA = {"estado": "no aplica", "detalle": "capa solo analiza ejecutables de Windows (PE)"}
 TOPE_INDICADORES = 20  # hosts de la muestra que se consultan (listas locales y en línea); con más, el resto se queda sin consultar y el resultado lo dice
+ESPERA_VT = 15  # s entre reintentos de VirusTotal cuando contesta «límite»
+ESPERA_VT_MAXIMA = 60  # s como máximo esperando a la cuota desde el primer «límite»; luego el resto queda sin consultar
+DETALLE_VT_CUOTA = "sin consultar por la cuota gratuita (4 por minuto)"
 
 
 class ErrorAnalisis(Exception):
@@ -143,9 +147,44 @@ def indicadores(hosts, sin_red, urls=()):
     se consultan en ningún sitio: salen con su "motivo" y sin contar para el tope. De los demás se consultan como mucho TOPE_INDICADORES, y "recortado" dice si hubo más.
 
     No captura nada: si una lista local está rota, quien llama decide (la ventana no puede perder por eso el informe dinámico entero).
+
+    VirusTotal gratuito admite 4 consultas por minuto: al primer «límite» se espera como mucho ESPERA_VT_MAXIMA, en tramos de ESPERA_VT, reintentando solo
+    VirusTotal; si sigue limitando, el resto de hosts queda con «sin consultar» (no es un fallo ni cuenta como no comprobado). URLhaus y ThreatFox se siguen
+    consultando para todos.
     """
-    # ponytail: VirusTotal gratuito admite 4 consultas por minuto y aquí va una por host, seguidas: con más de 4 hosts los últimos salen «límite» (los demás servicios no
-    # se resienten). Mejorar: esperar ~15 s entre hosts o dejar de preguntar a VirusTotal tras el primer «límite»
+    cuota_agotada, limite_cuota = False, None
+
+    def con_cuota(host):
+        """La respuesta en línea de un host, con la cuota de VirusTotal controlada; al agotarse, el resto de hosts no lo consulta."""
+        nonlocal cuota_agotada, limite_cuota
+        if cuota_agotada:
+            respuesta = enlinea.reputacion(host, con_vt=False)
+            if isinstance(respuesta, dict):
+                respuesta["VirusTotal"] = {"estado": "sin consultar", "detalle": DETALLE_VT_CUOTA}
+            return respuesta
+        respuesta = enlinea.reputacion(host)
+        vt = respuesta.get("VirusTotal") if isinstance(respuesta, dict) else None
+        if not isinstance(vt, dict) or vt.get("estado") != "límite":
+            return respuesta
+        if limite_cuota is None:
+            limite_cuota = time.monotonic() + ESPERA_VT_MAXIMA
+        pausa = min(ESPERA_VT, limite_cuota - time.monotonic())
+        if pausa <= 0:
+            cuota_agotada = True
+            respuesta["VirusTotal"] = {"estado": "sin consultar", "detalle": DETALLE_VT_CUOTA}
+            return respuesta
+        time.sleep(pausa)
+        clave = enlinea.clave_de_api("REMANY_VT_KEY")
+        try:
+            vt = enlinea.virustotal_red(host, clave) if clave else {"estado": "sin clave", "detalle": "sin clave"}
+        except Exception as error:  # sin red, tiempo agotado...: como enlinea._preguntar
+            vt = {"estado": "error", "detalle": enlinea._motivo(error)}
+        respuesta["VirusTotal"] = vt
+        if isinstance(vt, dict) and vt.get("estado") == "límite":
+            cuota_agotada = True
+            respuesta["VirusTotal"] = {"estado": "sin consultar", "detalle": DETALLE_VT_CUOTA}
+        return respuesta
+
     filas, vistos, consultados, recortado = [], set(), 0, False
     for valor in [*hosts, *urls]:
         try:
@@ -161,7 +200,7 @@ def indicadores(hosts, sin_red, urls=()):
             consultados += 1
             local = listas.indicador(normal)
             filas.append({"host": normal, "listas": None if local is None else [local[0], local[1]],  # lista, no tupla: el informe va tal cual a la ventana
-                          "en_linea": None if sin_red else enlinea.reputacion(host), "motivo": None})
+                          "en_linea": None if sin_red else con_cuota(host), "motivo": None})
         else:
             recortado = True
     return {"hosts": filas, "recortado": recortado}

@@ -279,6 +279,9 @@ assert decidir(notepad(), din(hosts_muestra=["a.example"]), None)["no_comprobado
 assert decidir(notepad(), din(hosts_muestra=["a.example"]), hosts(fila("a.example", sin_listas=True)))["no_comprobado"] == \
     ["hosts de la muestra: listas locales de ThreatFox, URLhaus no disponibles (ejecuta «remany actualiza»)"]
 assert decidir(notepad(), din(), hosts())["no_comprobado"] == []  # sin hosts, nada que contrastar
+# La cuota agotada no es un fallo ni se cuenta como no comprobado: el estado «sin consultar» es informativo
+r = decidir(notepad(), din(hosts_muestra=["a.example"]), hosts(fila("a.example", vt=("sin consultar", "sin consultar por la cuota gratuita (4 por minuto)"))))
+assert not any("VirusTotal" in t for t in r["no_comprobado"]), r
 
 # --- 10. Informes REALES de remany-datos (si están): la inyección de argos-red-inyeccion.cmd sale como sospechosa y sus intentos de red como nota ---
 real = dinamico.CARPETA / "20261023-153614"

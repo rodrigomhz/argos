@@ -475,6 +475,7 @@ with tempfile.TemporaryDirectory(prefix="remany-test-indicadores-") as nombre_tm
         # 7.9 analisis.indicadores(): los hosts de la muestra, sin repetir y con tope; las IP privadas y lo mal formado no se consultan; sin_red no pregunta en línea
         consultados_local, consultados_red = [], []
         listas_real, reputacion_real = listas.indicador, enlinea.reputacion
+        vt_red_real, clave_real, dormir_real = enlinea.virustotal_red, enlinea.clave_de_api, analisis.time.sleep
         listas.indicador = lambda host: consultados_local.append(host) or ([], {"URLhaus": "2026-10-22"})
         enlinea.reputacion = lambda host: consultados_red.append(host) or {"VirusTotal": {"estado": "no figura", "detalle": "no figura"}}
         try:
@@ -497,8 +498,33 @@ with tempfile.TemporaryDirectory(prefix="remany-test-indicadores-") as nombre_tm
             assert all("dominio reservado" in motivos[h] for h in ("remany-prueba.example", "x.test", "http://y.invalid/ruta", "pc.local")), motivos
             assert "bien formados" in motivos["localhost"]  # una sola etiqueta ya no era un dominio bien formado: tampoco salía
             assert consultados_red == ["example.com"] and consultados_local == ["example.com"], (consultados_red, consultados_local)
+            # 7.11 Cuota de VirusTotal en el dinámico: al primer «límite» se espera una vez y se reintenta solo VirusTotal; si sigue, el resto queda
+            # «sin consultar», no como error ni como no comprobado, pero URLhaus y ThreatFox se siguen consultando.
+            del consultados_red[:], consultados_local[:]
+            llamadas_vt, dormido = [], []
+
+            def reputacion_cuota(host, con_vt=True):
+                consultados_red.append(host)
+                respuesta = {"URLhaus": {"estado": "no figura", "detalle": "no figura"}, "ThreatFox": {"estado": "no figura", "detalle": "no figura"}}
+                if con_vt:
+                    llamadas_vt.append(host)
+                    respuesta["VirusTotal"] = {"estado": "límite", "detalle": "límite"}
+                return respuesta
+
+            enlinea.reputacion = reputacion_cuota
+            enlinea.virustotal_red = lambda host, clave: {"estado": "límite", "detalle": "límite"}
+            enlinea.clave_de_api = lambda variable: "clave" if variable == "REMANY_VT_KEY" else None
+            analisis.time.sleep = lambda segundos: dormido.append(segundos)
+            r = analisis.indicadores([f"h{i}.ejemplo.net" for i in range(6)], sin_red=False)
+            assert [f["en_linea"]["VirusTotal"]["estado"] for f in r["hosts"]] == ["sin consultar"] * 6, r
+            assert all("cuota gratuita" in f["en_linea"]["VirusTotal"]["detalle"] for f in r["hosts"]), r
+            assert consultados_red == [f"h{i}.ejemplo.net" for i in range(6)], consultados_red
+            assert llamadas_vt == ["h0.ejemplo.net"] and dormido and sum(dormido) <= 60, (llamadas_vt, dormido)
+            from remany import veredicto
+            assert not any("VirusTotal" in t for t in veredicto.decidir({}, None, r)["no_comprobado"]), r
         finally:
             listas.indicador, enlinea.reputacion = listas_real, reputacion_real
+            enlinea.virustotal_red, enlinea.clave_de_api, analisis.time.sleep = vt_red_real, clave_real, dormir_real
     finally:
         listas.CARPETA = carpeta_real
         enlinea.abrir = abrir_real

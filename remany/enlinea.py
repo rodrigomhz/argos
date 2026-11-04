@@ -268,14 +268,16 @@ def no_sale(valor):
     return None
 
 
-def reputacion(valor):
+def reputacion(valor, con_vt=True):
     """Lo mismo que consultar() para un indicador de red (dominio, IP, ip:puerto o URL), en el orden de SERVICIOS_RED.
 
     Solo sale el HOST: de una URL, sin su ruta ni su consulta (pueden llevar un identificador o una clave); de un ip:puerto, la IP. Lo que no sea un indicador
-    bien formado, o sea una IP privada o reservada (no_sale), no sale del equipo: cada servicio queda en «error» con el motivo y sin petición."""
+    bien formado, o sea una IP privada o reservada (no_sale), no sale del equipo: cada servicio queda en «error» con el motivo y sin petición.
+    con_vt=False se salta VirusTotal (su cuota): lo usa el análisis dinámico cuando ya no puede esperar más."""
+    servicios = SERVICIOS_RED if con_vt else tuple(servicio for servicio in SERVICIOS_RED if servicio[0] != "VirusTotal")
     if error := no_sale(valor):
-        return {nombre: {"estado": "error", "detalle": error} for nombre, *_ in SERVICIOS_RED}
-    return _preguntar(SERVICIOS_RED, listas.analizar(valor))
+        return {nombre: {"estado": "error", "detalle": error} for nombre, *_ in servicios}
+    return _preguntar(servicios, listas.analizar(valor))
 
 
 def _preguntar(servicios, indicador):
