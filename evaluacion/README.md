@@ -85,3 +85,24 @@ Cómo leerlo:
 - **Siguen siendo optimistas:** son programas firmados y conocidos. Faltan los legítimos sin firma (herramientas de código abierto, portables, ejecutables empaquetados con UPX), que es donde EMBER2024 tiene más riesgo de equivocarse; no se pueden etiquetar como benignos con la misma seguridad sin una fuente de confianza.
 
 Se lanza con `evaluar_73.py evaluar --variados 100` (19 min 30 s medidos). Escribe `resultados-7.3-variados.json` sin rutas, programas ni editores (solo huellas y resultados: dice qué hay instalado en el equipo); el detalle, con rutas y editores, queda en `remany-datos\evaluacion-7.3\benignos-variados.json`, fuera del repositorio. Las muestras se buscan por su huella en la carpeta actual: `muestras.json` guarda las rutas de cuando la carpeta se llamaba `argos-datos`.
+
+## Umbrales de VirusTotal (04-11-2026)
+
+`calibrar_vt.py` pregunta a VirusTotal, con el mismo código que remAny (solo sale la huella), cuántos motores detectan cada una de las 261 muestras de la evaluación de arriba. Las tiene todas.
+
+| Grupo | Motores que lo detectan |
+|---|---|
+| Malware (100) | de 17 a 71; mediana 52 |
+| System32 (100) | 0 en todos |
+| Variados (61) | 0 en 59; 1 en 2 |
+
+| Umbral (motores) | Malware detectado | Benignos marcados |
+|---|---|---|
+| 1 | 100 | 2 (los dos variados con 1) |
+| 2 a 17 | 100 | 0 |
+
+- **Los umbrales del veredicto se quedan como están:** `VT-SOSPECHOSO` desde 2 motores y `VT-MALICIOSO` desde 5. Cualquier umbral de 2 a 17 separa los dos grupos; 1 no, porque un motor suelto marca software legítimo (2 de 61 programas de otros editores, y antes `rockyou.txt`).
+- **Se eligen bajos a propósito:** el malware de familias conocidas ya acumula muchas detecciones, pero uno reciente puede tener pocas, y subir `VT-MALICIOSO` a 10 no ganaría nada con estos benignos.
+- **Límites:** familias conocidas (detecciones altas); y es para ficheros: el umbral de los hosts (`RED-VT-ALTO`) sigue sin medir.
+
+La clave gratuita admite 4 consultas por minuto, así que tarda unos 68 minutos (medido: 261 consultas). Lo ya preguntado se guarda en `remany-datos\evaluacion-7.3\vt-cache.json` y relanzarlo sigue por donde iba. `calibracion-vt.json` lleva solo huellas y cuentas.

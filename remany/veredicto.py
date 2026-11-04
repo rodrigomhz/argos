@@ -13,7 +13,10 @@ from remany import estatico, limpieza, listas
 
 # enlinea._virustotal da «N de M motores lo detectan»: los que dicen malware y los que llegaron a analizar
 MOTORES = re.compile(r"(\d{1,6}) de (\d{1,6}) motores lo detectan")
-# ponytail: umbrales sin calibrar. Medido con dos muestras: AZORult dio 60 de 71 y rockyou.txt (inofensivo) dio 1, un falso positivo. Mejorar: ajustarlos con la evaluación del hito 7
+# Medidos el 04-11-2026 con las 261 muestras de la evaluación 7.3 (evaluacion/calibrar_vt.py; los números, en evaluacion/calibracion-vt.json): el malware da de
+# 17 a 71 motores (mediana 52) y los benignos 0 (los 100 de System32) o como mucho 1 (2 de los 61 programas de otros editores; antes, rockyou.txt también dio 1).
+# Cualquier umbral de 2 a 17 los separa: se quedan 2 y 5, bajos para no perder malware reciente, que aún tiene pocas detecciones.
+# ponytail: medido con familias conocidas (sus detecciones ya son altas) y solo para ficheros; para hosts (RED-VT-ALTO) siguen sin medir
 VT_MALICIOSO = 5
 VT_SOSPECHOSO = 2
 # Medido con el test de EMBER2024 (PE: Win32, Win64 y .NET; 539.940 muestras sin duplicados), puntuado con el mismo modelo y camino que remany/ember.py
@@ -197,7 +200,8 @@ def _dicen(fila, servicios, estado):
 
 def _vt_alto(fila):
     """La respuesta de VirusTotal de esa fila si VT_MALICIOSO motores o más marcan el host; None si no.
-    Hace al host sospechoso y no malicioso: los umbrales de VirusTotal siguen sin calibrar, así que malicioso solo lo dicen URLhaus y ThreatFox (Calvo, 2026-10-31)."""
+    Hace al host sospechoso y no malicioso: los umbrales de VirusTotal se midieron para ficheros, no para hosts, así que malicioso solo lo dicen URLhaus y ThreatFox
+    (Calvo, 2026-10-31)."""
     r = _dict(_dict(fila.get("en_linea")).get("VirusTotal"))
     cuenta = _cuenta(r)
     return r if cuenta and cuenta[0] >= VT_MALICIOSO else None
