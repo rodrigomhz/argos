@@ -59,3 +59,29 @@ Cómo leerlo:
 - **Los benignos son optimistas:** son los 100 primeros `.exe` de System32 por orden alfabético (de `ARP.EXE` a `LicenseManagerShellext.exe`), todos de Microsoft. El plan del hito 7 pide software legítimo reciente y variado, no solo de Microsoft; con eso el 0 % de falsas alarmas puede subir.
 
 Límites: son familias conocidas y frecuentes, no un conjunto evasivo (el challenge de EMBER2024 sí lo es: arriba, 58 %); y esta opción no mide Defender, capa ni DIE. La opción 2 (remAny entero en el Espacio aislado) queda para más adelante. El resultado completo, por muestra, está en `resultados-7.3.json`, que lleva las rutas de cuando la carpeta se llamaba `argos-datos`: es el registro de lo que se midió y no se reescribe.
+
+## Evaluación 7.3 con benignos variados (04-11-2026)
+
+La misma opción 1 (solo lo que funciona en memoria), con las mismas 100 muestras y dos cambios:
+
+- **Benignos variados:** además de los 100 de System32, los ejecutables de los programas instalados en el equipo de pruebas (`Program Files`, `Program Files (x86)` y `%LOCALAPPDATA%\Programs`) con firma Authenticode **válida** de un editor que **no es Microsoft**, como mucho 2 por programa para que ninguno pese más. Se pidieron 100 y en ese equipo había **61**, de **32 programas y 28 editores**. Solo se leen: ni se ejecutan ni se cambian.
+- **MalwareBazaar fuera de la cuenta:** como las muestras salen de MalwareBazaar, su lista local las conoce por eso. `alguno_sin_mb` es la detección solo con YARA y EMBER2024.
+
+| Capa | Malware detectado (100) | System32 marcados (100) | Variados marcados (61) |
+|---|---|---|---|
+| MalwareBazaar local | 100 % | 0 % | 0 % |
+| YARA (core de YARA Forge) | 31 % | 0 % | 0 % |
+| EMBER2024 (umbral 0,63) | 98 % | 0 % | 0 % |
+| Cualquiera de las tres | 100 % | 0 % | 0 % |
+| **YARA o EMBER2024 (sin MalwareBazaar)** | **98 %** | 0 % | 0 % |
+
+Veredictos: los 100 de malware, «malicioso»; los 161 benignos, «sin indicios».
+
+Cómo leerlo:
+
+- **Sin MalwareBazaar, remAny detecta 98 de 100**: lo que de verdad mide esta evaluación es EMBER2024 (98) con YARA (31) de apoyo. La lista local de MalwareBazaar ya las tiene todas (100, frente a 93 el 24-10) porque es más nueva que las muestras.
+- **YARA baja de 33 a 31** con el paquete core de YARA Forge que había el 04-11: las reglas cambian con cada actualización.
+- **Ninguna falsa alarma en los 61 variados.** Con 0 de 61, el intervalo del 95 % deja la tasa real de falsas alarmas por debajo del ~5 % (regla del 3/n): es poco para afinar el umbral de EMBER2024, pero confirma que no se dispara con software firmado de muchos editores (el FPR medido en el test de EMBER2024 era del 1 %).
+- **Siguen siendo optimistas:** son programas firmados y conocidos. Faltan los legítimos sin firma (herramientas de código abierto, portables, ejecutables empaquetados con UPX), que es donde EMBER2024 tiene más riesgo de equivocarse; no se pueden etiquetar como benignos con la misma seguridad sin una fuente de confianza.
+
+Se lanza con `evaluar_73.py evaluar --variados 100` (19 min 30 s medidos). Escribe `resultados-7.3-variados.json` sin rutas, programas ni editores (solo huellas y resultados: dice qué hay instalado en el equipo); el detalle, con rutas y editores, queda en `remany-datos\evaluacion-7.3\benignos-variados.json`, fuera del repositorio. Las muestras se buscan por su huella en la carpeta actual: `muestras.json` guarda las rutas de cuando la carpeta se llamaba `argos-datos`.

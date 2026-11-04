@@ -1,0 +1,3245 @@
+{
+  "fecha": "2026-11-04",
+  "opcion": 1,
+  "partes": [
+    "pe",
+    "yara",
+    "ember"
+  ],
+  "umbral_ember": 0.63,
+  "resumen": {
+    "malware": {
+      "n": 100,
+      "mb": {
+        "aciertos": 100,
+        "tasa": 1.0
+      },
+      "yara": {
+        "aciertos": 31,
+        "tasa": 0.31
+      },
+      "ember": {
+        "aciertos": 98,
+        "tasa": 0.98
+      },
+      "alguno": {
+        "aciertos": 100,
+        "tasa": 1.0
+      },
+      "alguno_sin_mb": {
+        "aciertos": 98,
+        "tasa": 0.98
+      },
+      "veredictos": {
+        "malicioso": 100,
+        "sospechoso": 0,
+        "sin indicios": 0
+      }
+    },
+    "benignos": {
+      "n": 100,
+      "mb": {
+        "aciertos": 0,
+        "tasa": 0.0
+      },
+      "yara": {
+        "aciertos": 0,
+        "tasa": 0.0
+      },
+      "ember": {
+        "aciertos": 0,
+        "tasa": 0.0
+      },
+      "alguno": {
+        "aciertos": 0,
+        "tasa": 0.0
+      },
+      "alguno_sin_mb": {
+        "aciertos": 0,
+        "tasa": 0.0
+      },
+      "veredictos": {
+        "malicioso": 0,
+        "sospechoso": 0,
+        "sin indicios": 100
+      }
+    },
+    "benignos_variados": {
+      "n": 61,
+      "mb": {
+        "aciertos": 0,
+        "tasa": 0.0
+      },
+      "yara": {
+        "aciertos": 0,
+        "tasa": 0.0
+      },
+      "ember": {
+        "aciertos": 0,
+        "tasa": 0.0
+      },
+      "alguno": {
+        "aciertos": 0,
+        "tasa": 0.0
+      },
+      "alguno_sin_mb": {
+        "aciertos": 0,
+        "tasa": 0.0
+      },
+      "veredictos": {
+        "malicioso": 0,
+        "sospechoso": 0,
+        "sin indicios": 61
+      },
+      "programas": 32,
+      "editores": 28
+    }
+  },
+  "malware": [
+    {
+      "sha256": "f7856dc0d9a74e8bccfc47b55b24fe170f568b87feb7a8cb9c54fd81eee0f68d",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-10-19 08:10:17",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "4f1271f35cb5bfdb456481302e219e5b8e7341bf1e871bd5f4cdc6636da18929",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-10-19 08:08:36",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "f87d5715903295e50a1c3d370d4fdc30be5128907dd660a3c3d96cde95fec7cd",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-10-19 08:08:29",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "ff7a337d019cbe7812d281e8af9856aa764ff8d4321bb05d162954d1581e512a",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-09-25 06:05:14",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "9b2a3b0dd168473cd7cac5f37246b640e1df6a44647f1214e36b434826b63e5c",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-09-25 03:00:18",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "3118a029c644a831c1ae3e55047b2598462c70c45053425d985de24c22b04eb1",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-09-12 06:04:12",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "953b808caf22274577e975b21404fcd2b69fb3e8ad266f175b100612305d5575",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-09-10 02:40:09",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "8211468fff3cd6cf858f652b53db995782d573a092d00dac648b863d1b237efd",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-09-06 20:06:08",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "aac58e31ad82402582566e039f8d32b7f2b6b9ca12d48b3a215dd4162aafd170",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-08-20 02:45:06",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "d05986e4e8a5d6818ae373894b7af0e78fddd99c57d1b3b76357dfcafefc0cbb",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-08-16 11:05:06",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "612150ea6972715f8b79d20aa153e2173bf06ca8d5d99e1d706332de1ae081c4",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-08-16 08:25:04",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "86547bcce92db9d00a8d4c6b40f43c4c3c07b913d21cfe4aa5eee0be0483e95b",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-08-13 13:40:06",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "dc14f1e442332012b8c078d6117cb6bde38c51d59aa82778ecf563bbe4e0e8a5",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-08-12 02:34:48",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "c93919b24e82d7c32d8e9f2fa7fc5e3138d21a6360752cc79c7f3f0543ced50d",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-07-20 17:45:16",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "b59653f1e2b8dae784ca4211199d2887ea676d27e7af9d057a625cf9281c17e0",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-07-19 21:50:05",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "7fc964fe47e08d13c158f808d0d68f3f2b9341dfb1ba6fb2a48690fe27e22682",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-07-14 14:04:19",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "7b2a28e5ecbdeb4e608026e8c548ef5f50e4aad5da5ae7bfcc5e9ee05e91e80a",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-07-14 06:01:27",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "72e3fb64a103033837ee52ff73f5c00b2a8536b363431cd1308e7ce00f26908a",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-07-11 11:30:09",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "8ebc8fc6ce56d5684a1f15bc23439a183e5955ab82971c5c7a7b0b8832d78198",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-07-11 06:45:12",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "3f3ac0a31d28e9bbc85df54dd4300c9b15bf255b192fab15d94505ea1e528b02",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-07-07 15:40:42",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "cbb753220731503e7974588a48305dcf19d8528d7299f695e05211f845a8f720",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-07-07 02:45:12",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "d20ac6d6eda2d70adf552f3bca04c1e030611df9e61febee7246b87410e68d6e",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-06-26 15:00:08",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "941a189bd84102c13255835bb2f4df77d9cb126be4e54faa179b9de469375fbe",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-05-21 14:32:06",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "6fd9ef5dd0bf122a7c4154fc725dd86f16c4a070e2d2567f690d9ee614ca94f8",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-05-21 13:42:59",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "489724de42867ea5123e311cab7fa980fcc9ffceaaea5c2149b216e178a1c9fa",
+      "familia": "RedLineStealer",
+      "primera_vez": "2026-05-21 13:39:33",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "ad6484135f0edf919f0e145d417b2a21f08b8ee3dd8dae2c6eb7259f36630b6c",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-24 06:26:07",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "d1b57b6435934414b02330840d93ccb8303d5dadf95a98ac1dc460aa06cc3806",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-23 11:52:30",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "e34942601a91672eb0c9895b5a7a71dd4d7ef19acee1e2d6ec85834549b850f8",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-23 08:54:24",
+      "mb": true,
+      "yara": false,
+      "ember": false,
+      "alguno": true,
+      "alguno_sin_mb": false,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB"
+      ]
+    },
+    {
+      "sha256": "1a82e6aebae1050a62c1aac0f671f9350e4c76a33b45f82875f818de5ae26fd9",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-23 01:47:23",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "195fec1204186bb02fde9ac09f5a45add84dde09533400a354a2d97fd6b20acd",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-21 08:04:45",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "5ae300101bef874b2d8e9dc927571074d7cd6c706903f4a23d91bf0c2943e256",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-21 01:24:27",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "c2b10b8c0d346d3e1201daea39713fbfaeb410e8b7fee94b0546a3fcdc91573f",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-20 13:11:54",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "1e98a36b2c40441a1bf33060bad8b52bf74ee659472aa15d3463bd51b118725f",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-20 06:31:43",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "fc255863ceab40f2510ddf29801e583015505861777f1c5d7e72ec164920f075",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 12:51:37",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "ca647b807e361ae45b779254dc17251364552d77ab354c90fdd73803ac5bca80",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:59:57",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "9c1a7c0df8bfa2e8a3c461d469545b47749a5f2de3289c9568698158d20ea8d1",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:56:55",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "abe9fae9fc08460dad9e3101b5db9e1c873c1e14dd5c8f716dd19ef523b78b37",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:53:10",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "f0eb41290282e798d20f574d9b2752a3f6644011d8f1f0cf1b08876d34917788",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:51:08",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "2a155204cb39a4f2575aa9a15c41b3d3c2e5cd72c6e47f9cfbe49f377ad91270",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:49:50",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "3d3362f1bd817c6c92aea1a2f3245ffa792c039803c0694319a8adcca57fbf0c",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:48:44",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "f772bb2f5fb2012f926c1e370cae536c76676b64f1368724a511518ea0c20c26",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:45:59",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "8aafa737c0facef906457bb61987c0f7ace05ea19fd93631a9638bab723e98dd",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:45:51",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "b31f90d3707ed46be338747ba702bfc3a119b08bde6015cdf9a784a7c7b12c20",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:45:10",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "2afe1e0fc216a059f2a7210b241b0d1b0e47135691a90ed3bfdbb574052d8843",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:41:53",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "5e72a6fc387d19e19c65c07a2e7333f15218766d654d15c4c58da534a9fb5302",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:41:26",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "fd3b5fca7ae2b919c83ae06104c169c6a398cca574f82d7c328d46a58d28e481",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:36:24",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "83dd7e078e971793d2a8aa0d73b0b9d3ae7e12cb43a90264caf4ed0e93059417",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-19 07:32:51",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "00fb522f8d19a1ee3fa1d23c55d55134454fb9067474d836dfd9019c948d0e9e",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-17 09:00:11",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "ebb2f6d9ee6731d87d430b7c9114d4fa02ffb5adba565da3ffda7cca0afb2353",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-16 12:16:04",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "98379ccde6fc0517a749bdfb4fa3a384ccc8dbb86f1f4c1ada23a3bf57760d87",
+      "familia": "AsyncRAT",
+      "primera_vez": "2026-10-16 00:41:02",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "7b37e5fe1acef63557026bbfebfc64cfd2ce6a62ea58911db9c20de8f799d2d4",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-24 10:40:47",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "eda7de5855def39b672cb603c522054b827cdb5597c5b3c84e9a65b60d91deac",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-22 04:03:18",
+      "mb": true,
+      "yara": false,
+      "ember": false,
+      "alguno": true,
+      "alguno_sin_mb": false,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB"
+      ]
+    },
+    {
+      "sha256": "d23918749f24f722608023363e5f2c2001821844c2c4e78f5b8b4dd03de7c72b",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-21 18:41:14",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "9e40aacf77d0caed41a3670eaa817ae178493ccfdaf28875eaa0b16d7a63eb8b",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-21 17:50:07",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "c3a75c770766a54057835c992e30a1c5bf577c496497fae78f0ab71c9f9cae37",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-21 16:00:41",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "898a138ef42c7846cd641bd8406a9ec940991b26113389bbc847648a76cf104c",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-21 07:21:00",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "e8ecea762ebbdcc93495dfa3798f3fa98ce4ebd8d2b67fdf2ba030d097bd2c51",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-19 08:02:56",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "181b3f8ed96e031cbc04d8f30c478adc3ac1ffc307d0c23949d773c4137f14d1",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-19 07:51:15",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "90e9fe6a776bbdc698f2b4506f1d6adf0efd0d259e04dc39a2e5c7446dae7f56",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-19 07:47:43",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "38764fb7f4b847919e6c48ec7eb3565a8fd673236d3873de2278e0b52a572d07",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-19 07:46:06",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "b28e3757d340dbebfe720d7118fb575416f2fdf0ae88c8618dadc1d97e22643a",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-19 07:45:44",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "e8a73cbee33059b23b1b1f05b1c206661e158ec7bc34cb89475a497404e23d62",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-19 07:43:24",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "ab95aaad2d69b0d587edd35cad42e3c13012a43ecd614da6b50a632c4d25a8ad",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-19 07:42:08",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "c227559b02b4ae2e01b57334ae2385660fc12c374503b94c28761195ee25d5cb",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-19 07:37:25",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "8a442fc7e166b0af2eb74fad903cfb85151c5b8f86e994c037692a7b5b298049",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-18 12:18:18",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "fe3dd2365097e3f899d393f8a006ca7e8f57fdb027e746c027921b331a0f778e",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-18 11:52:40",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "e7a8b3df8b07fb6b0262ad835e0c42933339067bf450edd3f4bfae9d3d9fd42a",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-14 16:21:43",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "a7abcd989fded351e7aa80eb9e0feef0db40f3e7aee79964ad2fe1f57d5cac3f",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-14 16:14:31",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "a44c6ec422496a206cc382544413dbd9bdf293a07ff60fe32dfd2055f357bd31",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-14 16:13:58",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "85f74bb59ea8d264fe591a28814625269564a666e56b7647c7c18a8c2a3f3754",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-14 16:11:51",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "81ef6c15134a546cc0a030a2334f73c21ba423468503aa665a33305ad3480384",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-14 16:10:36",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "674daaee8c7a72811c746b993ac732d25d9680b820c46aa26dd559d02cc70886",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-14 16:07:05",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "54cbfa811acd12ec93929ceac5b83759c15933ddf5163ee837e4cb1f3ea66cc5",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-14 16:05:32",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "24a618cb80016f5bb6286ddde7ce2d110400f62a75dffec93e4fa5f0b2b6be29",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-14 16:01:42",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "cdd73b09c6ebb602b7939fb55bcb663ff93fb844cf7b291e5ed635f9fc69db61",
+      "familia": "QuasarRAT",
+      "primera_vez": "2026-10-13 15:00:44",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "cf1bcecfc5e2164d2d0e6bfab7b54462d34c6074070bf58a96b96463f789c497",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-24 08:50:37",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "f0884102362412aa950b9a1efc4199633a7fd72c8efb8f00d554960ecdeef622",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-24 08:49:51",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "25463b3ae1b55115cb4da56fffa9f90857938523533f592d78ef5ebcd02560c3",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-24 08:33:22",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "ed79c96c27657f7ea08a57b20bfeb1e0a8ca24c459dce98b8c1b74e5d9a9faae",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-23 19:09:57",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "a58c639a10831e63e3cd237614d5c7b7a52eecdc576cfd2ec37d3ccaf3caa6e7",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-23 19:09:05",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "34f510e92d94d85c393c15b7fcb5127fcdc3db144e8a2444d2b246f733b77570",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-23 12:27:36",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "2d1b4b3cd07c20bf13b7c64246a89a8c0a6f6a6f13c274c9dd568ee5a580947c",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-23 12:27:26",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "6e1d61b20fe32532f21af6ecd8566c0efac956041777e204cbc1af4a5d257be6",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-23 06:18:16",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "516c06a9dfe146725cd34cd702626f5e68c7f2beff5f44c91f04f816d60ba77f",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-22 22:18:49",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "5dc84f106bbb450fdb4d6d6888644c278a0bd7e37d03558b66e0027ad6f485fe",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-22 13:17:19",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "edc576329ef82cb7c13ade5eb3edbb8de56e0fd441aafee2fd0dcdf701fefb3f",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-22 12:30:07",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "a45988bc4d2654cd055477029a79a2cf4dffc7c8eea5af3a4f21ed73952e6626",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-22 12:29:55",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "2a391630beb12198cdd3af90bc3ecbb06cf91daa94028c3515843bad8dd844f6",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-21 21:45:52",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "24e0a8e56a0de9e589107f58535b4c4207ca7fdcba9b96b9c07763f359566cb4",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-21 13:25:11",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "e9b377c2465bf661e7b2a28406eeb1a84df3205562bf99de6192e2ba17109cf3",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-21 13:21:53",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "78d014b8bba61e23a494e0e99e35635b6d701c515fcc1b6de31995e50837b997",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-21 13:18:16",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "963c8d952db068f9cd6b76e2313e69296ca6124f57755eeaa8c008ee05d349be",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-21 11:18:33",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "99b335ac5caf5249edc3223b100517d72f4fec0c6012955e3efc8d56c96880ef",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-21 11:18:24",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "6f38c0aedf5d1163cca3bf5721acb71cb54bf387a69827c8ccdc59064a19d6ed",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-21 11:18:13",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "2acd328d5843e8a2c1d871d7b0977c24654ec2fd90ad2fd8ab8b12e3101bd1bd",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-21 05:32:11",
+      "mb": true,
+      "yara": true,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "YARA",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "9abbe771a1ea4a09c7dbc7c28d2a1103c45720b08a119f62517c835376f3ef65",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-21 04:01:29",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "594a345627177344e4c9276bb406f86e881e6b7f5268828d9badbe583421d590",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-20 22:32:38",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "c9adf76bfa8e460ae8c765c0f1c002a1829cec45a7860d8c45d922d434e99ccb",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-20 11:05:29",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "b9fad4ddf388478b8f1d9033bd00f9fb7eb4ac4e613d608b7fafdc7f0ee4a910",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-20 11:05:17",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    },
+    {
+      "sha256": "98842ccb35943023e5eb21be1eaa80f2207df991173a9166df91a6ebe593e6ec",
+      "familia": "Vidar",
+      "primera_vez": "2026-10-20 10:52:05",
+      "mb": true,
+      "yara": false,
+      "ember": true,
+      "alguno": true,
+      "alguno_sin_mb": true,
+      "veredicto": "malicioso",
+      "reglas": [
+        "MB",
+        "EMBER-ALTO"
+      ]
+    }
+  ],
+  "benignos": [
+    {
+      "nombre": "ARP.EXE",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AgentService.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AggregatorHost.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AppHostRegistrationVerifier.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AppInstallerBackgroundUpdate.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AppVClient.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AppVDllSurrogate.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AppVNice.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AppVShNotify.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "ApplicationFrameHost.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "ApplySettingsTemplateCatalog.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "ApplyTrustOffline.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "ApproveChildRequest.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AssignedAccessGuard.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AtBroker.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AuthHost.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AutoCatHost.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "AxInstUI.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "BackgroundTransferHost.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "BdeHdCfg.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "BdeUISrv.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "BioIso.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "BitLockerDeviceEncryption.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "BitLockerWizard.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "BitLockerWizardElev.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "ByteCodeGenerator.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CCG.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CExecSvc.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CIDiag.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CameraSettingsUIHost.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CastSrv.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CertEnrollCtrl.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CheckNetIsolation.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CiTool.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "ClipDLS.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "ClipRenew.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "ClipUp.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CloudExperienceHostBroker.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CloudNotifications.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CompMgmtLauncher.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CompPkgSrv.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CompatTelRunner.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "ComputerDefaults.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CredentialEnrollmentManager.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CredentialUIBroker.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CtacWorker.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CustomInstallExec.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "CustomShellHost.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DFDWiz.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DWWIN.EXE",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DXCap.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DXCpl.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DataExchangeHost.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DataStoreCacheDumpTool.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "Defrag.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DeviceCensus.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DeviceCredentialDeployment.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DeviceEject.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DeviceEnroller.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DevicePairingWizard.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DeviceProperties.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DiskSnapshot.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "Dism.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DisplaySwitch.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DmNotificationBroker.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DmOmaCpMo.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DpiScaling.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "DsmUserTask.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "Dxpserver.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "EASPolicyManagerBrokerHost.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "EDPCleanup.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "EEURestart.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "Eap3Host.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "EaseOfAccessDialog.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "EduPrintProv.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "EhStorAuthn.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "EoAExperiences.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "FXSCOVER.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "FXSSVC.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "FXSUNATD.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "FileDialogBroker.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "FileHistory.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "Fondue.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "FsIso.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "GameBarPresenceWriter.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "GameInputSvc.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "GamePanel.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "GenValObj.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "HOSTNAME.EXE",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "HvsiSettingsWorker.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "IESettingSync.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "ISM.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "InfDefaultInstall.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "InputSwitchToastHandler.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "IsolationProxy.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "LanguageComponentsInstallerComHandler.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "LaunchTM.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "LaunchWinApp.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "LegacyNetUXHost.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "nombre": "LicenseManagerShellext.exe",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    }
+  ],
+  "benignos_variados": [
+    {
+      "sha256": "15225736d469872a391873d57f8217657bf45b6655594a32cd62bb707bb8a1b2",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "1c233dcc7737f99091d6adddc2a332f5018b8c14ace0d788f07934230a9c1222",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "24b116a860d496c3f5a2405baf86ad51c801c092814b28e757cee0e5f64f8b9a",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "df5bc962bffdc8e45af23e4e14a320ffd95408d16c55bd8d0bf5af1bd19edfdf",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "0529626779a0b6ce0bfd43ed36bdec595679808ef431579233dcf3f734ff9781",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "af6438fb87af73675c104287822da386c580166c4796c0d84da762fef27b4aad",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": [
+        "CIRCL-CONOCIDO"
+      ]
+    },
+    {
+      "sha256": "5313618d93640bb29b66baadf2339de85e593a51715290dadece6d58e039a75e",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "c34d0a7392767d2ad76ef1230a215a93d7290a3be2198789c8d17c1467cf1d22",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "64d9cadbb2dac10252403fe2622f63563aab3a11fdc101575740ea14d0a232ff",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "80fd18830af0fa2f5055c6c24b15707b1944d5c1cf9647178f175832760311e3",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "a32755c3fe6b70dbd1fb19c0ac074fe23b0f603da3f15123f1106d740b6341e3",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "34a408843194be320d8a87a3c12cd5c7d2e08d03b24567a41db32e21d12569d2",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "df05089117a23889b3f6ea08d7644849afe7b6025647a09f33b45c71f1418f75",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "db21ea101e435db7cbebcdfcce9078370707635b9a632f19c18f83bda232936d",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "d50f033cd76979cb382eb7f0c8398cefb6c1d93bd20d91eee593527b455bcd48",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "f00f0ed40721e4751d6acd43b48e71522697ea69959291cb0f1bc45a9167258e",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "a8cc46aa8e119484984fee0ff59e84438d53ffaa66dd1f54c040fd398c0ca2ff",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "6591ea75bd60ab2e094b078ffe3de9011694a975c5c84ae8103aa18a73093dc3",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "89f684023f31b68ad4e737e8c435e55e7ba7023a3ceb2145fcdf54df6f7fc37e",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "ce1343b49b5de57118a99f8072ad073a7222d0b2e6b757c723829656e7e82fcd",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "b807bd85beb37875c5b6065cec24b75cc208ee0982e92f5a4d63eacd6273d864",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "2c02743fc8fb00914142887742dfb7a40c6be67c6e283bc194f5a710dc95a6ac",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "a593d6d533323050a9bfbfb1c4a967a6d9f56997aff1f9eb734fc6e3e3bde5dd",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "87a98f6793563ca5ad08c5f26aab5080395bbc3c037f315c6d6d9099ee31a072",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "20cfcee892de291cd23dcd7532e210c2d095657a11d0a33435fd01e84831f9db",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "d869d4c23aa02ecfeb9a94d80a1ac97b44464310425aecabd819541c9ca7baf1",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "f8465a39b20905566b090c43a94d97bb127a6ed8fb44f856af9d992ea4a2b587",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "bc5e0634f5ab96283c457ac9e45cbf3ee73d826269c22a2b904c5e604b9b66e7",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "8f26e2e55df2faffda3988d915e7fde769e011eae854d981dccfece3efbca1bc",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "968480bfb07c5024cfaec70050f5be4fce60f960e8b31da30ab6a0549daa78a3",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "8538d5a9c1a9b13e126ea5ffd7dfd4a36fb87f3611eda6c7ce5c72ac19eac0ec",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "5cf5b9411f2e0d0525aa057643d6d5d159d87f5fec86ab3689f261643a018a9b",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "0c330f3b15813aea31863224ae672f7c02eee6d5d818df1c19688f15ef2a0514",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "51d77a4938afaa54bf1cfb2e8237b187ec1efd904bae05b5dc7f49817c296cde",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "ded6baaf00fb451fecdc270e9269a0cecb821684a2a4bd1cf2cc56175bee4156",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "5b0b900a6b5863efd8051ddfc11847cc3b51dd36c0b447de1f0ebdf4671ea787",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "ca9627d5ed72205cded8b9894518a90cea9b1fc217b6d874a0b3284f91123e4c",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "a7a155934662984a5063d8d9215dc5e226aa12f4e04fca932574ea075e32dd3a",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "267e3f3f4fa5201f980063b289a6140423480b8ba9d6361b5d06a76af709d011",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "bcf5cbf8d55074a8aee3e2477610b8c7459d5a9c261269d43068ff7699ed47a8",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "9f1e79f75ebacb8f10edb92a4fece0b4d6b9ba4cdb5564eeaabc709bf8f91725",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "ff2615d1fa15df0d8331fc9256407c378ebf333e9749eb1307c8652c84d4a438",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "be2394ff7880e403a92ad773c675295a47e9fafe330f01df21fc886f5383b21a",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "06099ff2cd3c07315e1d47d1e6c1bb7caa6166c079af2265674f0dce3a2e8294",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "c533d27c7f93961f42a6b929040d069cf02c63c73e57fbfa7d8eb4167a9adb85",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "63625a20c98486918bf98a76853901b7374725ab5e0d661782ea53919a3508f5",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "f29c7a4a0d45c020a0cb93db1147cb81e913ef83b4e840cbba7c87b2da3a363b",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "6c451a0cddaf71816c09e268237f8226fe32dfc1e36ce0229c5b1f425fdc8b62",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "708638129baa23f51bce4c6e11dbbbabc89f1bcb89898f6a4ae7c6e7f245b667",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "1e83686e5511fc97fad31bf622c14ed6b4d5b1762c3cae987f974e262bdb3980",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "3c153dad07cb71c1d89d11c2950ca838af7d3336806b3f5373f573526cce51fd",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "d638744721ed429bb6cbbabe73bcf449018d2c3f32aadf869b9f09920ba645be",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "5e8fc3905677d360c6f80d9eec8705e227900a9a321e84d11f27c8bfb908782a",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "4e8a2dbbddd9f2bc83ee9d5b21ea1a621f1464e228f0644a1ef4c1d066489f29",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "63fbcaca0d91ec1d853b1a6e1ccebc0af616c6f2ef79046b0500ae64c7450b3d",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "e2a73e14da92d59b41c75a5c9ac42ae6c38a077b30791df394d2eb13dc3639c7",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "eb1422b91b5413f6725cf89bdd5d06ea483b8266f05dda195324d1216b012c22",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "aeb8ae44a980c32e2800acb1376731534493591693ad2aa5c9a90ae0cd5b6a57",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "fe3cbc68efb0d42ab8a303d58c094053dd40af1b7b3eefcbd95c0105d2e4a4c3",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    },
+    {
+      "sha256": "a4f599997724f21c3d1d6e5be0f12bdccfcb68c44a64322089aea535a4fa70eb",
+      "mb": false,
+      "yara": false,
+      "ember": false,
+      "alguno": false,
+      "alguno_sin_mb": false,
+      "veredicto": "sin indicios",
+      "reglas": []
+    }
+  ]
+}
