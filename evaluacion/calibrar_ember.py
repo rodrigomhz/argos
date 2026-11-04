@@ -1,7 +1,7 @@
 """Calibra el umbral de EMBER2024_PE con el test de EMBER2024 (remAny, hito 7, paso 7.2).
 
 Uso (Windows, venv de remAny; -I porque lee datos descargados):
-    C:\\Users\\rodri\\venvs\\argos\\Scripts\\python.exe -I calibrar.py [descargar|puntuar|calcular|todo]
+    %USERPROFILE%\\venvs\\argos\\Scripts\\python.exe -I calibrar.py [descargar|puntuar|calcular|todo]
 
 Etapas, todas idempotentes (relanzar no repite lo ya hecho):
   descargar  thrember.download_dataset: test de Win32, Win64 y Dot_Net + challenge, en datos/ (solo caracteristicas, no hay ficheros PE)

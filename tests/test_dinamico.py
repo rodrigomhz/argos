@@ -50,7 +50,7 @@ assert raiz.findtext("LogonCommand/Command") == dinamico.COMANDO_INVITADO and "a
 raras = [
     Path(r"C:\Users\Raúl & Ñoño\<datos>\remany"),
     Path(r"C:\x]]>&amp;&lt;\'comillas\"dobles\""),
-    Path(r"C:\</HostFolder></MappedFolder><MappedFolder><HostFolder>C:\Users\rodri"),  # intento de añadir una carpeta propia
+    Path(r"C:\</HostFolder></MappedFolder><MappedFolder><HostFolder>C:\Users\usuario"),  # intento de añadir una carpeta propia
     Path(r"C:\</ReadOnly><ReadOnly>false"),
 ]
 for rara in raras:
