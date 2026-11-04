@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import types
+import zipfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -210,9 +211,11 @@ try:
         accion = argumentos[0]
         if accion == "CopyFileFromHostToGuest" and argumentos[-1] == vm.dinamico.INVITADO_ENTRADA:
             escenario["config"] = json.loads((Path(argumentos[2]) / "config.json").read_text(encoding="utf-8"))
+        if accion == "CopyFileFromHostToGuest" and argumentos[-1] == str(vm.ZIP_INVITADO):  # el zip temporal se borra al acabar: se lee ahora
+            escenario["zip"] = sorted(zipfile.ZipFile(argumentos[2]).namelist())
         if accion == escenario.get("falla"):
             return 255, "Error: falla a propósito"
-        if accion == "runProgramInGuest" and escenario.get("sin_terminar"):
+        if accion == "runProgramInGuest" and vm.PYTHON_INVITADO in argumentos and escenario.get("sin_terminar"):  # el script; el tar, sí acaba
             return None, "no respondió"
         if accion == "CopyFileFromGuestToHost":
             if escenario.get("sin_copia"):
@@ -231,8 +234,13 @@ try:
     assert r["estado"] == "ok" and r["motivo"] == "" and (r["resultados"] / "fin.json").is_file(), r
     assert fases == ["arrancando", "ejecutando", "apagando"], fases
     acciones = [a[0] for a, _, _ in llamadas]
-    assert acciones == ["revertToSnapshot", "start", "fileExistsInGuest", "CopyFileFromHostToGuest", "CopyFileFromHostToGuest",
+    assert acciones == ["revertToSnapshot", "start", "fileExistsInGuest", "CopyFileFromHostToGuest", "runProgramInGuest", "CopyFileFromHostToGuest",
                         "createDirectoryInGuest", "runProgramInGuest", "CopyFileFromGuestToHost", "revertToSnapshot"], acciones
+    # Las herramientas, en UN zip con su carpeta dentro, que tar.exe abre en C:\remany: queda C:\remany\herramientas, como al copiar la carpeta (que era fichero a fichero)
+    assert escenario["zip"] == [f"herramientas/{parte}/version.txt" for parte in ("noriben", "procmon", "python")], escenario["zip"]
+    copia, tar = llamadas[3][0], llamadas[4][0]
+    assert copia[2].endswith("herramientas.zip") and copia[3:] == [r"C:\remany\herramientas.zip"], copia
+    assert tar[2:] == [vm.TAR, "-xf", r"C:\remany\herramientas.zip", "-C", "C:\\remany"], tar
     assert escenario["config"]["apagar"] is False and escenario["config"]["desechable"] is True and escenario["config"]["muestra"] == "notepad.exe"
     assert escenario["config"]["red_falsa"] is False  # una VM de antes de la tarjeta aislada (sin red_aislada) y sin FakeNet-NG bajado
     # FakeNet-NG va solo si la VM tiene la tarjeta aislada Y «remany actualiza» lo bajó
@@ -246,10 +254,10 @@ try:
         assert escenario["config"]["red_falsa"] is esperado, (red_aislada, con_fakenet)
     shutil.rmtree(invitado / "fakenet")
     vm.CONFIG.write_text(json.dumps({"vmx": str(ruta_vmx), "usuario": "marta", "clave": "secreta"}), encoding="utf-8")
-    lanzar = next(a for a, _, _ in llamadas if a[0] == "runProgramInGuest")
+    lanzar = next(a for a, _, _ in llamadas if a[0] == "runProgramInGuest" and vm.PYTHON_INVITADO in a)
     assert lanzar[2:] == ["-interactive", vm.PYTHON_INVITADO, "-I", rf"{vm.dinamico.INVITADO_ENTRADA}\analiza.py", vm.dinamico.INVITADO_ENTRADA, vm.dinamico.INVITADO_RESULTADOS]
     assert "-interactive" in lanzar  # UAC apagado en la imagen: la muestra corre en el escritorio y conserva el token de administrador
-    assert next(e for a, _, e in llamadas if a[0] == "runProgramInGuest") == 60 + vm.dinamico.MARGEN
+    assert next(e for a, _, e in llamadas if a[0] == "runProgramInGuest" and vm.PYTHON_INVITADO in a) == 60 + vm.dinamico.MARGEN
     assert all(dentro for a, dentro, _ in llamadas if a[0] in ("fileExistsInGuest", "CopyFileFromHostToGuest", "runProgramInGuest", "CopyFileFromGuestToHost"))
 
     # Sin fin.json: «tiempo agotado» si el invitado no acabó, «sin respuesta» si no hay manera de traer los resultados o no lo dejó; siempre vuelve a «limpia»
@@ -282,7 +290,7 @@ try:
     real_vmrun = falso_vmrun
 
     def cancela_dentro(*argumentos, config=None, espera=300):
-        if argumentos[0] == "runProgramInGuest" and escenario.get("cancela"):
+        if argumentos[0] == "runProgramInGuest" and vm.PYTHON_INVITADO in argumentos and escenario.get("cancela"):  # mientras corre el script, no el tar
             llamadas.append(([str(a) for a in argumentos], True, espera))
             vm.cancelar()  # lo que haría el botón desde otro hilo
             return 255, "Error: The virtual machine was reverted"

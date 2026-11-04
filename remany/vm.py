@@ -24,7 +24,8 @@ import subprocess
 import tempfile
 import threading
 import time
-from pathlib import Path
+import zipfile
+from pathlib import Path, PureWindowsPath
 from xml.sax.saxutils import escape
 
 from remany import DATOS, dinamico, herramientas
@@ -47,6 +48,12 @@ ASENTAR = 60  # s tras la marca para que el escritorio acabe de arrancar antes d
 ARRANQUE = 180  # s máximos desde «start» hasta que se puede entrar. Medido: ~23 s volviendo a «limpia» (con memoria)
 IP_INVITADO, PUERTA = dinamico.IP_RED_FALSA, dinamico.PUERTA_RED_FALSA  # las del ejemplo de FakeNet-NG; la puerta de enlace no existe: basta con que haya ruta
 PYTHON_INVITADO = rf"{dinamico.INVITADO_HERRAMIENTAS}\python\python.exe"
+# Las herramientas entran en la VM en UN zip comprimido, que abre el tar.exe de Windows (desde 10 1803). Medido el 2026-11-04: copiar la carpeta (364
+# ficheros, 45,6 MB) se llevaba 96,6 s de los 217 de un análisis; vmrun copia a ~1 MB/s, y el mismo zip sin comprimir tardó 43,6 s (más 8,5 s de tar).
+# Comprimido (deflate 1) pesa 25,9 MB y se hace en 3,6 s. Va junto a la carpeta de las herramientas, no en la de entrada: una muestra que se llamase igual
+# no lo pisa
+TAR = r"C:\Windows\System32\tar.exe"
+ZIP_INVITADO = PureWindowsPath(dinamico.INVITADO_HERRAMIENTAS).with_suffix(".zip")
 
 VMX = """.encoding = "UTF-8"
 config.version = "8"
@@ -451,6 +458,18 @@ def cortar():
     _devolver()
 
 
+def _zip_herramientas(carpeta):
+    """Las herramientas del invitado (herramientas.INVITADO) en carpeta/herramientas.zip, comprimidas y dentro de su carpeta («herramientas/python/...»):
+    abierto en C:\\remany deja C:\\remany\\herramientas igual que copiar la carpeta."""
+    destino = carpeta / ZIP_INVITADO.name
+    nombre = PureWindowsPath(dinamico.INVITADO_HERRAMIENTAS).name
+    with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:  # nivel 1: 25,9 MB en 3,6 s; el 6 solo baja a 24,9 MB y tarda 4,4 s
+        for fichero in sorted(herramientas.INVITADO.rglob("*")):
+            if fichero.is_file():
+                z.write(fichero, f"{nombre}/{fichero.relative_to(herramientas.INVITADO).as_posix()}")
+    return destino
+
+
 def _paso(*argumentos, config=None, espera=300):
     """Una orden de vmrun que tiene que salir bien: ErrorVM con lo que dijo si no."""
     codigo, salida = _vmrun(*argumentos, config=config, espera=espera)
@@ -481,9 +500,10 @@ def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None):
     espera, codigo, traida, salida = maximo or tiempo + dinamico.MARGEN, 0, 0, ""
     resultados = dinamico.nueva_carpeta_resultados()
     cancelado = {"resultados": resultados, "estado": "cancelado", "motivo": dinamico.CANCELADO, "maquina": "vm", "red_falsa": None}
-    with tempfile.TemporaryDirectory(prefix="remany-entrada-") as entrada:
+    with tempfile.TemporaryDirectory(prefix="remany-entrada-") as entrada, tempfile.TemporaryDirectory(prefix="remany-herramientas-") as temporal:
         entrada = Path(entrada)
         dinamico.preparar_entrada(entrada, fichero, clave, tiempo)
+        zip_herramientas = _zip_herramientas(Path(temporal))
         ajustes = json.loads((entrada / "config.json").read_text(encoding="utf-8"))
         # sin apagar: sus resultados salen por vmrun. red_falsa: el script arranca FakeNet-NG, si la VM tiene la tarjeta aislada y «remany actualiza» lo bajó
         red_falsa = config.get("red_aislada") is True and (herramientas.INVITADO / "fakenet" / "version.txt").is_file()
@@ -507,7 +527,8 @@ def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None):
                 if time.monotonic() > limite:
                     raise ErrorVM(f"la VM no respondió en {ARRANQUE} s tras volver a «{INSTANTANEA}»")
                 time.sleep(2)
-            _paso("CopyFileFromHostToGuest", vmx, herramientas.INVITADO, dinamico.INVITADO_HERRAMIENTAS, config=config)
+            _paso("CopyFileFromHostToGuest", vmx, zip_herramientas, ZIP_INVITADO, config=config)
+            _paso("runProgramInGuest", vmx, TAR, "-xf", ZIP_INVITADO, "-C", ZIP_INVITADO.parent, config=config)  # deja C:\remany\herramientas como antes
             _seguir()
             _paso("CopyFileFromHostToGuest", vmx, entrada, dinamico.INVITADO_ENTRADA, config=config)
             _paso("createDirectoryInGuest", vmx, dinamico.INVITADO_RESULTADOS, config=config)
