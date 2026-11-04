@@ -34,6 +34,17 @@ def _cargar(ruta):
     return lightgbm.Booster(model_file=str(ruta))
 
 
+def precargar():
+    """Lo que el primer puntuar() pagaría en frío, hecho antes: «import thrember» y leer el modelo (7,5 s medido el 2026-11-04 en otro hilo; en frío
+    llegó a 17,6 s). Lo llama la ventana en segundo plano al abrirse, y no frena su hilo principal (la parada más larga medida, 57 ms). No puntúa nada
+    ni cambia ningún resultado: es el mismo import y la misma caché de _cargar; si algo falla aquí, puntuar() lo dirá cuando toque."""
+    import thrember  # noqa: F401
+
+    ruta = CARPETA / MODELO
+    if ruta.is_file():
+        _cargar(ruta)
+
+
 def puntuar(datos):
     """{"estado": "ok", "puntuacion": de 0 (parece legítimo) a 1 (parece malware)} o {"estado": "no disponible" | "error", "detalle": ...}.
 

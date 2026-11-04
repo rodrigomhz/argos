@@ -295,6 +295,14 @@ logging.getLogger("remany").addHandler(errores)
 registro = ventana.registro
 
 try:
+    # 0. precalentar (en segundo plano al enseñarse la ventana): un fallo de EMBER2024 no sale de ahí, solo se registra; el análisis lo dirá como siempre
+    with mock.patch.object(ventana.ember, "precargar", side_effect=RuntimeError("roto")):
+        ventana.precalentar()
+    assert any("no se pudo adelantar la carga de EMBER2024" in linea and "RuntimeError: roto" in linea for linea in errores.lineas), errores.lineas
+    errores.lineas.clear()
+    # En el resto de la prueba, precalentar solo se cuenta: las ventanas de mentira de main() lo lanzarían de verdad y la prueba tardaba ~40 s más (medido)
+    precalentados = []
+    ventana.precalentar = lambda: precalentados.append(threading.current_thread().name)
     # 1. El puente: la versión, y de público solo lo que la página puede llamar (un método «_privado» o nuevo sin pensar sería una puerta más desde la página)
     assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["actualizar", "analizar", "cancelar", "elegir", "estado_dinamico", "guardar_tema", "recomponer", "version"]
     assert ventana.Puente(VentanaFalsa()).version() == __version__
@@ -1717,8 +1725,11 @@ try:
         time.sleep(0.5)  # más que ESPERA_MOSTRAR: si el vigía siguiera vivo, ya habría saltado
         return len(mostradas)
 
+    del precalentados[:]
     assert main_vigia(0.6) == 1  # sin «loaded», el vigía la enseña, y una sola vez
+    assert precalentados == ["remany-precalentar"], precalentados  # al enseñarla, EMBER2024 se adelanta una vez y en su propio hilo
     assert main_vigia(0) == 0  # cerrada antes de que salte: el vigía se cancela
+    assert precalentados == ["remany-precalentar"], precalentados  # sin enseñarse, nada que adelantar
     errores.lineas.clear()
 
     # 3t3. El tema se guarda desde Python (ventana.json): pywebview arranca en modo privado y el localStorage se pierde al cerrar. guardar_tema valida lo que manda la página y no lanza; al abrir,

@@ -136,9 +136,18 @@ assert salida.getvalue() == "esto sí sale\n" and [str(a.message) for a in aviso
 ember.CARPETA, ember.SHA256, ember.TAMANO = carpeta_real, huella_real, tamano_real
 assert (ember.CARPETA / ember.MODELO).is_file(), "falta el modelo EMBER2024: ejecuta «remany actualiza»"
 assert actualiza.pendiente_modelo() is None, "la copia del modelo no coincide con la huella publicada: ejecuta «remany actualiza»"
+# precargar, lo que la ventana adelanta al abrirse: thrember importado y el modelo en la caché de _cargar, sin puntuar nada; sin modelo, no carga nada ni falla
+ember._cargar.cache_clear()
+ember.CARPETA = tmp / "no-hay-modelos"
+ember.precargar()
+assert "thrember" in sys.modules and ember._cargar.cache_info().currsize == 0, ember._cargar.cache_info()
+ember.CARPETA = carpeta_real
+ember.precargar()
+assert ember._cargar.cache_info().currsize == 1, ember._cargar.cache_info()
 datos = Path(notepad).read_bytes()
 resultado = ember.puntuar(datos)  # bytes en memoria, como los de un miembro de un zip
 assert resultado["estado"] == "ok" and 0 <= resultado["puntuacion"] < 0.5, resultado
+assert ember._cargar.cache_info().hits >= 1, ember._cargar.cache_info()  # puntuar() usó el modelo que dejó precargar(): el mismo, no otro
 
 # Una muestra malformada nunca tumba el informe: con bytes basura que empiezan por MZ, o vacíos, da un resultado (ok o error) y no una excepción
 for basura in (b"MZ" + bytes(range(256)) * 20, b"MZ", b""):

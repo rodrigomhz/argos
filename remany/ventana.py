@@ -25,7 +25,7 @@ import webview
 import webview.util
 from webview.dom import _dnd_state
 
-from remany import DATOS, __version__, actualiza, analisis, enlinea, herramientas, limpieza, mapa, migrar_datos, nombres_de_clave, recomposicion, veredicto
+from remany import DATOS, __version__, actualiza, analisis, ember, enlinea, herramientas, limpieza, mapa, migrar_datos, nombres_de_clave, recomposicion, veredicto
 from remany import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 from remany import vm as modulo_vm  # y este por lo mismo que aquel: los dos motores del dinámico se nombran igual
 
@@ -693,6 +693,16 @@ def pagina(tema=TEMAS[0]):
     return html.replace("__NONCE__", secrets.token_urlsafe(16)).replace("__TEMA__", tema if tema in TEMAS else TEMAS[0])
 
 
+def precalentar():
+    """Carga EMBER2024 (ember.precargar) mientras se elige el fichero, para que el primer análisis no lo pague: el mismo import y la misma caché, así que
+    ningún resultado cambia. Las reglas YARA no: compilarlas bloquea a Python entero ~4 s (medido el 2026-11-04) y la ventana no respondería a un clic.
+    Un fallo aquí solo se registra: el análisis lo dirá como siempre."""
+    try:
+        ember.precargar()
+    except Exception:
+        registro.exception("no se pudo adelantar la carga de EMBER2024")
+
+
 def main(func=None, **opciones):
     """Abre la ventana y no vuelve hasta que se cierra. func y opciones (hidden=True...) son solo para la prueba de humo."""
     try:
@@ -718,7 +728,8 @@ def main(func=None, **opciones):
     mostrada = threading.Event()
 
     def mostrar():
-        """Enseña la ventana una sola vez (salvo en la prueba de humo, que la quiere oculta)."""
+        """Enseña la ventana una sola vez (salvo en la prueba de humo, que la quiere oculta) y, ya enseñada, adelanta en segundo plano lo que el primer
+        análisis pagaría en frío (ver precalentar)."""
         if oculto or mostrada.is_set():
             return
         mostrada.set()
@@ -726,6 +737,7 @@ def main(func=None, **opciones):
             ventana.show()
         except Exception:
             registro.exception("no se pudo mostrar la ventana")
+        threading.Thread(target=precalentar, name="remany-precalentar", daemon=True).start()
 
     # La ventana nace oculta y la enseña «loaded»; si la página no llegara a cargar, remAny seguiría vivo sin ventana que cerrar: el vigía la enseña igual.
     # Arranca con WebView2 (exigir_edge) y se cancela al volver start(): la ventana ya no existe
