@@ -106,3 +106,15 @@ Se lanza con `evaluar_73.py evaluar --variados 100` (19 min 30 s medidos). Escri
 - **Límites:** familias conocidas (detecciones altas); y es para ficheros: el umbral de los hosts (`RED-VT-ALTO`) sigue sin medir.
 
 La clave gratuita admite 4 consultas por minuto, así que tarda unos 68 minutos (medido: 261 consultas). Lo ya preguntado se guarda en `remany-datos\evaluacion-7.3\vt-cache.json` y relanzarlo sigue por donde iba. `calibracion-vt.json` lleva solo huellas y cuentas.
+
+### Malware reciente (04-11-2026)
+
+Para no medir solo familias conocidas, `calibrar_vt_recientes.py` pide a MalwareBazaar las 100 últimas recepciones (`get_recent`, `selector=100`) y se queda con los **28 ejecutables** (`file_type == exe`); no baja ningún fichero. Pregunta sus huellas a VirusTotal con la misma caché y el mismo ritmo que `calibrar_vt.py`.
+
+| Grupo | Motores que lo detectan |
+|---|---|
+| Ejecutables recientes (28) | de 17 a 55; mediana 48 |
+
+- **Por debajo de 5 motores: 0 de 28. Por debajo de 2: 0 de 28.** Todos tienen VirusTotal con datos; los 28 superan de sobra `VT_MALICIOSO` (5).
+- **No se cambia el umbral:** con esta muestra reciente no aparece el caso que buscábamos; `VT_MALICIOSO` sigue en 5 y `VT-SOSPECHOSO` en 2. La decisión de bajarlo queda pendiente de una muestra más amplia o de otro momento.
+- **Límite:** son las últimas 100 recepciones, no una muestra aleatoria ni familias seleccionadas; y solo hay 28 ejecutables. El detalle, con las huellas y sus cuentas, está en `calibracion-vt.json` (`recientes`).

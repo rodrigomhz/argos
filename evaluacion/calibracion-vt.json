@@ -1959,5 +1959,306 @@
         ]
       }
     ]
+  },
+  "recientes": {
+    "fecha": "2026-11-04",
+    "fuente": "MalwareBazaar get_recent",
+    "selector": 100,
+    "filtro": "file_type == exe",
+    "total": 28,
+    "con_datos": 28,
+    "sin_datos": 0,
+    "por_debajo_de_5": 0,
+    "por_debajo_de_2": 0,
+    "minimo": 17,
+    "mediana": 48,
+    "tabla": [
+      {
+        "umbral": 1,
+        "detectado": 28
+      },
+      {
+        "umbral": 2,
+        "detectado": 28
+      },
+      {
+        "umbral": 3,
+        "detectado": 28
+      },
+      {
+        "umbral": 4,
+        "detectado": 28
+      },
+      {
+        "umbral": 5,
+        "detectado": 28
+      },
+      {
+        "umbral": 6,
+        "detectado": 28
+      },
+      {
+        "umbral": 7,
+        "detectado": 28
+      },
+      {
+        "umbral": 8,
+        "detectado": 28
+      },
+      {
+        "umbral": 9,
+        "detectado": 28
+      },
+      {
+        "umbral": 10,
+        "detectado": 28
+      },
+      {
+        "umbral": 11,
+        "detectado": 28
+      },
+      {
+        "umbral": 12,
+        "detectado": 28
+      },
+      {
+        "umbral": 13,
+        "detectado": 28
+      },
+      {
+        "umbral": 14,
+        "detectado": 28
+      },
+      {
+        "umbral": 15,
+        "detectado": 28
+      }
+    ],
+    "muestras": [
+      {
+        "sha256": "612fffb613ddc0b16ce527d850b06306e2e6352fca2dd474ba62e10cc3367db0",
+        "primera_vez": "2026-11-04 02:06:09",
+        "cuenta": [
+          47,
+          71
+        ]
+      },
+      {
+        "sha256": "3c191ebb6e512b855ee04a8d0832ea3d598db1c1eb7f334fced11c85686e0693",
+        "primera_vez": "2026-11-04 02:06:04",
+        "cuenta": [
+          48,
+          69
+        ]
+      },
+      {
+        "sha256": "e958768937194d9e669ce64eac473ed36fa9b2cb89da09678ed8e748c73841c1",
+        "primera_vez": "2026-11-04 02:04:54",
+        "cuenta": [
+          47,
+          71
+        ]
+      },
+      {
+        "sha256": "87bb11f776f90374ba7d779d7b42f65de9310ab09f095887c8f0155c4329f14f",
+        "primera_vez": "2026-11-04 02:04:43",
+        "cuenta": [
+          48,
+          71
+        ]
+      },
+      {
+        "sha256": "21cf38cd135251449e2a582bc7c8fdf416f339f9e52179a95e50bcaf7012cdee",
+        "primera_vez": "2026-11-04 02:04:32",
+        "cuenta": [
+          51,
+          71
+        ]
+      },
+      {
+        "sha256": "e4edc66c8f2f4ae03ee102a7fda40f98e4602fd9bdda57ceceea26c99765d789",
+        "primera_vez": "2026-11-04 02:02:06",
+        "cuenta": [
+          27,
+          69
+        ]
+      },
+      {
+        "sha256": "36f9fb109f2019c7a1e8bce339e5a51e2fcea95747e24179b400e0bcddb18683",
+        "primera_vez": "2026-11-04 01:56:18",
+        "cuenta": [
+          25,
+          71
+        ]
+      },
+      {
+        "sha256": "76d2e2618e3ae41a43562d329d2824d82bf9812689004f0f54bb389946f98fbc",
+        "primera_vez": "2026-11-04 01:52:08",
+        "cuenta": [
+          48,
+          71
+        ]
+      },
+      {
+        "sha256": "c35cfc0b2f49b9f90122f992c83144cd4c8a47320b2860479c20320da9cd20de",
+        "primera_vez": "2026-11-04 01:52:04",
+        "cuenta": [
+          49,
+          71
+        ]
+      },
+      {
+        "sha256": "63c4bfb47bcc8c7d7e1576292636a291fb849d18296dcab9f56aca7980d4af45",
+        "primera_vez": "2026-11-04 01:47:25",
+        "cuenta": [
+          42,
+          70
+        ]
+      },
+      {
+        "sha256": "04972564a570ed2a55c392e6b2bfc1e4f73e8f54c9024d2e11b225a5cbafd687",
+        "primera_vez": "2026-11-04 01:47:03",
+        "cuenta": [
+          51,
+          67
+        ]
+      },
+      {
+        "sha256": "14bda0bb19e820dd4d4d987ace6088c7c796a938fc0cd4eca9df61c9de086a22",
+        "primera_vez": "2026-11-04 01:37:00",
+        "cuenta": [
+          54,
+          69
+        ]
+      },
+      {
+        "sha256": "173a09636a91e303c6466a26ab0d84e156886d28d648f37b6ef9f1656af6471e",
+        "primera_vez": "2026-11-04 01:26:56",
+        "cuenta": [
+          20,
+          71
+        ]
+      },
+      {
+        "sha256": "d3a55afe454ab542b052d44aee5937d0c9218eed398b6eb532acbb03d95e918c",
+        "primera_vez": "2026-11-04 01:22:05",
+        "cuenta": [
+          46,
+          65
+        ]
+      },
+      {
+        "sha256": "1c5086427a6116aebbb0dff58608163312e325e66e8aa327db36339831bae931",
+        "primera_vez": "2026-11-04 01:21:59",
+        "cuenta": [
+          44,
+          68
+        ]
+      },
+      {
+        "sha256": "a1f5b0472f7e07912aadea3f8212946cff8034c0ac107902cda8b435edae3144",
+        "primera_vez": "2026-11-04 01:11:56",
+        "cuenta": [
+          50,
+          70
+        ]
+      },
+      {
+        "sha256": "cc51e4e55e9cbe9402931748d40dee01320e0d4ae5587ed1a64eccb9131b84ff",
+        "primera_vez": "2026-11-04 01:11:04",
+        "cuenta": [
+          52,
+          71
+        ]
+      },
+      {
+        "sha256": "be00999bb11a9cc6fd5fa11ff99ab53ded74736b7de96c9ec36531ba14ab6e6d",
+        "primera_vez": "2026-11-04 01:09:32",
+        "cuenta": [
+          21,
+          68
+        ]
+      },
+      {
+        "sha256": "c47b2af73e081a7e7efa4053b861b7021b0b688940ce1324963be254254f9dde",
+        "primera_vez": "2026-11-04 01:07:03",
+        "cuenta": [
+          47,
+          71
+        ]
+      },
+      {
+        "sha256": "e6578e8bbfa10ef17ed62550aa28a1b07996488bfa15b7abd54396ae915d073d",
+        "primera_vez": "2026-11-04 01:06:57",
+        "cuenta": [
+          50,
+          71
+        ]
+      },
+      {
+        "sha256": "a996675e3903ddfa2cbbabc8c68e489fb509eefc5a79c507abae5b07641be297",
+        "primera_vez": "2026-11-04 01:06:51",
+        "cuenta": [
+          55,
+          69
+        ]
+      },
+      {
+        "sha256": "0bf4c0dbd3915f2186091c2f7c5cdf9f708149993a82a906a49f072b4f514c14",
+        "primera_vez": "2026-11-04 01:04:30",
+        "cuenta": [
+          51,
+          71
+        ]
+      },
+      {
+        "sha256": "66c32801f7888c76b23f54992482c2175a6826f94eb53760d0c633c28f4cb01a",
+        "primera_vez": "2026-11-04 00:56:59",
+        "cuenta": [
+          47,
+          70
+        ]
+      },
+      {
+        "sha256": "e5bdd95352e9088c1eaca984377cefae50dfe6ee352de379c221e86cca558e3b",
+        "primera_vez": "2026-11-04 00:56:47",
+        "cuenta": [
+          51,
+          71
+        ]
+      },
+      {
+        "sha256": "346da41883ade4968090ae72dc1c1f011dde9b248b21d5e2573851ef810245a5",
+        "primera_vez": "2026-11-04 00:51:47",
+        "cuenta": [
+          37,
+          71
+        ]
+      },
+      {
+        "sha256": "459506686b2bfac4ca0286749239ea9aed125112cda9319aa0162d31150ebdcd",
+        "primera_vez": "2026-11-04 00:45:54",
+        "cuenta": [
+          45,
+          68
+        ]
+      },
+      {
+        "sha256": "2ffcecf20d5601ccbed1d74da694d41673d06b759681e3d9585faa241f5bb7f9",
+        "primera_vez": "2026-11-04 00:36:47",
+        "cuenta": [
+          17,
+          71
+        ]
+      },
+      {
+        "sha256": "3b3bb8fb099c85566495455c6d89b34e4afa5ef87a08cb8459796240b357bed0",
+        "primera_vez": "2026-11-04 00:30:54",
+        "cuenta": [
+          50,
+          71
+        ]
+      }
+    ]
   }
 }
