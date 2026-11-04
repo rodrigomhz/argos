@@ -982,12 +982,12 @@ assert r["registro"] == []  # el 3300 no es de la muestra: solo se le abrió
 # red: primero, por hora, los intentos de ETW del árbol (ni el ruido ni explorer antes de la inyección), con el estado en palabras; luego lo de Noriben
 assert r["red"][-1] == {"protocolo": "TCP", "direccion": "Send", "proceso": "ping.exe", "servidor": "127.0.0.1:9"}
 assert r["red"][:-1] == [
-    {"protocolo": "DNS", "direccion": "intento", "proceso": "python.exe", "servidor": "remany.example (A) (sin respuesta)"},
+    {"protocolo": "DNS", "direccion": "intento", "proceso": "python.exe", "servidor": "remany.example (A) (sin registros en la caché)"},
     {"protocolo": "TCP", "direccion": "intento", "proceso": "python.exe", "servidor": "203.0.113.5:443 (red inalcanzable)"},
     {"protocolo": "UDP", "direccion": "intento", "proceso": "python.exe", "servidor": "203.0.113.5:53 (red inalcanzable)"},
     {"protocolo": "TCP", "direccion": "intento", "proceso": "explorer.exe", "servidor": "198.51.100.8:8080 (conexión rechazada)"},
     {"protocolo": "TCP", "direccion": "intento", "proceso": "python.exe", "servidor": "[2001:db8::1]:443 (0x80070005)"},
-    {"protocolo": "DNS", "direccion": "intento", "proceso": "explorer.exe", "servidor": "despues.example (AAAA) (sin respuesta)"},
+    {"protocolo": "DNS", "direccion": "intento", "proceso": "explorer.exe", "servidor": "despues.example (AAAA) (sin registros en la caché)"},
 ], r["red"]
 assert r["hosts"] == ["10.0.0.1", "203.0.113.5", "198.51.100.8", "2001:db8::1", "remany.example", "despues.example"], r["hosts"]
 # hosts_muestra: sin el 10.0.0.1 de Noriben (de todo el sistema), por hora los intentos de ETW de la muestra (sin repetir la IP del TCP y el UDP) y detrás los servidores de
@@ -1009,7 +1009,7 @@ assert r["recortado"] is False and json.loads(json.dumps(r)) == r
 impreso = pantalla(carpeta_etw)
 for trozo in ("ETW:         grabado en todo el sistema: 4 procesos", "Procesos:    6 de la muestra (de 15 en total)", "Red:         7 de la muestra (de 11 en total)",
               f"  2200  INYECCIÓN: hilo remoto en explorer.exe (pid 2200) desde python.exe (pid 6960), inicio {HILO}  (padre: python.exe)\n",
-              "  DNS intento  python.exe  remany.example (A) (sin respuesta)\n", "  TCP intento  python.exe  203.0.113.5:443 (red inalcanzable)\n",
+              "  DNS intento  python.exe  remany.example (A) (sin registros en la caché)\n", "  TCP intento  python.exe  203.0.113.5:443 (red inalcanzable)\n",
               "  UDP intento  python.exe  203.0.113.5:53 (red inalcanzable)\n", "  3300  INDICIO: abrió winlogon.exe (pid 3300) con permiso de crear hilos"):
     assert trozo in impreso, (trozo, impreso)
 assert not any(ruido in impreso for ruido in ("ruido", "10.0.0.9", "antes.tmp", "4401", "9100", "sin-hora", "1152")), impreso
@@ -1139,7 +1139,7 @@ assert [(e["ruta"]) for e in r["registro"]] == ["HKCU\\despues"], r["registro"] 
 # Cada intento sale con el nombre de ESE momento (el 8 fue ping.exe y luego tracert.exe; el 3900, python.exe) y los de otras instancias del mismo pid no salen
 assert [(i["protocolo"], i["proceso"], i["servidor"]) for i in r["red"]] == [
     ("TCP", "ping.exe", "192.0.2.1:80 (conexión rechazada)"), ("TCP", "python.exe", "203.0.113.5:443 (red inalcanzable)"), ("UDP", "python.exe", "203.0.113.5:53 (red inalcanzable)"),
-    ("DNS", "python.exe", "muestra.example (A) (sin respuesta)"), ("TCP", "tracert.exe", "192.0.2.2:80 (conexión rechazada)"),
+    ("DNS", "python.exe", "muestra.example (A) (sin registros en la caché)"), ("TCP", "tracert.exe", "192.0.2.2:80 (conexión rechazada)"),
 ], r["red"]
 assert r["hosts_muestra"] == ["192.0.2.1", "203.0.113.5", "muestra.example", "192.0.2.2"], r["hosts_muestra"]
 assert r["de_la_muestra"] == {"procesos": 3 + 3, "ficheros": 2, "registro": 1, "red": 5}, r["de_la_muestra"]
@@ -1896,6 +1896,27 @@ assert leido["accesos"] == [
 ], leido["accesos"]
 assert leido["recortado"] is False and sorted(leido) == ["accesos", "dns", "hilos_remotos", "procesos", "recortado", "red"]
 assert json.loads(json.dumps(leido)) == leido
+# Una consulta que no estaba en la caché (3018 = 9701) puede resolverse después por la red: el 3020 manda y no se queda en «sin respuesta»
+xml_resuelto = XML_ETW.replace("</Events>", """<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+<System>
+<Provider Name="Microsoft-Windows-DNS-Client" Guid="{1c95126e-7eea-49a9-a3fe-a378b03ddb4d}" />
+<EventID>3020</EventID>
+<Version>2</Version>
+<TimeCreated SystemTime="2026-10-23T00:10:36.474204600+01:59" />
+<Execution ProcessID="1920" ThreadID="1628" ProcessorID="6" KernelTime="0" UserTime="0" />
+</System>
+<EventData>
+<Data Name="QueryName">argos-prueba2.example</Data>
+<Data Name="QueryType">       1</Data>
+<Data Name="Status">       0</Data>
+<Data Name="ClientPID">    3856</Data>
+</EventData>
+</Event>
+</Events>""")
+(tmp / "resuelto.xml").write_text(xml_resuelto, encoding="utf-8")
+resuelto = analiza.leer_etw(tmp / "resuelto.xml")
+assert [entrada["estado"] for entrada in resuelto["dns"]] == ["0", "9701"], resuelto["dns"]
+assert dinamico._estado("9701") == "sin registros en la caché"
 # Topes: pasadas ETW_TOPE_LISTA entradas se recorta y se dice; cada texto, a ETW_TOPE_CADENA
 tope_lista, tope_cadena = analiza.ETW_TOPE_LISTA, analiza.ETW_TOPE_CADENA
 analiza.ETW_TOPE_LISTA, analiza.ETW_TOPE_CADENA = 3, 10
@@ -1991,7 +2012,7 @@ r = dinamico.informe(carpeta_etw_real)
 assert r["procesos"][0] == {"pid": "8", "padre": "python.exe", "orden": "INYECCIÓN: hilo remoto en PING.EXE (pid 8) desde python.exe (pid 3856), inicio 0x7FFD21C20E50"}, r["procesos"]
 assert r["de_la_muestra"]["procesos"] == 2 and r["totales"]["procesos"] == 1 + 1 + 2, (r["de_la_muestra"], r["totales"])  # + el evento de Noriben de la raíz; totales: 1 + hilos + accesos
 assert [(i["protocolo"], i["proceso"], i["servidor"]) for i in r["red"]] == [
-    ("DNS", "python.exe", "argos-prueba2.example (A) (sin respuesta)"), ("DNS", "python.exe", "argos-prueba2.example (AAAA) (sin respuesta)"),
+    ("DNS", "python.exe", "argos-prueba2.example (A) (sin registros en la caché)"), ("DNS", "python.exe", "argos-prueba2.example (AAAA) (sin registros en la caché)"),
     ("TCP", "python.exe", "203.0.113.5:443 (red inalcanzable)"), ("UDP", "python.exe", "203.0.113.5:53 (red inalcanzable)"), ("TCP", "python.exe", "127.0.0.1:9 (conexión rechazada)"),
 ], r["red"]
 assert all(i["direccion"] == "intento" for i in r["red"]) and r["hosts"] == ["203.0.113.5", "127.0.0.1", "argos-prueba2.example"], r["hosts"]

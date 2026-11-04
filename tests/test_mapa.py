@@ -173,15 +173,15 @@ PROCESOS = [
 ]
 # Al revés de como están en el árbol (primero lo de más abajo): sin ordenar los hosts por quien los contactó, las flechas se cruzarían
 RED = [
-    intento("DNS", "ping.exe", "visto.example (A) (sin respuesta)"),
-    intento("DNS", "cmd.exe", "vt.example (A) (sin respuesta)"),
+    intento("DNS", "ping.exe", "visto.example (A) (sin registros en la caché)"),
+    intento("DNS", "cmd.exe", "vt.example (A) (sin registros en la caché)"),
     intento("TCP", "explorer.exe", "192.0.2.9:8080 (conexión rechazada)"),
     intento("TCP", "ayuda.exe", "198.51.100.7:443 (red inalcanzable)"),
-    intento("DNS", "ayuda.exe", "c2.example (A) (sin respuesta)"),
+    intento("DNS", "ayuda.exe", "c2.example (A) (sin registros en la caché)"),
     intento("UDP", "ayuda.exe", "203.0.113.5:53 (red inalcanzable)"),
-    intento("DNS", "malo.exe", "neutro.example (A) (sin respuesta)"),
+    intento("DNS", "malo.exe", "neutro.example (A) (sin registros en la caché)"),
     intento("TCP", "ayuda.exe", "198.51.100.7:80 (red inalcanzable)"),  # otra vez TCP al mismo host, y otra vez DNS: los protocolos no se repiten
-    intento("DNS", "ayuda.exe", "c2.example (AAAA) (sin respuesta)"),
+    intento("DNS", "ayuda.exe", "c2.example (AAAA) (sin registros en la caché)"),
     intento("TCP", "ayuda.exe", "203.0.113.5:443 (red inalcanzable)"),
 ]
 FILAS = [fila("visto.example", urlhaus="visto antes"), fila("vt.example", vt="malware"), fila("192.0.2.9", urlhaus="malware", threatfox="malware"),
@@ -427,9 +427,9 @@ if real.exists() and dinamico.informe(real):
 # El ruido del montaje no es un host de la muestra (dinamico.ruido_del_montaje): ni el socket interno de curl (127.0.0.1), ni la IP de la VM a la que FakeNet-NG pone el DNS,
 # ni la IP de sus respuestas falsas (192.0.2.123), ni la búsqueda inversa de la VM; sí lo que pidió de verdad, por ETW y por FakeNet-NG (el caso real del 2026-11-04)
 ruidoso = informe([proceso("1", "0", "cmd.exe /K remany-red-prueba.cmd"), proceso("2", "cmd.exe", "nslookup remany-prueba.example"), proceso("3", "cmd.exe", "curl.exe -s ...")], [
-    intento("TCP", "nslookup.exe", "192.168.249.123:53 (éxito)"), intento("DNS", "nslookup.exe", "123.249.168.192.in-addr.arpa (PTR) (sin respuesta)"),
+    intento("TCP", "nslookup.exe", "192.168.249.123:53 (éxito)"), intento("DNS", "nslookup.exe", "123.249.168.192.in-addr.arpa (PTR) (sin registros en la caché)"),
     intento("TCP", "curl.exe", "127.0.0.1:64114"), intento("TCP", "curl.exe", "192.0.2.123:80 (éxito)"), intento("TCP", "curl.exe", "198.51.100.7:80 (éxito)"),
-    intento("DNS", "curl.exe", "remany-prueba.example (A) (sin respuesta)")])
+    intento("DNS", "curl.exe", "remany-prueba.example (A) (sin registros en la caché)")])
 ruidoso["fakenet"] = {"dns": [{"proceso": "nslookup.exe", "dominio": "123.249.168.192.in-addr.arpa", "tipo": "PTR"}],
                       "http": [{"proceso": "curl.exe", "host": "remany-prueba.example", "metodo": "GET"}, {"proceso": "curl.exe", "host": "192.0.2.123", "metodo": "GET"}]}
 m = mapa.construir(ruidoso, indicadores())

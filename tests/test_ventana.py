@@ -697,7 +697,7 @@ try:
             errores.lineas.clear()
             # El mapa de conexiones del «fin»: mapa.construir del informe con sus indicadores y el veredicto del fichero (el nuevo); None si no hay nada que dibujar o no hay informe
             informe_con_red = {**informe_falso, "procesos": [{"pid": "5", "padre": "cmd.exe", "orden": dinamico.INVITADO_TRABAJO + "\\muestra\\m.exe"}],
-                               "red": [{"protocolo": "DNS", "direccion": "intento", "proceso": "m.exe", "servidor": "malo.example (A) (sin respuesta)"}], "hosts_muestra": ["malo.example"]}
+                               "red": [{"protocolo": "DNS", "direccion": "intento", "proceso": "m.exe", "servidor": "malo.example (A) (sin registros en la caché)"}], "hosts_muestra": ["malo.example"]}
             indicadores_con_red = {"hosts": [{"host": "malo.example", "listas": None, "motivo": None, "en_linea": {
                 "URLhaus": {"estado": "malware", "detalle": "HOST CON MALWARE CONOCIDO"}, "ThreatFox": {"estado": "no figura", "detalle": "no figura"}, "VirusTotal": {"estado": "no figura", "detalle": "no figura"}}}],
                                    "recortado": False}

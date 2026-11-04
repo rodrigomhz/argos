@@ -186,6 +186,11 @@ RESPUESTAS = """<?xml version="1.0" encoding="utf-8"?>
           <Path>cmd.exe /c for %d in (D E F G H I J) do if exist %d:\\instalar-tools.cmd call %d:\\instalar-tools.cmd</Path>
           <Description>VMware Tools</Description>
         </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>2</Order>
+          <Path>cmd.exe /c reg.exe add "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System" /v EnableLUA /t REG_DWORD /d 0 /f</Path>
+          <Description>UAC apagado dentro de la VM</Description>
+        </RunSynchronousCommand>
       </RunSynchronous>
     </component>
   </settings>
@@ -459,10 +464,9 @@ def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None):
 
     Vuelve a «limpia», copia dentro las herramientas y la entrada (la muestra tal cual: el zip CIFRADO, que se abre dentro), ejecuta el script y trae
     su carpeta de resultados; al final, pase lo que pase, vuelve a «limpia» y la muestra se va con lo que hiciera. aviso(fase) como en dinamico.analizar.
-    El script corre fuera de la sesión del escritorio, porque ahí vmrun lo lanza elevado (Process Monitor y ETW lo necesitan) y con -interactive no
-    (medido el 2026-11-02: «High» frente a «Medium Mandatory Level»).
+    El script corre con -interactive en la sesión del escritorio; la imagen apaga UAC, así que conserva el token de administrador que necesitan Process
+    Monitor y ETW. Una muestra que necesite clics o ventanas ya tiene escritorio, pero no a nadie que se los dé.
     """
-    # ponytail: una muestra que necesite el escritorio (ventanas, clics) no lo tiene. Mejorar: UAC apagado dentro de la VM y -interactive (decisión de Calvo)
     global _en_uso
     if _cortado:  # sin cerrojo: solo para fallar antes de preparar nada; la comprobación que cuenta es la de justo antes de usar la VM
         raise ErrorVM(CERRANDO)
@@ -509,7 +513,7 @@ def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None):
             _paso("createDirectoryInGuest", vmx, dinamico.INVITADO_RESULTADOS, config=config)
             _seguir()
             aviso("ejecutando")
-            codigo, _ = _vmrun("runProgramInGuest", vmx, PYTHON_INVITADO, "-I", rf"{dinamico.INVITADO_ENTRADA}\analiza.py",
+            codigo, _ = _vmrun("runProgramInGuest", vmx, "-interactive", PYTHON_INVITADO, "-I", rf"{dinamico.INVITADO_ENTRADA}\analiza.py",
                                dinamico.INVITADO_ENTRADA, dinamico.INVITADO_RESULTADOS, config=config, espera=espera)
             _seguir()  # cancelar() devolvió la VM a «limpia» y con ella murió el script: no hay nada que traer
             aviso("apagando")

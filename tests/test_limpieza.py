@@ -133,8 +133,8 @@ informativos = guia(informe(procesos=[
     {"pid": "8", "padre": "muestra.exe", "orden": "INDICIO: abrió explorer.exe (pid 8) con permiso de crear hilos (0x2)"},
     {"pid": "9", "padre": "cmd.exe", "orden": 'cmd.exe /c echo "INYECCIÓN: falso"'},  # no empieza por la marca
 ], red=[
-    {"protocolo": "DNS", "direccion": "intento", "proceso": "m.exe", "servidor": "malo.example (A) (sin respuesta)"},
-    {"protocolo": "DNS", "direccion": "intento", "proceso": "m.exe", "servidor": "malo.example (AAAA) (sin respuesta)"},
+    {"protocolo": "DNS", "direccion": "intento", "proceso": "m.exe", "servidor": "malo.example (A) (sin registros en la caché)"},
+    {"protocolo": "DNS", "direccion": "intento", "proceso": "m.exe", "servidor": "malo.example (AAAA) (sin registros en la caché)"},
     {"protocolo": "TCP", "direccion": "intento", "proceso": "m.exe", "servidor": "203.0.113.5:443 (red inalcanzable)"},
     {"protocolo": "UDP", "direccion": "intento", "proceso": "m.exe", "servidor": "[2001:db8::1]:53 (red inalcanzable)"},
     {"protocolo": "TCP", "direccion": "Send", "proceso": "m.exe", "servidor": "0:0:0:0:0:0:0:1:5985"},

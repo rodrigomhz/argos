@@ -52,6 +52,8 @@ try:
     # VMware Tools en specialize, antes del primer inicio (al entrar, su instalador reiniciaba la VM y la marca no llegaba); al entrar, solo la marca
     especializa = raiz.find(f"{U}settings[@pass='specialize']//{U}RunSynchronousCommand/{U}Path").text
     assert especializa.endswith(r"call %d:\instalar-tools.cmd"), especializa
+    assert any("EnableLUA" in (e.text or "") and r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" in (e.text or "")
+               for e in raiz.findall(f".//{U}settings[@pass='specialize']//{U}Path"))
     # Al entrar: la IP fija del segmento aislado (con puerta de enlace, para que FakeNet-NG tenga ruta) y, la última, la marca
     ordenes = [e.text for e in raiz.iter(f"{U}CommandLine")]
     assert len(ordenes) == 2 and ordenes[-1].endswith(vm.MARCA), ordenes
@@ -245,8 +247,8 @@ try:
     shutil.rmtree(invitado / "fakenet")
     vm.CONFIG.write_text(json.dumps({"vmx": str(ruta_vmx), "usuario": "marta", "clave": "secreta"}), encoding="utf-8")
     lanzar = next(a for a, _, _ in llamadas if a[0] == "runProgramInGuest")
-    assert lanzar[2:] == [vm.PYTHON_INVITADO, "-I", rf"{vm.dinamico.INVITADO_ENTRADA}\analiza.py", vm.dinamico.INVITADO_ENTRADA, vm.dinamico.INVITADO_RESULTADOS]
-    assert "-interactive" not in lanzar  # con -interactive, vmrun lo lanza sin elevar y Process Monitor no arranca
+    assert lanzar[2:] == ["-interactive", vm.PYTHON_INVITADO, "-I", rf"{vm.dinamico.INVITADO_ENTRADA}\analiza.py", vm.dinamico.INVITADO_ENTRADA, vm.dinamico.INVITADO_RESULTADOS]
+    assert "-interactive" in lanzar  # UAC apagado en la imagen: la muestra corre en el escritorio y conserva el token de administrador
     assert next(e for a, _, e in llamadas if a[0] == "runProgramInGuest") == 60 + vm.dinamico.MARGEN
     assert all(dentro for a, dentro, _ in llamadas if a[0] in ("fileExistsInGuest", "CopyFileFromHostToGuest", "runProgramInGuest", "CopyFileFromGuestToHost"))
 

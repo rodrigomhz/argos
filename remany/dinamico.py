@@ -60,10 +60,11 @@ CAMPOS_ETW = {
 }
 # Los permisos de OpenProcess que bastan para inyectar código en otro proceso
 PERMISOS_INYECCION = ((0x2, "crear hilos"), (0x8, "operar en la memoria"), (0x20, "escribir en la memoria"))
-# Estados de ETW en palabras: NTSTATUS de Winsock-AFD (medidos los dos primeros) y códigos de DNS-Client (el 9701 es lo que da una consulta sin red); los demás salen tal cual
+# Estados de ETW en palabras: NTSTATUS de Winsock-AFD (medidos los dos primeros) y códigos de DNS-Client (el 9701 del 3018 es que la caché no lo tiene; si sale a la red, el 3020 trae el
+# de verdad, y el 9501 es una respuesta sin registros de ese tipo: medido con FakeNet-NG y un PTR); los demás salen tal cual
 ESTADOS = {
     0: "éxito", 0xC000023C: "red inalcanzable", 0xC0000236: "conexión rechazada", 0xC000023D: "host inalcanzable", 0xC00000B5: "tiempo agotado",
-    9701: "sin respuesta", 9501: "sin respuesta", 9003: "el nombre no existe", 1460: "tiempo agotado",
+    9701: "sin registros en la caché", 9501: "respuesta sin registros", 9003: "el nombre no existe", 1460: "tiempo agotado",
 }
 TIPOS_DNS = {"1": "A", "2": "NS", "5": "CNAME", "12": "PTR", "15": "MX", "16": "TXT", "28": "AAAA", "33": "SRV"}
 # La red falsa de la VM: su IP (FakeNet-NG le pone ahí el DNS), la puerta de enlace, que no existe, y la IP con la que FakeNet-NG contesta a todo nombre (DNSResponse

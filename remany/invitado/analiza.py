@@ -241,12 +241,29 @@ def leer_etw(xml):
                     poner("hilos_remotos", {"pid": pid, "destino": destino, "hilo": d["ThreadID"], "inicio": d["Win32StartAddr"], "hora": hora})
             elif clave == ("DNS-Client", 3016):  # consulta
                 poner("dns", {"pid": d["ClientPID"], "nombre": d["QueryName"], "tipo": d["QueryType"], "estado": "", "hora": hora}, ("dns", d["ClientPID"], d["QueryName"], d["QueryType"]))
-            elif clave == ("DNS-Client", 3018):  # su resultado
-                consulta = esperando.pop(("dns", d["ClientPID"], d["QueryName"], d["QueryType"]), None)
+            elif clave == ("DNS-Client", 3018):  # resultado de la consulta a la caché
+                clave_consulta = ("dns", d["ClientPID"], d["QueryName"], d["QueryType"])
+                consulta = esperando.get(clave_consulta)
                 if consulta is None:  # la consulta empezó antes de la traza
-                    consulta = poner("dns", {"pid": d["ClientPID"], "nombre": d["QueryName"], "tipo": d["QueryType"], "estado": "", "hora": hora})
+                    consulta = poner("dns", {"pid": d["ClientPID"], "nombre": d["QueryName"], "tipo": d["QueryType"], "estado": "", "hora": hora}, clave_consulta)
                 if consulta is not None:
                     consulta["estado"] = d["Status"][:ETW_TOPE_CADENA]
+                    if d["Status"] != "9701":  # 9701 = NoRecords: puede resolverse después por la red; se espera al 3020
+                        esperando.pop(clave_consulta, None)
+            elif clave == ("DNS-Client", 3020):  # respuesta real de la red: manda sobre el NoRecords de la caché
+                nombre, tipo = d["QueryName"], d["QueryType"]
+                pid_cliente = d.get("ClientPID", pid)
+                estado = (d.get("Status") or d.get("QueryStatus") or "")[:ETW_TOPE_CADENA]
+                consulta = esperando.pop(("dns", pid_cliente, nombre, tipo), None)
+                if consulta is None:  # versiones sin ClientPID: la consulta pendiente más reciente con ese nombre y tipo
+                    for pendiente in reversed(list(esperando)):
+                        if pendiente[0] == "dns" and pendiente[2] == nombre and pendiente[3] == tipo:
+                            consulta = esperando.pop(pendiente)
+                            break
+                if consulta is None:
+                    consulta = poner("dns", {"pid": pid_cliente, "nombre": nombre, "tipo": tipo, "estado": "", "hora": hora})
+                if consulta is not None:
+                    consulta["estado"] = estado
             elif clave == ("Winsock-AFD", 1018):  # connect; la dirección es ip:puerto
                 poner("red", {"pid": pid, "protocolo": "TCP", "direccion": d["Address"], "estado": "", "hora": hora}, ("tcp", pid, d["Endpoint"]))
             elif clave == ("Winsock-AFD", 1017):  # lo que devolvió ese connect
