@@ -5,6 +5,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import traceback
 import urllib.error
 import socket
@@ -475,9 +477,9 @@ with tempfile.TemporaryDirectory(prefix="remany-test-indicadores-") as nombre_tm
         # 7.9 analisis.indicadores(): los hosts de la muestra, sin repetir y con tope; las IP privadas y lo mal formado no se consultan; sin_red no pregunta en línea
         consultados_local, consultados_red = [], []
         listas_real, reputacion_real = listas.indicador, enlinea.reputacion
-        vt_red_real, clave_real, dormir_real = enlinea.virustotal_red, enlinea.clave_de_api, analisis.time.sleep
+        dormir_real = analisis.time.sleep
         listas.indicador = lambda host: consultados_local.append(host) or ([], {"URLhaus": "2026-10-22"})
-        enlinea.reputacion = lambda host: consultados_red.append(host) or {"VirusTotal": {"estado": "no figura", "detalle": "no figura"}}
+        enlinea.reputacion = lambda host, servicios=None: consultados_red.append(host) or {"VirusTotal": {"estado": "no figura", "detalle": "no figura"}}
         try:
             # Nombres de un dominio cualquiera (.ejemplo.net): los .example son reservados y ya no se consultan (ver 7.10)
             r = analisis.indicadores(["h0.ejemplo.net", "H0.ejemplo.net.", "10.0.0.1", "no vale", *[f"h{i}.ejemplo.net" for i in range(1, 25)]], sin_red=True)
@@ -498,33 +500,47 @@ with tempfile.TemporaryDirectory(prefix="remany-test-indicadores-") as nombre_tm
             assert all("dominio reservado" in motivos[h] for h in ("remany-prueba.example", "x.test", "http://y.invalid/ruta", "pc.local")), motivos
             assert "bien formados" in motivos["localhost"]  # una sola etiqueta ya no era un dominio bien formado: tampoco salía
             assert consultados_red == ["example.com"] and consultados_local == ["example.com"], (consultados_red, consultados_local)
-            # 7.11 Cuota de VirusTotal en el dinámico: al primer «límite» se espera una vez y se reintenta solo VirusTotal; si sigue, el resto queda
-            # «sin consultar», no como error ni como no comprobado, pero URLhaus y ThreatFox se siguen consultando.
-            del consultados_red[:], consultados_local[:]
-            llamadas_vt, dormido = [], []
+            # 7.11 Cuota de VirusTotal en el dinámico: al primer «límite» se reintenta SOLO VirusTotal y por el MISMO host, cada ESPERA_VT s (antes el reintento le
+            # pasaba el texto del host a virustotal_red, que toma el [2] del indicador: preguntaba por su tercera letra); si la cuota no vuelve en ESPERA_VT_MAXIMA,
+            # ese host y los demás quedan «sin consultar», no como error ni como no comprobado, y URLhaus y ThreatFox se siguen consultando
+            preguntas, dormido, vt_libre = [], [], [False]  # VirusTotal contesta «límite» hasta que vt_libre[0] es True
+            todos = ("URLhaus", "ThreatFox", "VirusTotal")
 
-            def reputacion_cuota(host, con_vt=True):
-                consultados_red.append(host)
-                respuesta = {"URLhaus": {"estado": "no figura", "detalle": "no figura"}, "ThreatFox": {"estado": "no figura", "detalle": "no figura"}}
-                if con_vt:
-                    llamadas_vt.append(host)
+            def reputacion_cuota(host, servicios=None):
+                servicios = tuple(servicios or todos)
+                preguntas.append((host, servicios))
+                respuesta = {nombre: {"estado": "no figura", "detalle": "no figura"} for nombre in servicios}
+                if "VirusTotal" in servicios and not vt_libre[0]:
                     respuesta["VirusTotal"] = {"estado": "límite", "detalle": "límite"}
                 return respuesta
 
             enlinea.reputacion = reputacion_cuota
-            enlinea.virustotal_red = lambda host, clave: {"estado": "límite", "detalle": "límite"}
-            enlinea.clave_de_api = lambda variable: "clave" if variable == "REMANY_VT_KEY" else None
-            analisis.time.sleep = lambda segundos: dormido.append(segundos)
-            r = analisis.indicadores([f"h{i}.ejemplo.net" for i in range(6)], sin_red=False)
-            assert [f["en_linea"]["VirusTotal"]["estado"] for f in r["hosts"]] == ["sin consultar"] * 6, r
-            assert all("cuota gratuita" in f["en_linea"]["VirusTotal"]["detalle"] for f in r["hosts"]), r
-            assert consultados_red == [f"h{i}.ejemplo.net" for i in range(6)], consultados_red
-            assert llamadas_vt == ["h0.ejemplo.net"] and dormido and sum(dormido) <= 60, (llamadas_vt, dormido)
+            analisis.time.sleep = lambda segundos: dormido.append(segundos) or vt_libre.__setitem__(0, len(dormido) == 2)  # la cuota vuelve tras dos esperas
+            r = analisis.indicadores(["h0.ejemplo.net", "h1.ejemplo.net"], sin_red=False)
+            assert preguntas == [("h0.ejemplo.net", todos), ("h0.ejemplo.net", ("VirusTotal",)), ("h0.ejemplo.net", ("VirusTotal",)), ("h1.ejemplo.net", todos)], preguntas
+            assert dormido == [analisis.ESPERA_VT] * 2 and [f["en_linea"]["VirusTotal"]["estado"] for f in r["hosts"]] == ["no figura"] * 2, (dormido, r)
+            # La cuota no vuelve: se espera como mucho ESPERA_VT_MAXIMA (con 0, nada) y a los siguientes ya no se le pregunta a VirusTotal
+            del preguntas[:], dormido[:]
+            vt_libre[0], maxima_real = False, analisis.ESPERA_VT_MAXIMA
+            analisis.time.sleep, analisis.ESPERA_VT_MAXIMA = lambda segundos: dormido.append(segundos), 0
+            try:
+                r = analisis.indicadores([f"h{i}.ejemplo.net" for i in range(3)], sin_red=False)
+            finally:
+                analisis.ESPERA_VT_MAXIMA = maxima_real
+            assert [f["en_linea"]["VirusTotal"]["estado"] for f in r["hosts"]] == ["sin consultar"] * 3 and dormido == [], (r, dormido)
+            assert all("cuota gratuita" in f["en_linea"]["VirusTotal"]["detalle"] and f["en_linea"]["URLhaus"]["estado"] == "no figura" for f in r["hosts"]), r
+            assert preguntas == [("h0.ejemplo.net", todos), ("h1.ejemplo.net", ("URLhaus", "ThreatFox")), ("h2.ejemplo.net", ("URLhaus", "ThreatFox"))], preguntas
             from remany import veredicto
             assert not any("VirusTotal" in t for t in veredicto.decidir({}, None, r)["no_comprobado"]), r
+            # «Cancelar» en la ventana (su threading.Event) corta la espera al momento y no se consulta ningún host más
+            del preguntas[:]
+            cancelado = threading.Event()
+            enlinea.reputacion = lambda host, servicios=None: cancelado.set() or reputacion_cuota(host, servicios)
+            inicio = time.monotonic()
+            r = analisis.indicadores([f"h{i}.ejemplo.net" for i in range(3)], sin_red=False, cancelado=cancelado)
+            assert time.monotonic() - inicio < analisis.ESPERA_VT and preguntas == [("h0.ejemplo.net", todos)] and len(r["hosts"]) == 1, (preguntas, r)
         finally:
-            listas.indicador, enlinea.reputacion = listas_real, reputacion_real
-            enlinea.virustotal_red, enlinea.clave_de_api, analisis.time.sleep = vt_red_real, clave_real, dormir_real
+            listas.indicador, enlinea.reputacion, analisis.time.sleep = listas_real, reputacion_real, dormir_real
     finally:
         listas.CARPETA = carpeta_real
         enlinea.abrir = abrir_real

@@ -595,7 +595,7 @@ class Puente:
         if informe is None:
             return None
         try:
-            return analisis.indicadores(informe.get("hosts_muestra", []), sin_red, informe.get("urls_muestra", ()))
+            return analisis.indicadores(informe.get("hosts_muestra", []), sin_red, informe.get("urls_muestra", ()), self._cancelado)
         except Exception:
             registro.exception("fallaron los indicadores de la muestra")
             return None

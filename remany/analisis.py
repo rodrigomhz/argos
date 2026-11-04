@@ -138,7 +138,7 @@ def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
         yield informe
 
 
-def indicadores(hosts, sin_red, urls=()):
+def indicadores(hosts, sin_red, urls=(), cancelado=None):
     """Los hosts y URLs que tocó la muestra (dinamico.informe()["hosts_muestra"] y ["urls_muestra"]) contrastados con las listas locales de URLhaus y ThreatFox y,
     salvo con sin_red, con la reputación en línea de su host (URLhaus, ThreatFox y VirusTotal: solo sale el host). Todo es JSON, apto para la ventana:
 
@@ -148,45 +148,33 @@ def indicadores(hosts, sin_red, urls=()):
 
     No captura nada: si una lista local está rota, quien llama decide (la ventana no puede perder por eso el informe dinámico entero).
 
-    VirusTotal gratuito admite 4 consultas por minuto: al primer «límite» se espera como mucho ESPERA_VT_MAXIMA, en tramos de ESPERA_VT, reintentando solo
-    VirusTotal; si sigue limitando, el resto de hosts queda con «sin consultar» (no es un fallo ni cuenta como no comprobado). URLhaus y ThreatFox se siguen
-    consultando para todos.
+    VirusTotal gratuito admite 4 consultas por minuto: al primer «límite» se reintenta solo VirusTotal, y por el mismo host, cada ESPERA_VT s, como mucho
+    ESPERA_VT_MAXIMA s en todo el análisis; pasado ese tiempo, ese host y los que falten quedan con VirusTotal «sin consultar» (no es un fallo ni cuenta como no
+    comprobado). URLhaus y ThreatFox se siguen consultando para todos. cancelado (el threading.Event de «Cancelar» en la ventana) corta la espera y lo que falte.
     """
     cuota_agotada, limite_cuota = False, None
+    dormir = cancelado.wait if cancelado is not None else time.sleep  # Event.wait da True si se canceló mientras
 
     def con_cuota(host):
-        """La respuesta en línea de un host, con la cuota de VirusTotal controlada; al agotarse, el resto de hosts no lo consulta."""
+        """enlinea.reputacion(host) con la cuota de VirusTotal controlada."""
         nonlocal cuota_agotada, limite_cuota
+        respuesta = enlinea.reputacion(host, ("URLhaus", "ThreatFox") if cuota_agotada else None)
+        while not cuota_agotada and respuesta["VirusTotal"]["estado"] == "límite":
+            if limite_cuota is None:
+                limite_cuota = time.monotonic() + ESPERA_VT_MAXIMA
+            pausa = min(ESPERA_VT, limite_cuota - time.monotonic())
+            if pausa <= 0 or dormir(pausa):
+                cuota_agotada = True
+            else:
+                respuesta.update(enlinea.reputacion(host, ("VirusTotal",)))
         if cuota_agotada:
-            respuesta = enlinea.reputacion(host, con_vt=False)
-            if isinstance(respuesta, dict):
-                respuesta["VirusTotal"] = {"estado": "sin consultar", "detalle": DETALLE_VT_CUOTA}
-            return respuesta
-        respuesta = enlinea.reputacion(host)
-        vt = respuesta.get("VirusTotal") if isinstance(respuesta, dict) else None
-        if not isinstance(vt, dict) or vt.get("estado") != "límite":
-            return respuesta
-        if limite_cuota is None:
-            limite_cuota = time.monotonic() + ESPERA_VT_MAXIMA
-        pausa = min(ESPERA_VT, limite_cuota - time.monotonic())
-        if pausa <= 0:
-            cuota_agotada = True
-            respuesta["VirusTotal"] = {"estado": "sin consultar", "detalle": DETALLE_VT_CUOTA}
-            return respuesta
-        time.sleep(pausa)
-        clave = enlinea.clave_de_api("REMANY_VT_KEY")
-        try:
-            vt = enlinea.virustotal_red(host, clave) if clave else {"estado": "sin clave", "detalle": "sin clave"}
-        except Exception as error:  # sin red, tiempo agotado...: como enlinea._preguntar
-            vt = {"estado": "error", "detalle": enlinea._motivo(error)}
-        respuesta["VirusTotal"] = vt
-        if isinstance(vt, dict) and vt.get("estado") == "límite":
-            cuota_agotada = True
             respuesta["VirusTotal"] = {"estado": "sin consultar", "detalle": DETALLE_VT_CUOTA}
         return respuesta
 
     filas, vistos, consultados, recortado = [], set(), 0, False
     for valor in [*hosts, *urls]:
+        if cancelado is not None and cancelado.is_set():
+            break
         try:
             _tipo, normal, host = listas.analizar(valor)  # su forma normal: Evil.COM y evil.com. son el mismo host
         except (ValueError, AttributeError):  # AttributeError: no es ni un texto

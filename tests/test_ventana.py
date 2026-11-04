@@ -647,12 +647,12 @@ try:
             pedidos, informe_con_hosts = [], {**informe_falso, "hosts_muestra": ["a.example", "10.0.0.1"]}
             indicadores_falsos = {"hosts": [{"host": "a.example", "listas": None, "en_linea": None, "motivo": None}], "recortado": False}
             resultado_din["informe"] = informe_con_hosts
-            with mock.patch.object(analisis, "indicadores", lambda hosts, sin_red, urls=(): pedidos.append((hosts, sin_red, urls)) or indicadores_falsos):
+            with mock.patch.object(analisis, "indicadores", lambda hosts, sin_red, urls=(), cancelado=None: pedidos.append((hosts, sin_red, urls, cancelado.is_set())) or indicadores_falsos):
                 for sin_red in (True, False):
                     assert correr4("", sin_red, True, 30) == {"ok": True}
                     final = w4.mensajes()[-1]
                     assert final["fase"] == "fin" and final["indicadores"] == indicadores_falsos, final
-                assert pedidos == [(["a.example", "10.0.0.1"], True, ()), (["a.example", "10.0.0.1"], False, ())], pedidos
+                assert pedidos == [(["a.example", "10.0.0.1"], True, (), False), (["a.example", "10.0.0.1"], False, (), False)], pedidos  # con el Event de «Cancelar», sin marcar
                 resultado_din["informe"] = None
                 assert correr4("", False, True, 30) == {"ok": True}
                 final = w4.mensajes()[-1]
@@ -684,7 +684,7 @@ try:
                 assert not p4._ocupado
             errores.lineas.clear()
 
-            def indicadores_rotos(hosts, sin_red, urls=()):
+            def indicadores_rotos(hosts, sin_red, urls=(), cancelado=None):
                 raise OSError("lista-local-rota-secreta")
 
             resultado_din["informe"] = informe_con_hosts
@@ -702,7 +702,7 @@ try:
                 "URLhaus": {"estado": "malware", "detalle": "HOST CON MALWARE CONOCIDO"}, "ThreatFox": {"estado": "no figura", "detalle": "no figura"}, "VirusTotal": {"estado": "no figura", "detalle": "no figura"}}}],
                                    "recortado": False}
             resultado_din["informe"] = informe_con_red
-            with mock.patch.object(analisis, "indicadores", lambda hosts, sin_red, urls=(): indicadores_con_red):
+            with mock.patch.object(analisis, "indicadores", lambda hosts, sin_red, urls=(), cancelado=None: indicadores_con_red):
                 assert correr4("", False, True, 30) == {"ok": True}
                 final = w4.mensajes()[-1]
                 assert final["fase"] == "fin" and final["mapa"] == mapa.construir(informe_con_red, indicadores_con_red, final["veredicto"]) and final["mapa"] is not None, final
@@ -2175,7 +2175,7 @@ try:
                 yield {**anidar(notepad_falso()), "veredicto": notepad_falso()["veredicto"]}  # como lo devuelve analisis.informes: el estático anidado
 
             with mock.patch.object(analisis, "informes", motor_uno_ventana), mock.patch.object(dinamico, "analizar", analizar_dinamico_falso), \
-                    mock.patch.object(dinamico, "informe", lambda carpeta: informe_hostil), mock.patch.object(analisis, "indicadores", lambda hosts, sin_red, urls=(): indicadores_hostiles), \
+                    mock.patch.object(dinamico, "informe", lambda carpeta: informe_hostil), mock.patch.object(analisis, "indicadores", lambda hosts, sin_red, urls=(), cancelado=None: indicadores_hostiles), \
                     mock.patch.object(limpieza, "guia", lambda informe: guia_hostil):
                 w.evaluate_js("document.getElementById('analizar').click(); null")
                 assert din_dentro.wait(30)
