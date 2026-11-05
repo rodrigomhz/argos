@@ -472,12 +472,19 @@ class Puente:
         self._titular(TITULO)  # empieza otro análisis: fuera el «terminado» del anterior
         try:
             self._enviar({"tipo": "inicio", "partes": list(PARTES)})
-            informes = list(analisis.informes(ruta, clave, sin_red, avisar=self._avisar))  # se guardan: el dinámico recalcula el veredicto con el estático
+            # Con dinámico, capa (la parte lenta) se deja aparte: el informe sale y la máquina aislada arranca sin esperarla, y corre a la vez en otro hilo
+            aparte = [] if dinamico else None
+            informes = list(analisis.informes(ruta, clave, sin_red, avisar=self._avisar, capa_aparte=aparte))  # se guardan: el dinámico recalcula el veredicto con el estático
             self._sin_cancelar()  # una cancelación posterior a la última parte también descarta el informe, mientras la página no lo haya visto
             final = {"tipo": "terminado", "ficheros": len(informes)}
             if dinamico:
+                capa = threading.Thread(target=self._capa_aparte, args=(aparte,), name="remany-capa", daemon=True)
+                capa.start()
                 self._enviar({**final, "dinamico": True})  # el estático ya está hecho; la página enseña su informe (provisional) y sigue «en curso» hasta el último mensaje
-                final = self._dinamico(ruta, clave, tiempo, informes, sin_red)
+                try:
+                    final = self._dinamico(ruta, clave, tiempo, informes, sin_red, capa.join)
+                finally:
+                    capa.join()  # el último mensaje no sale con capa aún en marcha: el análisis siguiente no se cruza con ella
         except _Cancelado:
             final = CANCELADO
         except analisis.ErrorAnalisis as error:  # contraseña mala o zip roto: su texto es para el usuario
@@ -524,6 +531,17 @@ class Puente:
             except Exception:
                 registro.exception("no se pudo hacer sonar el aviso")
 
+    def _capa_aparte(self, trabajos):
+        """El hilo de capa cuando el estático la dejó aparte (analisis.informes con capa_aparte): corre cada trabajo, y su aviso llega a la página como el de cualquier parte. Cada uno
+        borra su copia temporal al acabar, también si se canceló: herramientas.cancelar() mata capa y el aviso lanza _Cancelado. Uno que falle no impide los demás."""
+        for trabajo in trabajos:
+            try:
+                trabajo()
+            except _Cancelado:
+                pass
+            except Exception:  # la traza al registro; capa se queda «en curso» y el veredicto la cuenta como no comprobada
+                registro.exception("falló capa en segundo plano")
+
     def _avisar(self, indice, parte, valor):
         self._sin_cancelar()  # el motor avisa al acabar cada parte: aquí se corta si el usuario canceló, y lo parcial no llega a la página
         self._enviar({"tipo": "parte", "indice": indice, "parte": parte, "valor": valor})
@@ -545,7 +563,7 @@ class Puente:
             except Exception:
                 registro.exception("al cancelar: no se pudo cancelar %s", nombre)
 
-    def _dinamico(self, ruta, clave, tiempo, informes, sin_red):
+    def _dinamico(self, ruta, clave, tiempo, informes, sin_red, esperar_capa=lambda: None):
         """La parte dinámica del hilo, tras el estático: ejecuta la muestra en la máquina aislada que elige elegir_maquina() (la VM de VMware, o el Espacio aislado de Windows si no hay VM) y
         devuelve el último mensaje para la página (fase «fin», «error», «no_disponible» o «cancelado»). Cada mensaje «dinamico», las fases y este, lleva "maquina" ("vm", "sandbox" o None
         si no hay ninguna): la página dice dónde corre y dónde corrió.
@@ -572,6 +590,9 @@ class Puente:
             informe = modulo_dinamico.informe(carpeta)  # la carpeta de la VM trae lo mismo que la del Espacio aislado: las dos las llena el mismo script del invitado
             indicadores = self._indicadores(informe, sin_red)
             if self._cancelado.is_set():  # los indicadores consultan servicios en línea y pueden tardar: si se canceló mientras, no se sigue con el veredicto
+                return self._dinamico_cancelado(carpeta, maquina)
+            esperar_capa()  # el veredicto final lleva capa: con un ejecutable grande puede tardar más que el dinámico, y se la espera aquí
+            if self._cancelado.is_set():
                 return self._dinamico_cancelado(carpeta, maquina)
             veredicto_fichero = self._veredicto(informes[0], informe, indicadores, resultado["estado"], resultado.get("maquina"), resultado.get("red_falsa"))
             # estado es nuestro; motivo, carpeta e informe vienen de la carpeta de resultados, que la ha podido escribir la muestra: la página los trata como texto no fiable

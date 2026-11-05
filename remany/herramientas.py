@@ -13,11 +13,13 @@ SIN_VENTANA = subprocess.CREATE_NO_WINDOW
 EJECUTABLES = {"die": "diec.exe"}
 # Segundos que se le deja a cada una antes de darla por colgada.
 # DIE (medido con notepad.exe): 0,8 s en caliente, 26 s la primera vez tras descargarla.
-# capa (medido con notepad.exe): 124 s la primera vez, porque construye su caché de reglas, y 89 s en caliente.
-# ponytail: 180 s es margen de 1,45x sobre el peor caso medido y un ejecutable grande puede pasarse (saldría «tiempo agotado»). Mejorar: en la interfaz del hito 5, correrlo en segundo plano y sin tope
+# capa (medido con notepad.exe): 124 s la primera vez, porque construye su caché de reglas, y 89 s en caliente. El 2026-11-04: 56 s con notepad.exe y 324 s con mstsc.exe
+# (1,1 MB, 67 capacidades), que con el tope de antes (180 s) salía «tiempo agotado» y sin ninguna. Con dinámico, la ventana corre capa a la vez que lo demás
+# (analisis.informes con capa_aparte), así que el tope ya no frena el informe ni la máquina aislada; la terminal sí lo espera.
+# ponytail: 600 s son 1,85x lo de mstsc.exe; un ejecutable mucho mayor puede pasarse y saldría «tiempo agotado»
 # defender (el escaneo de MpCmdRun) y amenaza (la consulta del nombre de la amenaza, que reintenta hasta 10 s dentro de PowerShell) no tenían tope: con el servicio de Defender colgado, remAny esperaba para siempre
 # ponytail: 600 s y 120 s son márgenes a ojo, sin medir el peor caso (notepad.exe: ~1 s); un fichero enorme podría pasarse (saldría «tiempo agotado»)
-ESPERA = {"capa": 180, "die": 90, "defender": 600, "amenaza": 120}
+ESPERA = {"capa": 600, "die": 90, "defender": 600, "amenaza": 120}
 # Lo que DIE dice del fichero y remAny enseña: tipo en su JSON → etiqueta
 TIPOS_DIE = {"compiler": "compilador", "language": "lenguaje", "packer": "empaquetador"}
 
@@ -48,7 +50,7 @@ def datos_capa():
     return (reglas, firmas) if reglas.is_dir() and firmas.is_dir() else None
 
 
-# Los procesos que _lanzar tiene en marcha. Cerrar la ventana a medias de un análisis los corta con cortar(), y el botón «Cancelar» con cancelar(): sin eso capa seguiría hasta su tiempo máximo (180 s)
+# Los procesos que _lanzar tiene en marcha. Cerrar la ventana a medias de un análisis los corta con cortar(), y el botón «Cancelar» con cancelar(): sin eso capa seguiría hasta su tiempo máximo (600 s)
 _en_marcha = set()
 _cortado = False  # tras cortar() no se lanza nada más: el hilo del análisis seguiría con la herramienta siguiente (capa después de DIE) con la ventana ya cerrada
 _cancelado = False  # lo mismo tras cancelar() (el usuario pulsó «Cancelar»), pero hasta reanudar(): la ventana sigue abierta y el siguiente análisis tiene que poder lanzar herramientas

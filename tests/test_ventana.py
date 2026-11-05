@@ -456,7 +456,7 @@ try:
     # y analizar un documento no pide ni manda contraseña: la página manda "" (campo oculto y vaciado) y el motor lo recibe como un fichero suelto (clave None)
     p_doc, del_motor = ventana.Puente(VentanaFalsa()), []
     assert p_doc._fijar(docx)
-    with mock.patch.object(analisis, "informes", lambda ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None: del_motor.append((ruta, clave, sin_red)) or iter(())):
+    with mock.patch.object(analisis, "informes", lambda ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None: del_motor.append((ruta, clave, sin_red)) or iter(())):
         assert p_doc.analizar("", True, False) == {"ok": True}
         p_doc._hilo.join(10)
     assert del_motor == [(docx, None, True)], del_motor
@@ -541,7 +541,7 @@ try:
     def valor_de(parte):  # en_linea es None con sin_red: la página lo enseña como «no aplica»
         return None if parte == "en_linea" else {"parte": parte, "texto": HOSTIL, "lista": [1, None, True], "n": 0.5}
 
-    def motor_falso(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_falso(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         llamadas.append((ruta, clave, sin_red))
         for indice, nombre in enumerate(("uno.txt", HOSTIL)):
             avisar(indice, "nombre", nombre)
@@ -594,7 +594,7 @@ try:
         aviso("apagando")
         return {"resultados": tmp / "res-din", "estado": "ok", "motivo": HOSTIL}
 
-    def motor_uno(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_uno(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         avisar(0, "nombre", "uno.exe")
         for parte in PARTES:
             avisar(0, parte, valor_de(parte))
@@ -651,6 +651,34 @@ try:
             final = w4.mensajes()[-1]
             assert final["informe"] is None and final["veredicto"]["no_comprobado"][-1] == "análisis dinámico: sin informe legible (estado: ok)", final  # el veredicto lo dice
             resultado_din["informe"] = informe_falso
+            # capa aparte: con dinámico, el estático deja capa para otro hilo; ni el «terminado» ni el dinámico la esperan (aquí capa no acaba hasta que el dinámico ha
+            # empezado: si algo la esperase antes, se colgaría), su parte llega después y el «fin», el último, lleva un veredicto que ya no la da por no comprobada
+            empezado, CAPA_OK = threading.Event(), {"estado": "ok", "detalle": "", "capacidades": []}
+
+            def motor_capa_aparte(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
+                informe = {"nombre": "uno.exe", "estatico": {"capa": analisis.CAPA_EN_CURSO}}
+                avisar(0, "nombre", "uno.exe")
+                avisar(0, "capa", analisis.CAPA_EN_CURSO)
+
+                def capa_luego():
+                    assert empezado.wait(10), "el dinámico no arrancó: algo esperaba a capa"
+                    time.sleep(1)  # más que el dinámico de mentira: si el veredicto del «fin» no la esperase, saldría con capa «en curso»
+                    informe["estatico"]["capa"] = CAPA_OK
+                    avisar(0, "capa", CAPA_OK)
+
+                capa_aparte.append(capa_luego)
+                yield informe
+
+            with mock.patch.object(analisis, "informes", motor_capa_aparte), \
+                    mock.patch.object(dinamico, "analizar", lambda *args, **kwargs: empezado.set() or analizar_falso(*args, **kwargs)):
+                assert correr4("", False, True, 30) == {"ok": True}
+                recibidos = w4.mensajes()
+                posicion = {clave: next(i for i, m in enumerate(recibidos) if prueba(m)) for clave, prueba in (
+                    ("terminado", lambda m: m["tipo"] == "terminado"), ("capa", lambda m: m.get("parte") == "capa" and m["valor"] == CAPA_OK),
+                    ("fin", lambda m: m.get("fase") == "fin"))}
+                assert posicion["terminado"] < posicion["capa"] < posicion["fin"] == len(recibidos) - 1, (posicion, recibidos)
+                assert not any(texto.startswith("capa") for texto in recibidos[-1]["veredicto"]["no_comprobado"]), recibidos[-1]["veredicto"]
+                assert not p4._ocupado
             # Los indicadores del «fin»: los hosts de la muestra del informe y el «Sin red» de la página llegan a analisis.indicadores; sin informe no se llama; si falla, None y el «fin» sigue
             pedidos, informe_con_hosts = [], {**informe_falso, "hosts_muestra": ["a.example", "10.0.0.1"]}
             indicadores_falsos = {"hosts": [{"host": "a.example", "listas": None, "en_linea": None, "motivo": None}], "recortado": False}
@@ -764,7 +792,7 @@ try:
                 sin_llamar.append(fichero)
                 raise AssertionError("dinamico.analizar no debía llamarse sin Espacio aislado")
 
-            def motor_con_veredicto(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+            def motor_con_veredicto(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
                 avisar(0, "nombre", "uno.exe")
                 informe_estatico = notepad_falso()  # con el veredicto de verdad (veredicto.decidir sobre el estático, sin dinámico)
                 for parte in PARTES:
@@ -819,7 +847,7 @@ try:
     ni_parpadeo_ni_pitido = lambda hecho: [h for h in hecho if h[0] in ("parpadeo", "pitido")] == []
 
     def motor_que_tarda(segundos, falla=False):
-        def motor(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+        def motor(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
             avisar(0, "nombre", "uno.txt")
             reloj[0] += segundos
             if falla:
@@ -969,7 +997,7 @@ try:
     # un lanzador), la página recibe «cancelado» y nada después de lo que se descarta, y tampoco hay título de fin, parpadeo ni pitido aunque pasen más de 20 s
     cuando_acaba = {}
 
-    def motor_con_herramienta(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_con_herramienta(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         avisar(0, "nombre", "uno.exe")
         avisar(0, "identificacion", valor_de("identificacion"))
         cuando_acaba["capa"] = herramientas._correr("capa", dormir, lambda salida: {})
@@ -1004,7 +1032,7 @@ try:
     # el siguiente análisis lanza herramientas con normalidad
     siguiente = []
 
-    def motor_normal(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_normal(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         avisar(0, "nombre", "uno.exe")
         siguiente.append(herramientas._lanzar([sys.executable, "-c", "print('hola')"], 30))
         yield {"nombre": "uno.exe"}
@@ -1018,7 +1046,7 @@ try:
     # Cancelar entre una parte y la siguiente, sin ninguna herramienta en marcha: el motor se interrumpe en el siguiente aviso (y lo que ya llegó a la página lo descarta ella)
     llega, sigue = threading.Event(), threading.Event()
 
-    def motor_con_pausa(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_con_pausa(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         avisar(0, "nombre", "uno.exe")
         avisar(0, "identificacion", valor_de("identificacion"))
         llega.set()
@@ -1037,7 +1065,7 @@ try:
     llega.clear()
     sigue.clear()
 
-    def motor_casi_acabado(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_casi_acabado(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         avisar(0, "nombre", "uno.exe")
         for parte in PARTES:
             avisar(0, parte, valor_de(parte))
@@ -1172,7 +1200,7 @@ try:
             assert p8.cancelar() == {"ok": True}
 
     w8.evaluate_js = cancela_tras_pe
-    with mock.patch.object(analisis, "informes", lambda ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None: informes_reales(ruta, clave, sin_red, secciones, avisar, partes=("pe",))):
+    with mock.patch.object(analisis, "informes", lambda ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None: informes_reales(ruta, clave, sin_red, secciones, avisar, partes=("pe",))):
         assert p8.analizar("", True, False) == {"ok": True}
         p8._hilo.join(120)
     assert not p8._hilo.is_alive() and not p8._ocupado, vistos8
@@ -1180,7 +1208,7 @@ try:
     assert errores.lineas == [] and (herramientas._cancelado, dinamico._cancelado) == (False, False), errores.lineas  # sin trazas de «falló el análisis»
 
     # Carreras: cancelar() justo cuando el análisis termina da o el informe completo o «cancelado», nunca los dos ni ninguno; y cancelar() sin análisis vivo ya no vale
-    def motor_rapido(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_rapido(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         avisar(0, "nombre", "uno.exe")
         for parte in PARTES:
             time.sleep(0.0005)  # suelta el GIL: sin pausas el hilo del análisis acaba antes de que el principal pueda cancelar, y no habría carrera
@@ -1373,7 +1401,7 @@ try:
     assert not puente._ocupado and errores.lineas == []
 
     # 3l. Cualquier otra excepción: error genérico sin traza en la página (la traza va al registro) y el puente queda libre
-    def motor_roto(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_roto(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         avisar(0, "nombre", "uno.txt")
         raise KeyError("detalle-interno-secreto")
         yield  # noqa: hace de esto un generador, como el motor de verdad
@@ -1389,7 +1417,7 @@ try:
     # 3m. Dos analizar seguidos: el segundo se rechaza mientras dura el primero (y no se puede cambiar el fichero ni abrir el diálogo); al terminar, se puede otra vez
     seguir, dentro = threading.Event(), threading.Event()
 
-    def motor_lento(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_lento(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         avisar(0, "nombre", "lento.txt")
         dentro.set()
         assert seguir.wait(20), "el test no soltó el motor"
@@ -1418,7 +1446,7 @@ try:
     seguir.clear()
     dentro.clear()
 
-    def motor_a_medias(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_a_medias(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         avisar(0, "nombre", "uno.txt")
         dentro.set()
         assert seguir.wait(20)
@@ -1787,7 +1815,7 @@ try:
     zip_mala = zip_aes("mala.zip", {"nota.txt": b"hola"})
     bloqueo, bloqueado = threading.Event(), threading.Event()
 
-    def motor_de_la_ventana(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+    def motor_de_la_ventana(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
         """Falso: para el fichero de nombre hostil emite cuatro informes completos; para notepad.exe se queda a medias hasta que el test lo suelta."""
         if ruta == en_disco:
             llamadas.append((ruta, clave, sin_red))
@@ -2179,7 +2207,7 @@ try:
                 aviso("apagando")
                 return {"resultados": tmp / "res-din-real", "estado": "tiempo agotado", "motivo": HOSTIL}
 
-            def motor_uno_ventana(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+            def motor_uno_ventana(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
                 avisar(0, "nombre", "uno.exe")
                 for parte in PARTES:
                     avisar(0, parte, notepad_falso()[parte])
@@ -2486,7 +2514,7 @@ try:
             resultado["cancelar_sin_analisis"] = w.evaluate_js(boton_cancelar)  # el botón solo se ve con un análisis en marcha
             herramienta_c = {}
 
-            def motor_cancelable(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None):
+            def motor_cancelable(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
                 avisar(0, "nombre", "uno.exe")
                 avisar(0, "identificacion", notepad_falso()["identificacion"])
                 herramienta_c["capa"] = herramientas._correr("capa", [sys.executable, "-c", "import time; time.sleep(60)"], lambda salida: {})

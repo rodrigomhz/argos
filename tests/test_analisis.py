@@ -215,6 +215,38 @@ try:
         z.writestr("nota.txt", b"hola")
     [informe] = analisis.analizar(io.BytesIO(memoria.getvalue()), "", sin_red=True, secciones=("identificacion",))
     assert informe["nombre"] == "nota.txt" and informe["identificacion"]["bytes"] == 4, informe
+
+    # 8. capa aparte (lo que usa la ventana con dinámico): el informe sale con capa «en curso» y la lista trae una función que la calcula y la anota. La copia temporal
+    # de un miembro de zip sigue viva hasta que acaba capa y se borra después (pop_all), no al acabar el resto del estático
+    vistos, eventos, aparte = [], [], []
+
+    @contextlib.contextmanager
+    def copia_falsa(datos, nombre):
+        copia = tmp / f"copia-{nombre}"
+        copia.write_bytes(datos)
+        eventos.append("copia")
+        try:
+            yield copia
+        finally:
+            copia.unlink()
+            eventos.append("borrada")
+
+    def capa_falsa(fichero):
+        eventos.append(("capa", Path(fichero).is_file()))
+        return {"estado": "ok", "detalle": "", "capacidades": []}
+
+    zip_pe = zip_aes("pe.zip", {"n.exe": Path(notepad).read_bytes()}, b"x")
+    with mock.patch.object(herramientas, "capa", capa_falsa), mock.patch.object(estatico, "copia_temporal", copia_falsa):
+        [informe] = analisis.informes(zip_pe, "x", sin_red=True, secciones=("estatico",), partes=("capa",), avisar=lambda i, p, v: vistos.append((p, v)), capa_aparte=aparte)
+        assert informe["estatico"]["capa"] == analisis.CAPA_EN_CURSO and ("capa", analisis.CAPA_EN_CURSO) in vistos and len(aparte) == 1, (informe, vistos, aparte)
+        assert eventos == ["copia"], eventos  # capa aún no ha corrido y la copia sigue
+        aparte[0]()
+        assert eventos == ["copia", ("capa", True), "borrada"], eventos  # capa ve la copia, que se borra al acabar
+        assert informe["estatico"]["capa"]["estado"] == "ok" and vistos[-1] == ("capa", informe["estatico"]["capa"]), vistos
+        # sin capa_aparte, todo como siempre: capa dentro del estático y la copia borrada al acabarlo
+        del eventos[:]
+        [informe] = analisis.informes(zip_pe, "x", sin_red=True, secciones=("estatico",), partes=("capa",))
+        assert eventos == ["copia", ("capa", True), "borrada"] and informe["estatico"]["capa"]["estado"] == "ok", (eventos, informe)
 finally:
     for hijo in tmp.iterdir():
         hijo.unlink()

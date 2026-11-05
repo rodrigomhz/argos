@@ -16,6 +16,8 @@ PARTES_ESTATICAS = ("pe", "firma", "suplantacion", "defender", "yara", "ember", 
 # en lo no comprobado); las demás partes no pedidas salen None
 NO_PEDIDO = {"estado": "no pedido", "detalle": ""}
 SIN_CAPA = {"estado": "no aplica", "detalle": "capa solo analiza ejecutables de Windows (PE)"}
+# Lo que se anota de capa mientras corre aparte (informes con capa_aparte): el veredicto provisional la cuenta como aún no comprobada
+CAPA_EN_CURSO = {"estado": "en curso", "detalle": "capa tarda minutos: su resultado llega en cuanto acaba, sin frenar lo demás"}
 TOPE_INDICADORES = 20  # hosts de la muestra que se consultan (listas locales y en línea); con más, el resto se queda sin consultar y el resultado lo dice
 ESPERA_VT = 15  # s entre reintentos de VirusTotal cuando contesta «límite»
 ESPERA_VT_MAXIMA = 60  # s como máximo esperando a la cuota desde el primer «límite»; luego el resto queda sin consultar
@@ -57,8 +59,9 @@ def _anotador(informe, indice, avisar):
     return listo
 
 
-def _estatico(datos, nombre, ruta, listo, partes):
-    """Las partes del estático de unos bytes. ruta: el fichero en el disco; None si solo están en memoria (un miembro de un zip). partes: las que se calculan (ver informes)."""
+def _estatico(datos, nombre, ruta, listo, partes, aparte=None):
+    """Las partes del estático de unos bytes. ruta: el fichero en el disco; None si solo están en memoria (un miembro de un zip). partes: las que se calculan (ver informes).
+    aparte: si es una lista, capa no se calcula aquí: se anota CAPA_EN_CURSO y se añade a la lista una función que la calcula y la anota, dueña de la copia temporal."""
     def calcular(parte, hacer):
         """Anota la parte: hacer() si se pidió; si no, NO_PEDIDO o None, sin calcular nada. Devuelve lo anotado."""
         valor = hacer() if parte in partes else NO_PEDIDO if parte in ("defender", "ember", "die", "capa") else None
@@ -84,7 +87,23 @@ def _estatico(datos, nombre, ruta, listo, partes):
         calcular("ember", lambda: puntuar_ember(datos, es_pe))
         # DIE antes que capa: tarda segundos y capa, minutos
         calcular("die", lambda: sin_copia.no_aplicado if sin_copia else herramientas.die(ruta))
-        calcular("capa", lambda: sin_copia.no_aplicado if sin_copia else herramientas.capa(ruta) if es_pe else SIN_CAPA)
+
+        def hacer_capa():
+            return sin_copia.no_aplicado if sin_copia else herramientas.capa(ruta) if es_pe else SIN_CAPA
+
+        if aparte is None or "capa" not in partes:
+            calcular("capa", hacer_capa)
+        else:
+            # Medido el 2026-11-04: capa se llevaba del 64 al 90 % del estático (56 s con notepad.exe, y con 1 MB o más llegaba a su tope). Quien la deja aparte (la ventana,
+            # con dinámico) la corre en otro hilo mientras sigue: la copia temporal pasa a esa función (pop_all) y se borra al acabar capa, no aquí
+            listo("capa", CAPA_EN_CURSO)
+            limpieza = pila.pop_all()
+
+            def capa_luego():
+                with limpieza:
+                    listo("capa", hacer_capa())
+
+            aparte.append(capa_luego)
 
 
 def analizar(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, partes=PARTES_ESTATICAS):
@@ -101,7 +120,7 @@ def analizar(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
     return list(informes(ruta, clave, sin_red, secciones, avisar, partes))
 
 
-def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, partes=PARTES_ESTATICAS):
+def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, partes=PARTES_ESTATICAS, capa_aparte=None):
     """Lo mismo que analizar(), pero entrega cada informe en cuanto está: la terminal imprime un fichero de un zip mientras se analiza el siguiente.
 
     ErrorAnalisis (contraseña mala, zip roto) salta al pedir el primero, antes de que haya nada que imprimir.
@@ -110,6 +129,8 @@ def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
     partes: cuáles de PARTES_ESTATICAS se calculan. Por defecto todas, y entonces nada cambia para la terminal ni la ventana. Las que no se piden no se calculan
     (capa tarda ~90 s por ejecutable) y salen NO_PEDIDO (defender, ember, die, capa) o None (las demás). pe se calcula siempre: de él depende qué aplica a las demás.
     El veredicto se calcula igual sobre lo que haya: lo no pedido sale en su "no_comprobado", y con partes incompletas no vale como veredicto del fichero.
+    capa_aparte: una lista para que capa, la parte lenta, no frene el informe: cada fichero anota capa como CAPA_EN_CURSO y deja en la lista una función que la calcula y
+    la anota (con su aviso) cuando quien llama quiera, p. ej. en otro hilo; el veredicto de aquí queda provisional hasta recalcularlo con ella.
     """
     if not set(partes) <= set(PARTES_ESTATICAS):
         raise ValueError(f"partes que no existen: {sorted(set(partes) - set(PARTES_ESTATICAS))}")
@@ -131,9 +152,9 @@ def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
         if "estatico" in secciones:
             if datos is None:
                 # ponytail: el fichero entero en memoria; los ejecutables suelen ocupar poco
-                _estatico(Path(ruta).read_bytes(), nombre, ruta, listo, partes)
+                _estatico(Path(ruta).read_bytes(), nombre, ruta, listo, partes, capa_aparte)
             else:
-                _estatico(datos, nombre, None, listo, partes)
+                _estatico(datos, nombre, None, listo, partes, capa_aparte)
         listo("veredicto", veredicto.decidir(informe))  # el análisis dinámico, si se hace, lo recalcula con lo suyo (ventana.Puente._dinamico)
         yield informe
 
