@@ -86,7 +86,7 @@ def construir():
         actualiza.descargar(actualiza.URL_PYTHON, temporal / "python.zip", actualiza.TAMANO_PYTHON, actualiza.SHA256_PYTHON)
         actualiza.descomprimir(temporal / "python.zip", python)
         congelado = subprocess.run([sys.executable, "-m", "pip", "freeze", "--exclude-editable"], capture_output=True, text=True, check=True).stdout
-        # thrember va por la URL fija de pyproject.toml, y pip no admite URL en las restricciones
+        # Lo instalado por URL (thrember, si el venv lleva el extra «evaluacion») se salta: pip no admite URL en las restricciones, y al paquete no va
         (temporal / "restricciones.txt").write_text("".join(f"{linea}\n" for linea in congelado.splitlines() if "==" in linea and " @ " not in linea))
         print("remAny y sus librerías...", flush=True)
         subprocess.run([sys.executable, "-m", "pip", "install", "--target", str(sitio), "--constraint", str(temporal / "restricciones.txt"), "--no-compile",

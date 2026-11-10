@@ -4,7 +4,7 @@
 
 ## Cómo se lanza
 
-Hace falta el entorno de remAny (thrember, LightGBM, scikit-learn y NumPy) y el modelo (`remany actualiza`; el script comprueba que su SHA-256 es el de `remany/ember.py`). El script escribe `datos/`, `parciales/`, `hf-cache/` y `calibracion.json` **junto a sí mismo**: cópialo a una carpeta de trabajo fuera del repositorio (y fuera de Nextcloud) con unos 25 GB libres, y lánzalo allí.
+Hace falta el entorno de remAny (LightGBM, scikit-learn y NumPy) con `thrember` entero, que ya no viene con remAny (`pip install -e .[evaluacion]`: lo usa para bajar el conjunto de datos), y el modelo (`remany actualiza`; el script comprueba que su SHA-256 es el de `remany/ember.py`). El script escribe `datos/`, `parciales/`, `hf-cache/` y `calibracion.json` **junto a sí mismo**: cópialo a una carpeta de trabajo fuera del repositorio (y fuera de Nextcloud) con unos 25 GB libres, y lánzalo allí.
 
 ```
 copy evaluacion\calibrar_ember.py D:\trabajo\ember2024\

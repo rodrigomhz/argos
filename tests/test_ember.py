@@ -1,5 +1,5 @@
 # Se lanza con: python tests/test_ember.py (las partes 1 a 4 no necesitan nada ni usan la red; la 5 necesita el modelo EMBER2024 descargado con
-# «remany actualiza», usa notepad.exe del propio Windows y carga thrember y LightGBM (~4 s). No escribe en tu remany-datos)
+# «remany actualiza», usa notepad.exe del propio Windows y carga el extractor de EMBER2024 y LightGBM. No escribe en tu remany-datos)
 import atexit
 import contextlib
 import hashlib
@@ -18,6 +18,13 @@ notepad = r"C:\Windows\System32\notepad.exe"
 carpeta_real, huella_real, tamano_real = ember.CARPETA, ember.SHA256, ember.TAMANO
 tmp = Path(tempfile.mkdtemp(prefix="remany-test-ember-"))
 atexit.register(shutil.rmtree, tmp, ignore_errors=True)  # se borra aunque el test falle
+
+# 0. El extractor de remany/ember2024 es la copia exacta del de EMBER2024 (commit 0ef753e): el umbral 0,63 se midió con él, y un retoque cambiaría las
+# puntuaciones sin que nada avisara. Sin importarlo (la parte 3 comprueba que aún no está cargado) y sin los \r que pone git en Windows, que no cambian nada
+copia = Path(ember.__file__).parent / "ember2024"
+for nombre, huella in (("features.py", "58a085e9ad307aa2c52e165985ff80db8fd5b763891c0cba2d1758a4825f7273"),
+                       ("pefile_warnings.txt", "a23a9d0a7a938b19390a75fe0eb024dbc9bad7a134bb1511a2913f365a52e5fb")):
+    assert hashlib.sha256((copia / nombre).read_bytes().replace(b"\r\n", b"\n")).hexdigest() == huella, f"{nombre} ya no es el de EMBER2024"
 
 # 1. Qué hay pendiente del modelo, con la carpeta y la huella esperada redirigidas a un temporal y SIN red: sin copia, con una huella mala y al día
 abrir_real = actualiza.abrir
@@ -86,12 +93,12 @@ assert list(bajada.parent.iterdir()) == []
 actualiza.descargar(fuente.as_uri(), bajada, len(modelo_falso))
 assert bajada.read_bytes() == modelo_falso
 
-# 3. Puntuar sin el modelo: «no disponible», sin traza y SIN cargar thrember ni LightGBM (son ~4 s que no hay por qué pagar)
+# 3. Puntuar sin el modelo: «no disponible», sin traza y SIN cargar el extractor ni LightGBM (son segundos que no hay por qué pagar)
 ember.CARPETA = tmp / "no-hay-modelos"
-assert "thrember" not in sys.modules and "lightgbm" not in sys.modules
+assert "remany.ember2024" not in sys.modules and "lightgbm" not in sys.modules
 resultado = ember.puntuar(b"MZ")
 assert resultado["estado"] == "no disponible" and ember.MODELO in resultado["detalle"], resultado
-assert "thrember" not in sys.modules and "lightgbm" not in sys.modules
+assert "remany.ember2024" not in sys.modules and "lightgbm" not in sys.modules
 # Lo que no es un PE ni se puntúa
 puntuar_real = ember.puntuar
 
@@ -121,7 +128,7 @@ assert linea({"estado": "no disponible", "detalle": "falta x"}) == "EMBER2024:  
 assert linea({"estado": "error", "detalle": "IndexError: x"}) == "EMBER2024:     error: IndexError: x"
 assert linea(analisis.puntuar_ember(b"hola", False)) == "EMBER2024:     no aplica: solo ejecutables de Windows (PE)"
 
-# 4b. Lo que thrember y LightGBM dicen por su cuenta (print por stdout, warnings) no sale, y al terminar todo vuelve a su sitio
+# 4b. Lo que el extractor de EMBER2024 y LightGBM dicen por su cuenta (print por stdout, warnings) no sale, y al terminar todo vuelve a su sitio
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida), warnings.catch_warnings(record=True) as avisos:
     warnings.simplefilter("always")
@@ -136,11 +143,11 @@ assert salida.getvalue() == "esto sí sale\n" and [str(a.message) for a in aviso
 ember.CARPETA, ember.SHA256, ember.TAMANO = carpeta_real, huella_real, tamano_real
 assert (ember.CARPETA / ember.MODELO).is_file(), "falta el modelo EMBER2024: ejecuta «remany actualiza»"
 assert actualiza.pendiente_modelo() is None, "la copia del modelo no coincide con la huella publicada: ejecuta «remany actualiza»"
-# precargar, lo que la ventana adelanta al abrirse: thrember importado y el modelo en la caché de _cargar, sin puntuar nada; sin modelo, no carga nada ni falla
+# precargar, lo que la ventana adelanta al abrirse: el extractor importado y el modelo en la caché de _cargar, sin puntuar nada; sin modelo, no carga nada ni falla
 ember._cargar.cache_clear()
 ember.CARPETA = tmp / "no-hay-modelos"
 ember.precargar()
-assert "thrember" in sys.modules and ember._cargar.cache_info().currsize == 0, ember._cargar.cache_info()
+assert "remany.ember2024" in sys.modules and ember._cargar.cache_info().currsize == 0, ember._cargar.cache_info()
 ember.CARPETA = carpeta_real
 ember.precargar()
 assert ember._cargar.cache_info().currsize == 1, ember._cargar.cache_info()
@@ -152,29 +159,27 @@ assert ember._cargar.cache_info().hits >= 1, ember._cargar.cache_info()  # puntu
 # Una muestra malformada nunca tumba el informe: con bytes basura que empiezan por MZ, o vacíos, da un resultado (ok o error) y no una excepción
 for basura in (b"MZ" + bytes(range(256)) * 20, b"MZ", b""):
     assert ember.puntuar(basura)["estado"] in ("ok", "error"), basura
-# ...y si thrember falla, sale como «error» con su motivo (aquí forzado)
-import thrember
-
-predecir = thrember.predict_sample
+# ...y si el extractor falla, sale como «error» con su motivo (aquí forzado)
+rasgos_reales = ember._rasgos
 
 
-def falla(modelo, datos):
+def falla(datos):
     raise ValueError("cabecera rota")
 
 
-thrember.predict_sample = falla
+ember._rasgos = falla
 assert ember.puntuar(datos) == {"estado": "error", "detalle": "ValueError: cabecera rota"}
-thrember.predict_sample = predecir
+ember._rasgos = rasgos_reales
 
-# thrember imprime «WARN: Unknown pefile warning» cuando pefile avisa de algo que no conoce: se fuerza un aviso así, se comprueba que sin silenciar sale
+# El extractor imprime «WARN: Unknown pefile warning» cuando pefile avisa de algo que no conoce: se fuerza un aviso así, se comprueba que sin silenciar sale
 # por stdout (que la prueba no es vacía) y que puntuar() no deja pasar nada
 import pefile
 
 avisos_reales = pefile.PE.get_warnings
-pefile.PE.get_warnings = lambda self: ["Aviso inventado que thrember no conoce"]
+pefile.PE.get_warnings = lambda self: ["Aviso inventado que el extractor no conoce"]
 directa = io.StringIO()
 with contextlib.redirect_stdout(directa):
-    thrember.predict_sample(ember._cargar(ember.CARPETA / ember.MODELO), datos)
+    ember._rasgos(datos)
 callada = io.StringIO()
 with contextlib.redirect_stdout(callada):
     resultado = ember.puntuar(datos)

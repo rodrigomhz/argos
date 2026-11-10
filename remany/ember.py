@@ -17,8 +17,8 @@ SHA256 = "4252027863492ac138785c8c18576f43dad77d00faddc14e8c0072e8db419f99"
 
 @contextlib.contextmanager
 def _en_silencio():
-    """Lo que thrember y LightGBM dicen por su cuenta no sale: el informe de remAny no debe llevar líneas que no sean suyas."""
-    # thrember (features.py) hace print("WARN: Unknown pefile warning: ...") por stdout cuando pefile avisa de algo que su lista no trae;
+    """Lo que el extractor de EMBER2024 y LightGBM dicen por su cuenta no sale: el informe de remAny no debe llevar líneas que no sean suyas."""
+    # El extractor (ember2024/features.py) hace print("WARN: Unknown pefile warning: ...") por stdout cuando pefile avisa de algo que su lista no trae;
     # LightGBM manda sus mensajes nativos a print y los de Python a warnings.warn: las dos vías quedan cubiertas
     # ponytail: redirect_stdout y catch_warnings son estado global del proceso, no de un hilo: con remAny de un solo hilo basta; si la interfaz
     # del hito 5 puntúa desde un hilo mientras otros imprimen, se les tragaría la salida. Mejorar: logging propio con lightgbm.register_logger
@@ -29,20 +29,31 @@ def _en_silencio():
 
 @functools.cache  # el modelo se lee una sola vez por ejecución, aunque haya muchos ficheros (un zip); por ruta, para no guardar nunca un «falta»
 def _cargar(ruta):
-    import lightgbm  # perezoso, por lo mismo que thrember en puntuar
+    import lightgbm  # perezoso, por lo mismo que el extractor en puntuar
 
     return lightgbm.Booster(model_file=str(ruta))
 
 
 def precargar():
-    """Lo que el primer puntuar() pagaría en frío, hecho antes: «import thrember» y leer el modelo (7,5 s medido el 2026-11-04 en otro hilo; en frío
-    llegó a 17,6 s). Lo llama la ventana en segundo plano al abrirse, y no frena su hilo principal (la parada más larga medida, 57 ms). No puntúa nada
-    ni cambia ningún resultado: es el mismo import y la misma caché de _cargar; si algo falla aquí, puntuar() lo dirá cuando toque."""
-    import thrember  # noqa: F401
+    """Lo que el primer puntuar() pagaría en frío, hecho antes: importar el extractor de EMBER2024 y leer el modelo. Lo llama la ventana en segundo
+    plano al abrirse, y no frena su hilo principal (con thrember entero, la parada más larga medida fue de 57 ms). No puntúa nada ni cambia ningún
+    resultado: es el mismo import y la misma caché de _cargar; si algo falla aquí, puntuar() lo dirá cuando toque."""
+    from remany import ember2024  # noqa: F401
 
     ruta = CARPETA / MODELO
     if ruta.is_file():
         _cargar(ruta)
+
+
+def _rasgos(datos):
+    """Los ~2.500 rasgos de EMBER2024 de unos bytes, con el extractor copiado en remany/ember2024 (el de thrember, sin cambios)."""
+    # Imports aquí y no arriba: numpy, pefile, signify y scikit-learn (su FeatureHasher) solo hacen falta al puntuar, y «remany actualiza», «remany
+    # identifica» y el aviso de antes de analizar no los necesitan
+    import numpy as np
+
+    from remany.ember2024 import PEFeatureExtractor
+
+    return np.array(PEFeatureExtractor().feature_vector(datos), dtype=np.float32)
 
 
 def puntuar(datos):
@@ -55,17 +66,9 @@ def puntuar(datos):
         return {"estado": "no disponible", "detalle": f"falta {ruta}"}
     try:
         with _en_silencio():
-            # El import va aquí y no arriba: «import thrember» arrastra lightgbm, scikit-learn y polars y tarda ~4 s (medido; hasta ~9 s con la máquina
-            # ocupada), y «remany actualiza», «remany identifica» y el aviso de antes de analizar no lo necesitan; la predicción en sí tarda entre 0,06 s
-            # y 2,5 s por fichero y cargar el modelo, 0,1 s
-            # ponytail: thrember añade ~466 MB al venv, de los que ~260 MB (polars, matplotlib, huggingface_hub) solo sirven para entrenar o
-            # bajar el dataset. Hito 8 (empaquetado): copiar solo features.py y pefile_warnings.txt (Apache-2.0, con su aviso de licencia)
-            # y depender de lightgbm, scikit-learn y signify
-            import thrember
-
-            return {"estado": "ok", "puntuacion": thrember.predict_sample(_cargar(ruta), datos)}
+            return {"estado": "ok", "puntuacion": float(_cargar(ruta).predict([_rasgos(datos)])[0])}  # lo mismo que hacía thrember.predict_sample
     except Exception as error:
-        # Aquí sí se captura Exception: thrember saca ~2.500 características con pefile, signify y expresiones regulares de bytes que controla
+        # Aquí sí se captura Exception: el extractor saca ~2.500 características con pefile, signify y expresiones regulares de bytes que controla
         # quien hizo la muestra y no documenta qué lanza (medido: IndexError con un fichero vacío; pefile puede dar AttributeError con
         # cabeceras rotas), y una muestra malformada no puede tumbar el informe entero. También cubre una instalación rota (ImportError)
         # o un modelo corrupto (LightGBMError): salen como «error» con su motivo, no como traza

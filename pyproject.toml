@@ -9,14 +9,20 @@ description = "Analizador local de ficheros sospechosos"
 requires-python = ">=3.12"
 dependencies = [
     "magika>=1.0,<2", "pyzipper>=0.4,<1", "pefile>=2024.8.26", "yara-x>=1.21,<2", "flare-capa>=9.4,<10",
-    # EMBER2024 (Apache-2.0): no está en PyPI, así que va el zip de su último commit (2025-08-22), sin necesitar git
-    "thrember @ https://github.com/FutureComputing4AI/EMBER2024/archive/0ef753e81d98bf209f71b03cd331dfc190b5b54d.zip",
-    # thrember pide signify>=0.7.1 sin tope y con la 0.8+ no arranca (ImportError: cannot import name 'SignedPEFile' from
-    # 'signify.authenticode'); la 0.7.x era la versión cuando se entrenó el modelo
+    # EMBER2024 (Apache-2.0): el modelo lo puntúa LightGBM con los rasgos del extractor copiado en remany/ember2024, que usa numpy, pefile, signify y el
+    # FeatureHasher de scikit-learn. Ya no se instala thrember entero: arrastraba polars, matplotlib y huggingface_hub, que solo sirven para entrenar
+    "lightgbm>=4.6,<5", "scikit-learn>=1.5.1,<2",
+    # El extractor no arranca con signify 0.8+ (ImportError: cannot import name 'SignedPEFile' from 'signify.authenticode'); la 0.7.x era la
+    # versión cuando se entrenó el modelo
     "signify>=0.7.1,<0.8",
     # La ventana (hito 5): una página local en WebView2, el motor de Edge que ya trae Windows
     "pywebview>=6.2,<7",
 ]
+
+[project.optional-dependencies]
+# Solo para evaluacion/calibrar_ember.py, que baja el conjunto de datos de EMBER2024 con thrember entero (pip install -e .[evaluacion]).
+# EMBER2024 no está en PyPI: va el zip de su último commit (2025-08-22), sin necesitar git
+evaluacion = ["thrember @ https://github.com/FutureComputing4AI/EMBER2024/archive/0ef753e81d98bf209f71b03cd331dfc190b5b54d.zip"]
 
 [project.scripts]
 remany = "remany.__main__:main"
@@ -31,7 +37,8 @@ include = ["remany*"]
 
 [tool.setuptools.package-data]
 # invitado/analiza.py corre dentro del Espacio aislado (hito 6): no se importa, se copia a su carpeta de entrada
-remany = ["ventana.html", "invitado/analiza.py", "remany.ico"]
+# ember2024: la lista de avisos de pefile que lee el extractor y su licencia
+remany = ["ventana.html", "invitado/analiza.py", "remany.ico", "ember2024/pefile_warnings.txt", "ember2024/LICENSE"]
 
 [tool.setuptools.dynamic]
 version = { attr = "remany.__version__" }
