@@ -2380,10 +2380,12 @@ try:
             proceso_h = lambda i: f"a\"b'c<script>window.__xss=1<script>&amp;<img_src=x_onerror=window.__xss=2>{i}.exe"  # un nombre de fichero: sin barras, dos puntos ni espacios
             host_h = lambda i: f"a\"b'c</script><script>window.__xss=1</script>&amp;<img/src=x/onerror=window.__xss=2>{i}.example"
 
-            def fila_h(host, urlhaus):
-                return {"host": host, "motivo": None, "listas": None, "en_linea": {"URLhaus": {"estado": urlhaus, "detalle": urlhaus}, "ThreatFox": sin_figurar, "VirusTotal": sin_figurar}}
+            def fila_h(host, urlhaus, vt=sin_figurar):
+                return {"host": host, "motivo": None, "listas": None, "en_linea": {"URLhaus": {"estado": urlhaus, "detalle": urlhaus}, "ThreatFox": sin_figurar, "VirusTotal": vt}}
 
-            indicadores_mapa = {"hosts": [fila_h(host_h(1), "malware"), fila_h(host_h(2), "visto antes"), fila_h(host_h(3), "no figura")], "recortado": False}
+            # el sospechoso lo es por VirusTotal (5 motores o más): «visto antes» en URLhaus es una nota y no pinta (Calvo, 2026-11-10)
+            indicadores_mapa = {"hosts": [fila_h(host_h(1), "malware"), fila_h(host_h(2), "visto antes", {"estado": "malware", "detalle": "5 de 90 motores lo detectan"}),
+                                          fila_h(host_h(3), "visto antes")], "recortado": False}
             informe_mapa = {**informe_hostil, "hosts_muestra": [host_h(1), host_h(2), host_h(3)], "procesos": [
                 {"pid": "7100", "padre": proceso_h(1), "orden": f"INYECCIÓN: hilo remoto en {proceso_h(3)} (pid 7100) desde {proceso_h(1)} (pid 5460), inicio 0x1"},
                 {"pid": "3300", "padre": proceso_h(2), "orden": f"INDICIO: abrió {proceso_h(4)} (pid 3300) con permiso de crear hilos (0x2)"},

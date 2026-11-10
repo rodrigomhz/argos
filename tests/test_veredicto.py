@@ -224,7 +224,7 @@ borrada = registro + [{"operacion": "RegDeleteValue", "proceso": "reg.exe", "rut
 assert ids(decidir(notepad(), din(registro=borrada), hosts()), "sospechoso") == []
 suelto = din(ficheros=[{"operacion": "CreateFile", "proceso": "m.exe", "ruta": r"%Public%\a.exe"}], procesos=[{"pid": "1", "padre": "m", "orden": INYECCION}])
 assert ids(decidir(notepad(), suelto, hosts()), "sospechoso") == ["INYECCION"]  # el fichero creado y la inyección salen en la guía, pero la persistencia es otra cosa
-# Red: ThreatFox o URLhaus como malware → malicioso; URLhaus «visto antes» → sospechoso; sin indicador malo → una nota
+# Red: ThreatFox o URLhaus como malware → malicioso; URLhaus «visto antes» → una nota (Calvo, 2026-11-10: example.com salía por un honeypot); sin indicador malo → otra nota
 MALO = ("malware", "IOC CONOCIDO (1 IOC en ThreatFox, familia Mozi)")
 r = decidir(notepad(), din(hosts_muestra=["malo.example", "bien.example"]), hosts(fila("malo.example", threatfox=MALO), fila("bien.example")))
 assert r["veredicto"] == "malicioso" and ids(r, "malicioso") == ["RED-MALWARE"] and "RED-INTENTOS" not in ids(r), r
@@ -233,7 +233,10 @@ r = decidir(notepad(), din(hosts_muestra=["u.example"]), hosts(fila("u.example",
 assert r["veredicto"] == "malicioso" and "URLhaus: HOST CON MALWARE" in regla(r, "RED-MALWARE")["prueba"], r
 VISTO = ("visto antes", "estuvo en URLhaus: 4 URL, ninguna activa")
 r = decidir(notepad(), din(hosts_muestra=["example.com"]), hosts(fila("example.com", urlhaus=VISTO)))
-assert r["veredicto"] == "sospechoso" and ids(r, "sospechoso") == ["RED-VISTA"] and ids(r, "malicioso") == [] and "RED-INTENTOS" not in ids(r), r  # «visto antes» no es malware
+assert r["veredicto"] == "sin indicios" and ids(r, "malicioso") == ids(r, "sospechoso") == [] and ids(r)[-2:] == ["RED-INTENTOS", "RED-VISTA"], r  # «visto antes» es un dato, sin alarma
+assert regla(r, "RED-VISTA")["nivel"] == "nota" and regla(r, "RED-VISTA")["prueba"] == "Intentó contactar con example.com (URLhaus: estuvo en URLhaus: 4 URL, ninguna activa)", r
+r = decidir(notepad(), din(hosts_muestra=["example.com", "malo.example"]), hosts(fila("example.com", urlhaus=VISTO), fila("malo.example", threatfox=MALO)))
+assert r["veredicto"] == "malicioso" and ids(r)[-1] == "RED-VISTA" and "RED-INTENTOS" not in ids(r), r  # junto a un host con malware, la nota sigue saliendo
 r = decidir(notepad(), din(hosts_muestra=["remany-prueba.example", "203.0.113.5"]), hosts(fila("remany-prueba.example"), fila("203.0.113.5")))
 assert r["veredicto"] == "sin indicios" and regla(r, "RED-INTENTOS")["prueba"] == "La muestra intentó contactar con 2 hosts: remany-prueba.example, 203.0.113.5", r
 assert regla(r, "RED-INTENTOS")["nivel"] == "nota" and r["no_comprobado"] == [], r
