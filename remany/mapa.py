@@ -243,11 +243,16 @@ def construir(dinamico, indicadores, veredicto_fichero=None):
     nombre_host = {id_host: host for host, id_host in ids_host.items()}
 
     # --- Riesgo: el de cada host, y de ahí el de cada proceso ---
-    filas = {fila.get("host"): fila for fila in veredicto._filas(veredicto._dict(indicadores))}
+    # Las filas de cada host: la suya y las de sus URL. Una URL fichada pinta su host, igual que cuenta para RED-FICHADO (Vidar contactó con una URL de telegram.me que ThreatFox da
+    # como su C2, 2026-11-11: sin esto el veredicto subía y el host salía gris)
+    filas = {}
+    for fila in veredicto._filas(veredicto._dict(indicadores)):
+        filas.setdefault(_normal(fila.get("host")), []).append(fila)
     riesgo, servicios, protocolos = {}, {}, {}
     for host, id_host in ids_host.items():
-        fila = filas.get(host)
-        riesgo[id_host], servicios[id_host] = (veredicto.riesgo_host(fila), veredicto.servicios_de_riesgo(fila)) if fila else ("sin datos", [])
+        niveles = [(veredicto.riesgo_host(fila), veredicto.servicios_de_riesgo(fila)) for fila in filas.get(host, [])]
+        riesgo[id_host] = _peor("sin datos", *(nivel for nivel, _ in niveles))
+        servicios[id_host] = list(dict.fromkeys(s for nivel, dicen in niveles if nivel == riesgo[id_host] for s in dicen))
     ids = {"a": [f"a{i}" for i in range(len(gente.arbol))], "f": [f"f{j}" for j in range(len(gente.fuera))], "h": list(ids_host.values())}
     riesgo.update(dict.fromkeys(ids["a"] + ids["f"], "sin datos"))
     funcion = {id_: [] for id_ in ids["a"] + ids["f"]}  # lo que hizo cada proceso, para su detalle

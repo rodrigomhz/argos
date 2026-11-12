@@ -61,6 +61,13 @@ VERSION_FAKENET = "3.5"
 URL_FAKENET = f"https://github.com/mandiant/flare-fakenet-ng/releases/download/v{VERSION_FAKENET}/fakenet{VERSION_FAKENET}.zip"
 TAMANO_FAKENET = 8351400
 SHA256_FAKENET = "89d85290a570ef509b40137b6cf61895da1cebfe8b5cbe2882639461149ef7bc"
+# CAPEsolo (CAPESandbox/CAPEsolo): el monitor de CAPE para la VM, motor opcional del dinámico. NO declara licencia (a 2026-11-10), así que remAny no lo lleva
+# dentro: lo baja «actualiza» solo si el usuario lo acepta con REMANY_CAPESOLO=acepto, y se instala dentro de la VM, que no tiene red. capesolo.json fija cada
+# descarga con su SHA-256: Python 3.12.10 (instalador completo: CAPEsolo usa pip y su propio Python) y las 80 de PyPI (79 wheels y el código fuente de netstruct,
+# que no publica wheel y se construye dentro de la VM). Los VC++ no tienen versión fija (aka.ms da siempre la última): se comprueba su firma de Microsoft
+CAPESOLO = json.loads((Path(__file__).parent / "capesolo.json").read_text(encoding="utf-8"))
+URL_VC = {"vc_redist.x86.exe": "https://aka.ms/vs/17/release/vc_redist.x86.exe", "vc_redist.x64.exe": "https://aka.ms/vs/17/release/vc_redist.x64.exe"}
+FIRMANTE_VC = "Microsoft Corporation"
 # Desde octubre de 2026 el export viejo (bazaar.abuse.ch/export/txt/...) da 410. El nuevo lleva la Auth-Key de abuse.ch EN LA RUTA ({} = la clave, ya escapada):
 # es el volcado completo en CSV (un zip con full.csv, ~226 MB) y se regenera cada hora
 URL_MALWAREBAZAAR = "https://mb-api.abuse.ch/v2/files/exports/{}/full.csv.zip"
@@ -277,6 +284,52 @@ def pendiente_lista(nombre, fichero, url, espera, instalador=None):
     return Pendiente(nombre, motivo, tamano, url, destino, instalador=instalador)
 
 
+def capesolo_aceptado():
+    """Si el usuario ha aceptado bajar CAPEsolo, que no declara licencia: REMANY_CAPESOLO=acepto (con setx, como las claves)."""
+    return os.environ.get("REMANY_CAPESOLO", "").strip().lower() == "acepto"
+
+
+def pendiente_capesolo():
+    """Pendiente con CAPEsolo (y el Python y los VC++ que necesita dentro de la VM) si el usuario lo aceptó y falta o es de otra versión; None si no. No usa la red."""
+    if not capesolo_aceptado():
+        return None
+    carpeta = herramientas.CARPETA / "capesolo"
+    anotada = carpeta / "version.txt"
+    if not anotada.is_file():
+        motivo = "no hay copia"
+    elif anotada.read_text() != CAPESOLO["version"]:
+        motivo = f"tu copia es la {anotada.read_text()}"
+    else:
+        return None
+    tamano = CAPESOLO["python"]["tamano"] + sum(f["tamano"] for f in CAPESOLO["pypi"])  # sin los VC++ (~38 MB), que no anuncian un tamaño fijo
+    return Pendiente(f"CAPEsolo {CAPESOLO['version']} (con Python {PYTHON_VERSION} y los VC++, para la VM)", motivo, tamano, None, carpeta, CAPESOLO["version"],
+                     instalar_capesolo)
+
+
+def instalar_capesolo(p, progreso=None):
+    """Baja todo lo de CAPEsolo a una carpeta nueva (las de PyPI en wheels\\) y, solo si cada huella y la firma de los VC++ cuadran, la deja en su sitio."""
+    nueva = p.destino.with_name(p.destino.name + ".parte")
+    hechos = 0
+
+    def avance(recibidos, _esperado):
+        if progreso:
+            progreso(min(hechos + recibidos, p.tamano), p.tamano)  # los VC++ van al final y fuera de p.tamano: la barra se queda llena mientras bajan
+
+    try:
+        shutil.rmtree(nueva, ignore_errors=True)  # restos de un intento anterior
+        for f, carpeta in ((CAPESOLO["python"], nueva), *((f, nueva / "wheels") for f in CAPESOLO["pypi"])):
+            descargar(f["url"], carpeta / f["nombre"], f["tamano"], f["sha256"], avance)
+            hechos += f["tamano"]
+        for nombre, url in URL_VC.items():
+            descargar(url, nueva / nombre, None, None, avance)
+            comprobar_firma(nueva / nombre, FIRMANTE_VC)
+        (nueva / "version.txt").write_text(p.version)
+        shutil.rmtree(p.destino, ignore_errors=True)  # la versión vieja
+        os.replace(nueva, p.destino)
+    finally:
+        shutil.rmtree(nueva, ignore_errors=True)  # tras el replace ya no existe; si algo falló, no deja el temporal
+
+
 def clave_abusech():
     """La Auth-Key de abuse.ch (la misma del modo conectado) o "" si no está puesta."""
     return clave_de_api("REMANY_ABUSECH_KEY")
@@ -314,6 +367,7 @@ def comprobar(sin_circl, espera=ESPERA):
                                          functools.partial(instalar, preparar=preparar_noriben)))
     pendientes.append(pendiente_procmon(espera))
     pendientes.append(pendiente_invitado("fakenet", "FakeNet-NG", VERSION_FAKENET, URL_FAKENET, TAMANO_FAKENET, SHA256_FAKENET, instalar_fakenet))
+    pendientes.append(pendiente_capesolo())  # None si el usuario no lo ha aceptado: la lista de comprobación le dice cómo
     return [p for p in pendientes if p]
 
 
@@ -412,12 +466,17 @@ def preparar_procmon(carpeta):
     if not ejecutables:
         raise OSError("el zip de Process Monitor no trae ningún ejecutable")
     for exe in ejecutables:
-        try:
-            firma = estatico.verificar_firma(exe)
-        except (subprocess.CalledProcessError, ValueError) as error:  # PowerShell falló o no devolvió JSON
-            raise OSError(f"no se pudo comprobar la firma de {exe.name}: {error}") from error
-        if firma["estado"] != estatico.ESTADOS_FIRMA["Valid"] or estatico.nombre_firmante(firma) != FIRMANTE_PROCMON:
-            raise OSError(f"{exe.name} no lleva una firma válida de {FIRMANTE_PROCMON} (firma {firma['estado']}; firmante: {firma['firmante'] or 'ninguno'})")
+        comprobar_firma(exe, FIRMANTE_PROCMON)
+
+
+def comprobar_firma(exe, firmante):
+    """OSError si exe no lleva una firma Authenticode válida de firmante (lo bajado sin huella fija: Process Monitor, los VC++)."""
+    try:
+        firma = estatico.verificar_firma(exe)
+    except (subprocess.CalledProcessError, ValueError) as error:  # PowerShell falló o no devolvió JSON
+        raise OSError(f"no se pudo comprobar la firma de {exe.name}: {error}") from error
+    if firma["estado"] != estatico.ESTADOS_FIRMA["Valid"] or estatico.nombre_firmante(firma) != firmante:
+        raise OSError(f"{exe.name} no lleva una firma válida de {firmante} (firma {firma['estado']}; firmante: {firma['firmante'] or 'ninguno'})")
 
 
 def firmas_capa(version):

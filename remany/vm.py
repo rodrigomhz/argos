@@ -28,7 +28,7 @@ import zipfile
 from pathlib import Path, PureWindowsPath
 from xml.sax.saxutils import escape
 
-from remany import DATOS, dinamico, herramientas
+from remany import DATOS, actualiza, dinamico, herramientas
 
 VMWARE = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "VMware" / "VMware Workstation"
 VMRUN, VDISK, ISO_TOOLS = VMWARE / "vmrun.exe", VMWARE / "vmware-vdiskmanager.exe", VMWARE / "windows.iso"
@@ -54,6 +54,13 @@ PYTHON_INVITADO = rf"{dinamico.INVITADO_HERRAMIENTAS}\python\python.exe"
 # no lo pisa
 TAR = r"C:\Windows\System32\tar.exe"
 ZIP_INVITADO = PureWindowsPath(dinamico.INVITADO_HERRAMIENTAS).with_suffix(".zip")
+# CAPEsolo, el motor opcional (lo baja «actualiza» si el usuario lo acepta): se instala UNA vez dentro, desde «limpia», y se guarda en su propia instantánea
+# («capesolo-<versión>»), a la que vuelve cada análisis con CAPEsolo. Medido el 2026-11-10: instalarlo lleva ~7 min (Python 231 s, pip 139 s, los VC++ 54 s), más
+# copiar ~160 MB. Dentro de la VM cmd.exe no funciona por vmrun (hasta «cmd /c ver» sale con 1): todo se lanza directo
+MOTORES = ("noriben", "capesolo")
+CAPESOLO_INVITADO = r"C:\capesolo"
+PYTHON_CAPESOLO = r"C:\Python312\python.exe"
+VC_BIEN = ("0", "1638", "3010")  # salidas de los VC++ que valen: instalado, ya había uno igual o más nuevo, instalado y pide reiniciar
 
 VMX = """.encoding = "UTF-8"
 config.version = "8"
@@ -470,6 +477,56 @@ def _zip_herramientas(carpeta):
     return destino
 
 
+def instantanea_capesolo():
+    return f"capesolo-{actualiza.CAPESOLO['version']}"
+
+
+def preparar_capesolo(config):
+    """(nombre de la instantánea con CAPEsolo instalado, True si la acaba de hacer); si aún no existe, la hace desde «limpia» con lo que bajó «remany actualiza» (herramientas\\capesolo).
+    ErrorVM si el usuario no lo ha aceptado o falta la copia. Al acabar, pase lo que pase, la VM vuelve a «limpia». Como analizar(), se corta con cancelar()."""
+    vmx, nombre = config["vmx"], instantanea_capesolo()
+    if not actualiza.capesolo_aceptado():
+        raise ErrorVM("CAPEsolo no declara licencia y no lo has aceptado: si lo quieres, «setx REMANY_CAPESOLO acepto» y después «remany actualiza»")
+    codigo, lista = _vmrun("listSnapshots", vmx)
+    if codigo == 0 and nombre in lista.splitlines()[1:]:  # la primera línea es «Total snapshots: N»
+        return nombre, False
+    carpeta = herramientas.CARPETA / "capesolo"
+    if not (carpeta / "version.txt").is_file() or (carpeta / "version.txt").read_text() != actualiza.CAPESOLO["version"]:
+        raise ErrorVM(f"falta CAPEsolo {actualiza.CAPESOLO['version']}: bájalo con «remany actualiza»")
+    with tempfile.TemporaryDirectory(prefix="remany-capesolo-") as temporal:
+        paquete = Path(shutil.make_archive(str(Path(temporal) / "capesolo"), "zip", carpeta))
+        try:
+            _paso("revertToSnapshot", vmx, INSTANTANEA)
+            _seguir()
+            _paso("start", vmx, "nogui")
+            limite = time.monotonic() + ARRANQUE
+            while _vmrun("fileExistsInGuest", vmx, MARCA, config=config, espera=60)[0] != 0:
+                _seguir()
+                if time.monotonic() > limite:
+                    raise ErrorVM(f"la VM no respondió en {ARRANQUE} s tras volver a «{INSTANTANEA}»")
+                time.sleep(2)
+            _paso("createDirectoryInGuest", vmx, CAPESOLO_INVITADO, config=config)
+            _paso("CopyFileFromHostToGuest", vmx, paquete, rf"{CAPESOLO_INVITADO}\capesolo.zip", config=config, espera=1800)
+            _paso("runProgramInGuest", vmx, TAR, "-xf", rf"{CAPESOLO_INVITADO}\capesolo.zip", "-C", CAPESOLO_INVITADO, config=config, espera=600)
+            for vc in actualiza.URL_VC:
+                _seguir()
+                codigo, salida = _vmrun("runProgramInGuest", vmx, rf"{CAPESOLO_INVITADO}\{vc}", "/install", "/quiet", "/norestart", config=config, espera=600)
+                if codigo != 0 and salida.rsplit(":", 1)[-1].strip() not in VC_BIEN:
+                    raise ErrorVM(f"no se pudo instalar {vc} en la VM: {salida}")
+            _seguir()
+            _paso("runProgramInGuest", vmx, rf"{CAPESOLO_INVITADO}\{actualiza.CAPESOLO['python']['nombre']}", "/quiet", "InstallAllUsers=1", "PrependPath=1",
+                  r"TargetDir=C:\Python312", "Include_test=0", config=config, espera=1200)
+            _seguir()
+            _paso("runProgramInGuest", vmx, PYTHON_CAPESOLO, "-m", "pip", "install", "--no-index", "--find-links", rf"{CAPESOLO_INVITADO}\wheels",
+                  f"CAPEsolo=={actualiza.CAPESOLO['version']}", config=config, espera=1800)
+            _paso("deleteDirectoryInGuest", vmx, CAPESOLO_INVITADO, config=config)
+            _seguir()
+            _paso("snapshot", vmx, nombre)  # con la VM en marcha y la sesión iniciada, como «limpia»: volver a ella es rápido
+        finally:
+            _vmrun("revertToSnapshot", vmx, INSTANTANEA)
+    return nombre, True  # recién instalado: este análisis tardó además lo de instalarlo
+
+
 def _paso(*argumentos, config=None, espera=300):
     """Una orden de vmrun que tiene que salir bien: ErrorVM con lo que dijo si no."""
     codigo, salida = _vmrun(*argumentos, config=config, espera=espera)
@@ -477,9 +534,10 @@ def _paso(*argumentos, config=None, espera=300):
         raise ErrorVM(f"vmrun {argumentos[0]}: {salida.replace(config['clave'], '***') if config else salida}")
 
 
-def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None):
+def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None, motor="noriben"):
     """Lo mismo que dinamico.analizar, pero en la VM de VMware y con el mismo script del invitado (remany/invitado/analiza.py). Devuelve
     {"resultados": carpeta, "estado": ..., "motivo": ...}; ErrorVM si no hay VM o no se puede usar.
+    motor: «noriben» o «capesolo» (vuelve a su instantánea, que preparar_capesolo hace la primera vez: unos 10 min).
 
     Vuelve a «limpia», copia dentro las herramientas y la entrada (la muestra tal cual: el zip CIFRADO, que se abre dentro), ejecuta el script y trae
     su carpeta de resultados; al final, pase lo que pase, vuelve a «limpia» y la muestra se va con lo que hiciera. aviso(fase) como en dinamico.analizar.
@@ -494,21 +552,29 @@ def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None):
         raise ErrorVM("no hay VM de análisis: créala con «remany vm crear»")
     if herramientas.datos_invitado() is None:
         raise ErrorVM("faltan herramientas del análisis dinámico (Python embebible, Noriben o Process Monitor): ejecuta «remany actualiza»")
+    if motor not in MOTORES:
+        raise ErrorVM(f"motor desconocido: {motor}")
     if clave is None and Path(fichero).name.lower() in dinamico.NOMBRES_DE_REMANY:
         raise ErrorVM(f"el fichero se llama {Path(fichero).name}, como uno de los de remAny en la carpeta de entrada: cámbiale el nombre")
     vmx, aviso = config["vmx"], aviso or (lambda fase: None)
-    espera, codigo, traida, salida = maximo or tiempo + dinamico.MARGEN, 0, 0, ""
+    # Con CAPEsolo, más margen: dentro, CAPEsolo ya tiene el suyo (invitado/analiza.py, MARGEN_CAPESOLO) y alrededor van ETW y la red falsa
+    espera, codigo, traida, salida = maximo or tiempo + dinamico.MARGEN + (300 if motor == "capesolo" else 0), 0, 0, ""
     resultados = dinamico.nueva_carpeta_resultados()
     cancelado = {"resultados": resultados, "estado": "cancelado", "motivo": dinamico.CANCELADO, "maquina": "vm", "red_falsa": None}
+    instalado = False  # True si este análisis instaló CAPEsolo en la VM (preparar_capesolo): su tiempo no vale para estimar los siguientes
     with tempfile.TemporaryDirectory(prefix="remany-entrada-") as entrada, tempfile.TemporaryDirectory(prefix="remany-herramientas-") as temporal:
         entrada = Path(entrada)
         dinamico.preparar_entrada(entrada, fichero, clave, tiempo)
         zip_herramientas = _zip_herramientas(Path(temporal))
         ajustes = json.loads((entrada / "config.json").read_text(encoding="utf-8"))
-        # sin apagar: sus resultados salen por vmrun. red_falsa: el script arranca FakeNet-NG, si la VM tiene la tarjeta aislada y «remany actualiza» lo bajó
-        red_falsa = config.get("red_aislada") is True and (herramientas.INVITADO / "fakenet" / "version.txt").is_file()
+        # sin apagar: sus resultados salen por vmrun. red_falsa: el script arranca FakeNet-NG, si la VM tiene la tarjeta aislada y «remany actualiza» lo bajó.
+        # Con CAPEsolo, no (2026-11-12). FakeNet-NG desvía también el tráfico local y lee cada paquete en 1500 bytes; los locales van en trozos de hasta 64 KB y, al
+        # reinyectarlos cortados, Windows los rechaza (WinError 87): el monitor de CAPEsolo, que manda lo que ve a 127.0.0.1:9999, no llegaba a mandar nada (en el pcap,
+        # 1500 bytes de 41740). Bajar el MTU local no lo cambia, y sin desviar («DivertTraffic: No») FakeNet-NG 3.5 se cae al arrancar (fn_addr sin definir). Sin red
+        # falsa, ETW sigue viendo sus consultas DNS e intentos de conexión
+        red_falsa = config.get("red_aislada") is True and (herramientas.INVITADO / "fakenet" / "version.txt").is_file() and motor != "capesolo"
         cancelado["red_falsa"] = red_falsa
-        (entrada / "config.json").write_text(json.dumps({**ajustes, "apagar": False, "red_falsa": red_falsa}), encoding="utf-8")
+        (entrada / "config.json").write_text(json.dumps({**ajustes, "apagar": False, "red_falsa": red_falsa, "motor": motor}), encoding="utf-8")
         with _cerrojo:  # «mirar _cortado y _cancelado y apuntar la VM» sin que cortar() ni cancelar() se crucen
             if _cortado:
                 resultados.rmdir()
@@ -518,7 +584,8 @@ def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None):
             _en_uso = vmx
         try:
             aviso("arrancando")
-            _paso("revertToSnapshot", vmx, INSTANTANEA)
+            instantanea, instalado = preparar_capesolo(config) if motor == "capesolo" else (INSTANTANEA, False)
+            _paso("revertToSnapshot", vmx, instantanea)
             _seguir()
             _paso("start", vmx, "nogui")
             limite = time.monotonic() + ARRANQUE
@@ -562,5 +629,5 @@ def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None):
         estado, motivo = "sin respuesta", f"no se pudieron traer los resultados de la VM: {salida}"
     else:
         estado, motivo = "sin respuesta", "la VM no dejó fin.json"
-    return {"resultados": resultados, "estado": estado, "motivo": motivo, "maquina": "vm", "red_falsa": red_falsa}
+    return {"resultados": resultados, "estado": estado, "motivo": motivo, "maquina": "vm", "red_falsa": red_falsa, "capesolo_instalado": instalado}
 

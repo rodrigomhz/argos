@@ -46,7 +46,7 @@ HOSTIL_RICO = HOSTIL + " \U0001F600"  # con un emoji, para los informes completo
 PARTES = list(ventana.PARTES)
 ventana.migrar_datos = lambda: None  # la migración de la carpeta de datos es otro asunto (test_migracion): este test no mueve la tuya
 tmp = Path(tempfile.mkdtemp(prefix="remany-test-ventana-"))
-ventana.AJUSTES = tmp / "ajustes-por-defecto" / "ventana.json"  # los ajustes (el tema) en tmp en TODA la prueba: aunque guardar_tema dejara de validar, nada de aquí escribe en tu remany-datos (las partes que miran los ajustes los cambian con mock.patch)
+dinamico.TIEMPOS = tmp / "tiempos.json"  # lo mismo con los tiempos medidos (el «tiempo aproximado»): nada de la prueba los apunta en tu remany-datos
 
 
 def _identificacion(sha256, sha1, tamano, malware):
@@ -277,7 +277,8 @@ DISPOSICION = "[getComputedStyle(document.querySelector('.cuerpo')).justifyConte
 def modos(recomponer, bloqueadas=(False, False), a_la_vista=()):
     """Lo que tiene que devolver ESTADO_MODOS: cuál de las dos pestañas está abierta, cuáles están deshabilitadas (Analizar, Recomponer) y qué está a la vista (lo demás, no)."""
     return ["tablist", [["Analizar", "tab", "false" if recomponer else "true", bloqueadas[0], "tabpanel", True],
-                        ["Recomponer", "tab", "true" if recomponer else "false", bloqueadas[1], "tabpanel", True]], {i: i in a_la_vista for i in IDS_DE_LOS_MODOS}]
+                        ["Recomponer", "tab", "true" if recomponer else "false", bloqueadas[1], "tabpanel", True],
+                        ["Info", "tab", "false", False, "tabpanel", True]], {i: i in a_la_vista for i in IDS_DE_LOS_MODOS}]  # Info no es de ningún fichero: nunca se bloquea
 
 
 class Registro(logging.Handler):
@@ -304,7 +305,7 @@ try:
     precalentados = []
     ventana.precalentar = lambda: precalentados.append(threading.current_thread().name)
     # 1. El puente: la versión, y de público solo lo que la página puede llamar (un método «_privado» o nuevo sin pensar sería una puerta más desde la página)
-    assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["actualizar", "analizar", "cancelar", "elegir", "estado_dinamico", "guardar_tema", "recomponer", "version"]
+    assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["actualizar", "analizar", "cancelar", "elegir", "estado_dinamico", "recomponer", "requisitos", "version"]
     assert ventana.Puente(VentanaFalsa()).version() == __version__
 
     # 2. La página: CSP cerrada y nada externo ni montado con HTML
@@ -355,8 +356,9 @@ try:
     assert all(html.count(f'"{formato}": "') == 1 for formato in ventana.FORMATOS_ZIP) and html.count('id="formato"') == 1 and "se analiza como un fichero" in html
     primera, segunda = ventana.pagina(), ventana.pagina()
     assert "__NONCE__" not in primera and primera != segunda  # un nonce nuevo en cada arranque
-    # El tema lo pone Python al servir la página (en el <html>) y lo guarda Python (ventana.json): la página no guarda nada en el navegador (con el modo privado de pywebview se perdería)
-    assert '<html lang="es" data-tema="__TEMA__">' in html and "__TEMA__" not in primera and "localStorage" not in html and "sessionStorage" not in html
+    # Un solo estilo (2026-11-12): sin selector de tema ni su nombre de antes; la página no guarda nada en el navegador (con el modo privado de pywebview se perdería)
+    assert '<html lang="es">' in html and "data-tema" not in html and 'id="tema"' not in html and "w" + "ii" not in html.lower()
+    assert "localStorage" not in html and "sessionStorage" not in html
     nonce = re.search(r"script-src 'nonce-([^']+)'", primera).group(1)
     assert f"style-src 'nonce-{nonce}'" in primera and primera.count(f'nonce="{nonce}"') == 2  # el script y el estilo de la página
 
@@ -1254,7 +1256,12 @@ try:
             maquina, motor, motivo = ventana.elegir_maquina()
             assert (maquina, motor) == (esperada, {"vm": vm, "sandbox": dinamico, None: None}[esperada]), (hay_vm, hay_sandbox, maquina)
             assert motivo == ("" if esperada else "VM de VMware: M-VM. Espacio aislado de Windows: M-SB"), (hay_vm, hay_sandbox, motivo)
-            assert p10.estado_dinamico() == {"ok": True, "disponible": esperada is not None, "motivo": motivo, "maquina": esperada}, (hay_vm, hay_sandbox)
+            with mock.patch.object(actualiza, "capesolo_aceptado", lambda: False):
+                assert p10.estado_dinamico() == {"ok": True, "disponible": esperada is not None, "motivo": motivo, "maquina": esperada, "capesolo": False,
+                                                 "tiempos": dinamico.tiempos()}, (hay_vm, hay_sandbox)
+            # CAPEsolo se ofrece solo si está aceptado, bajado y hay VM
+            with mock.patch.object(actualiza, "capesolo_aceptado", lambda: True), mock.patch.object(ventana.requisitos, "capesolo_al_dia", lambda: True):
+                assert p10.estado_dinamico()["capesolo"] is (esperada == "vm"), (hay_vm, hay_sandbox)
 
     llamadas_motor, carpetas_leidas = [], []  # (máquina, fichero, clave, segundos) de cada analizar que se llamó, y la carpeta de la que se leyó cada informe
 
@@ -1298,6 +1305,41 @@ try:
             assert [m["fase"] for m in din_de(recibidos)] == ["arrancando", "ejecutando", "apagando", "fin"] and din_de(recibidos)[-1] == fin_en(maquina), recibidos
             assert all(m["maquina"] == maquina for m in din_de(recibidos)), recibidos
             assert llamadas_vm == [] and not p10._ocupado and errores.lineas == [], (llamadas_vm, errores.lineas)  # nadie canceló ni cerró nada
+        # CAPEsolo: la página lo pide como quinto argumento y a la VM le llega motor="capesolo"; sin él, Noriben, y a la VM no se le pasa motor. Sin VM, error y no se llama a nada.
+        # Un motor que no es noriben ni capesolo, rechazo antes de empezar
+        def vm_con_motor(fichero, clave, tiempo, maximo=None, aviso=None, motor="sin pasar"):
+            llamadas_motor.append(("vm", fichero, clave, tiempo, motor))
+            return {"resultados": tmp / "res-vm", "estado": "ok", "motivo": ""}
+
+        del llamadas_motor[:]
+        with mock.patch.object(vm, "disponible", en_vm), mock.patch.object(vm, "analizar", vm_con_motor):
+            assert correr10("", False, True, 45, "capesolo") == {"ok": True}
+            assert correr10("", False, True, 45) == {"ok": True}
+        assert llamadas_motor == [("vm", otro, None, 45, "capesolo"), ("vm", otro, None, 45, "sin pasar")], llamadas_motor
+        w10.mensajes()
+        del llamadas_motor[:]
+        with mock.patch.object(vm, "disponible", sin_vm):
+            assert correr10("", False, True, 45, "capesolo") == {"ok": True}
+        final = w10.mensajes()[-1]
+        assert llamadas_motor == [] and final["fase"] == "error" and final["maquina"] == "sandbox" and "CAPEsolo solo va en la VM" in final["texto"], final
+        for raro in ("otro", 3, None):
+            assert p10.analizar("", False, True, 45, raro) == {"ok": False, "motivo": "El motor del análisis dinámico no es válido"}, raro
+        # «ambos»: Noriben y después CAPEsolo en la VM; el «fin» trae lo de Noriben como siempre, lo de CAPEsolo en "capesolo" y el veredicto de los dos juntos. Sin VM, error
+        del llamadas_motor[:]
+        w10.mensajes()
+        with mock.patch.object(vm, "disponible", en_vm), mock.patch.object(vm, "analizar", vm_con_motor):
+            assert correr10("", False, True, 45, "ambos") == {"ok": True}
+        assert llamadas_motor == [("vm", otro, None, 45, "sin pasar"), ("vm", otro, None, 45, "capesolo")], llamadas_motor
+        final = din_de(w10.mensajes())[-1]
+        assert final["fase"] == "fin" and final["maquina"] == "vm" and final["capesolo"]["carpeta"] == str(tmp / "res-vm") and final["capesolo"]["informe"] == informe_falso, final
+        sin_hosts = {"hosts": [], "recortado": False}
+        uno = veredicto.decidir({"nombre": "uno.exe"}, informe_falso, sin_hosts, "ok")
+        assert final["capesolo"]["veredicto"] == uno and final["veredicto"] == veredicto.combinar(uno, uno), final["veredicto"]
+        assert dinamico.tiempos().get("vm:capesolo") and dinamico.tiempos().get("vm:noriben") and dinamico.tiempos().get("estatico"), dinamico.tiempos()  # en tmp
+        with mock.patch.object(vm, "disponible", sin_vm):
+            assert correr10("", False, True, 45, "ambos") == {"ok": True}
+        final = w10.mensajes()[-1]
+        assert final["fase"] == "error" and "CAPEsolo solo va en la VM" in final["texto"], final
         # Un zip con contraseña y UN fichero entra a la VM tal cual: el zip cifrado y su contraseña
         assert p10._fijar(zip_ok)
         w10.mensajes()
@@ -1717,10 +1759,9 @@ try:
     assert hilo_closed is not None and hilo_closed.daemon, cortar_din.hilos
     assert len(cortar_din.hilos) == 6 and set(cortar_din.hilos) == {(q, h) for q in ("herramientas", "dinamico", "vm") for h in (hilo_closed, principal)}, cortar_din.hilos  # el mismo hilo daemon corre los tres
     assert ("dinamico", principal) in cortar_din.al_volver and ("vm", principal) in cortar_din.al_volver, cortar_din.al_volver  # y cuando main() vuelve, la VM ya acabó en el hilo principal
-    assert [f.__name__ for f in v.expuestas] == ["actualizar", "analizar", "cancelar", "elegir", "estado_dinamico", "guardar_tema", "recomponer", "version"]  # sin_trazas conserva los nombres
-    assert v.expuestas[7]() == __version__ and v.expuestas[1](1, 2, 3, 4, 5) == sobra and v.expuestas[7](1) == sobra and v.expuestas[1]("x" * 300, True)["ok"] is False
+    assert [f.__name__ for f in v.expuestas] == ["actualizar", "analizar", "cancelar", "elegir", "estado_dinamico", "recomponer", "requisitos", "version"]  # sin_trazas conserva los nombres
+    assert v.expuestas[7]() == __version__ and v.expuestas[1](1, 2, 3, 4, 5, 6) == sobra and v.expuestas[7](1) == sobra and v.expuestas[1]("x" * 300, True)["ok"] is False
     assert v.expuestas[2]() == {"ok": False, "motivo": "No hay ningún análisis en marcha"} and v.expuestas[2](1) == sobra  # cancelar: sin análisis, un rechazo; y sin argumentos de más
-    assert v.expuestas[5]() == sobra and v.expuestas[5]("wii", "x") == sobra and v.expuestas[5]("rojo") == {"ok": False, "motivo": "El tema no es válido"}  # guardar_tema: lo mismo, y un tema que no es uno de los dos
     assert hasattr(webview.util.js_bridge_call, "__wrapped__")  # main() parchea js_bridge_call (solo_listas) antes de start()
     errores.lineas.clear()
 
@@ -1760,55 +1801,15 @@ try:
     assert precalentados == ["remany-precalentar"], precalentados  # sin enseñarse, nada que adelantar
     errores.lineas.clear()
 
-    # 3t3. El tema se guarda desde Python (ventana.json): pywebview arranca en modo privado y el localStorage se pierde al cerrar. guardar_tema valida lo que manda la página y no lanza; al abrir,
-    # main() sirve la página ya con el tema guardado (en el HTML, no con un script que lo cambie después: parpadearía) y con el color de fondo de ese tema; un fichero roto o un valor raro dan «clasico»
-    ajustes = tmp / "ajustes" / "ventana.json"  # la carpeta ni existe: guardar la crea (la primera vez, en una instalación nueva)
-    with mock.patch.object(ventana, "AJUSTES", ajustes):
-        assert ventana.tema_guardado() == "clasico" and not ajustes.parent.exists()  # sin fichero: el de siempre, y leer no crea nada
-        p_tema = ventana.Puente(VentanaFalsa())
-        assert p_tema.guardar_tema("wii") == {"ok": True} and json.loads(ajustes.read_text(encoding="utf-8")) == {"tema": "wii"} and ventana.tema_guardado() == "wii"
-        assert p_tema.guardar_tema("clasico") == {"ok": True} and ventana.tema_guardado() == "clasico"
-        # un valor raro se rechaza y no toca lo guardado
-        p_tema.guardar_tema("wii")
-        for raro in ("rojo", "", "WII", " wii", "wii\n", "../wii", None, 5, True, 1.5, ["wii"], {"tema": "wii"}, b"wii", ("wii",)):
-            assert p_tema.guardar_tema(raro) == {"ok": False, "motivo": "El tema no es válido"} and json.loads(ajustes.read_text(encoding="utf-8")) == {"tema": "wii"}, raro
-        # por la puerta de la página (sin_trazas): sin argumentos, o de más, es un rechazo genérico
-        guardar_expuesto = ventana.sin_trazas(p_tema.guardar_tema)
-        assert guardar_expuesto("clasico") == {"ok": True} and guardar_expuesto() == no_valido and guardar_expuesto("wii", "x") == no_valido and ventana.tema_guardado() == "clasico"
-        errores.lineas.clear()
-        # un fichero roto, vacío, con otra forma o con otro tema da «clasico», sin excepción
-        for contenido in (b"", b"{", b"no es json", b"[]", b'"wii"', b"5", b"null", b"true", b'{"tema": 5}', b'{"tema": ["wii"]}', b'{"tema": "rojo"}', b'{"tema": null}', b'{"otro": "wii"}',
-                          b"\xff\xfe\x00 binario", b'{"tema": "wii"', b"[" * 1024, b'{"a":' * 200 + b"1" + b"}" * 200, b'{"tema": "wii", "relleno": "' + b"x" * 2000 + b'"}'):  # (anidado sin fin; y de más de 1 KB, que no es suyo)
-            ajustes.write_bytes(contenido)
-            assert ventana.tema_guardado() == "clasico", contenido[:40]
-        ajustes.write_text('{"tema": "wii", "otra_cosa": 1}', encoding="utf-8")
-        assert ventana.tema_guardado() == "wii"  # lo demás del fichero no importa
-        # sin sitio donde escribir (la «carpeta» es un fichero): un rechazo, sin excepción, y la traza al registro
-        no_carpeta = tmp / "no-es-carpeta"
-        no_carpeta.write_text("x")
-        with mock.patch.object(ventana, "AJUSTES", no_carpeta / "ventana.json"):
-            assert p_tema.guardar_tema("wii") == {"ok": False, "motivo": "No se pudo guardar el tema"} and ventana.tema_guardado() == "clasico"
-        assert len(errores.lineas) == 1 and "no se pudo guardar el tema" in errores.lineas[0] and "Traceback" in errores.lineas[0], errores.lineas
-        errores.lineas.clear()
-        # la página sale con el tema guardado: el atributo del <html>, puesto al servirla, y el color de fondo de ese tema; lo que no es un tema no se cuela en el HTML
-        assert '<html lang="es" data-tema="clasico">' in ventana.pagina() and '<html lang="es" data-tema="wii">' in ventana.pagina("wii") and "__TEMA__" not in ventana.pagina("wii")
-        assert '<html lang="es" data-tema="clasico">' in ventana.pagina('"><script>x</script>') and "<script>x" not in ventana.pagina('"><script>x</script>')
-        for guardado, esperado in ((b'{"tema": "wii"}', "wii"), (b'{"tema": "clasico"}', "clasico"), (b'{"tema": "rojo"}', "clasico"), (b"roto", "clasico"), (None, "clasico")):
-            if guardado is None:
-                ajustes.unlink()
-            else:
-                ajustes.write_bytes(guardado)
-            v, *_ = main_con("edgechromium")  # reabrir: el main falso de arriba, que ve con qué se crea la ventana
-            assert f'<html lang="es" data-tema="{esperado}">' in v.kwargs["html"] and v.kwargs["background_color"] == ventana.FONDOS[esperado], (guardado, esperado)
-        assert ventana.FONDOS == {"clasico": "#ece9d8", "wii": "#e9e9e9"} and set(ventana.FONDOS) == set(ventana.TEMAS)
+    # 3t3. Un solo estilo (2026-11-12): main() crea la ventana con la página y con su color de fondo (FONDO es el --beige del estilo: si no, al abrir se vería un destello de otro color)
+    v, *_ = main_con("edgechromium")  # el main falso de arriba, que ve con qué se crea la ventana
+    beige = re.search(r"html:root \{\s*--beige: (#[0-9a-f]{6});", v.kwargs["html"])
+    assert '<html lang="es">' in v.kwargs["html"] and beige and v.kwargs["background_color"] == ventana.FONDO == beige.group(1), (beige, ventana.FONDO)
     errores.lineas.clear()
 
     # 4. Prueba de humo real: la ventana de verdad (oculta), con el puente y la CSP dentro de WebView2, y lo que intentaría una página hostil
     resultado = {}
     privado = []  # un método «_privado» de mentira en Puente: si la página llega a llamarlo, aparece aquí
-    ajustes_reales = tmp / "ajustes-real" / "ventana.json"  # donde guarda la ventana real su tema (no tu remany-datos); empieza con «wii» para ver que abre con el guardado
-    ajustes_reales.parent.mkdir()
-    ajustes_reales.write_text('{"tema": "wii"}', encoding="utf-8")
     instancias = []  # el Puente que crea main()
     notepad = r"C:\Windows\System32\notepad.exe"
     en_disco = fichero(EN_DISCO)
@@ -1857,25 +1858,22 @@ try:
         param = {"event": {"type": "drop", "dataTransfer": {"files": [{"name": os.path.basename(ruta)}]}}, "nodeId": nodo}
         en_bruto(w, "pywebviewEventHandler", json.dumps(param))
 
-    NO_VALIDO, SIN_FICHERO, SIN_ANALISIS, NO_TEMA = "Argumentos no válidos", "No hay ningún fichero elegido", "No hay ningún análisis en marcha", "El tema no es válido"
+    NO_VALIDO, SIN_FICHERO, SIN_ANALISIS = "Argumentos no válidos", "No hay ningún fichero elegido", "No hay ningún análisis en marcha"
     NO_DINAMICO = "La casilla del análisis dinámico no es válida"
     NO_TIEMPO = f"El tiempo del análisis dinámico tiene que ser un número entero de segundos entre {dinamico.TIEMPO_MINIMO} y {dinamico.TIEMPO_MAXIMO}"
     # Lo que una página manda en bruto: (método, parámetros en JSON tal como los manda pywebview.stringify, motivo del rechazo). analizar con 0 o 1 argumentos SÍ encaja
     # (tiene valores por defecto) y se rechaza por no haber fichero; nunca se llama bien a elegir (abriría el diálogo) ni a actualizar (iría a la red)
     llamadas_raras = [
-        ("analizar", "[]", SIN_FICHERO), ("analizar", '["a"]', SIN_FICHERO), ("analizar", '["a",true,3]', NO_DINAMICO), ("analizar", '["a",true,3,4,5]', NO_VALIDO),
-        ("analizar", '["a",true,false,5,6]', NO_VALIDO), ("analizar", '["a",true,true,"60"]', NO_TIEMPO), ("analizar", '["a",true,true,true]', NO_TIEMPO),
+        ("analizar", "[]", SIN_FICHERO), ("analizar", '["a"]', SIN_FICHERO), ("analizar", '["a",true,3]', NO_DINAMICO), ("analizar", '["a",true,3,4,5,6]', NO_VALIDO),
+        ("analizar", '["a",true,false,5,6,7]', NO_VALIDO), ("analizar", '["a",true,true,"60"]', NO_TIEMPO), ("analizar", '["a",true,true,true]', NO_TIEMPO),
+        ("analizar", '["a",false,true,60,"otro"]', "El motor del análisis dinámico no es válido"), ("analizar", '["a",false,true,60,null]', "El motor del análisis dinámico no es válido"),
         ("analizar", '["a",true,true,null]', NO_TIEMPO), ("analizar", '["a",true,true,60.5]', NO_TIEMPO), ("analizar", '["a",true,true,9]', NO_TIEMPO),
         ("analizar", '["a",true,false,901]', NO_TIEMPO), ("analizar", '["a",true,null]', NO_DINAMICO),
         ("version", "[1]", NO_VALIDO), ("version", "[1,2,3]", NO_VALIDO), ("elegir", "[1]", NO_VALIDO), ("actualizar", "[true,false]", NO_VALIDO),
         ("actualizar", "[1,2,3]", NO_VALIDO), ("cancelar", "[]", SIN_ANALISIS), ("cancelar", "[1]", NO_VALIDO), ("cancelar", "[true,false]", NO_VALIDO),
-        # guardar_tema (que escribiría en AJUSTES): solo vale «clasico» o «wii», de un texto, y de uno en uno; nunca se llama bien en bruto
-        ("guardar_tema", '["rojo"]', NO_TEMA), ("guardar_tema", "[5]", NO_TEMA), ("guardar_tema", "[null]", NO_TEMA), ("guardar_tema", '[["wii"]]', NO_TEMA), ("guardar_tema", '[{"tema":"wii"}]', NO_TEMA),
-        ("guardar_tema", '[""]', NO_TEMA), ("guardar_tema", '["WII"]', NO_TEMA), ("guardar_tema", "[]", NO_VALIDO), ("guardar_tema", '["wii","clasico"]', NO_VALIDO),
         # parámetros que ni siquiera son una lista: pywebview hace func(*param) y la excepción salta antes de entrar en el método
         ("analizar", "null", NO_VALIDO), ("analizar", "5", NO_VALIDO), ("analizar", '"abc"', NO_VALIDO), ("analizar", '{"a":1}', NO_VALIDO),
         ("version", "null", NO_VALIDO), ("version", "5", NO_VALIDO), ("elegir", "null", NO_VALIDO), ("actualizar", "7", NO_VALIDO), ("cancelar", "null", NO_VALIDO), ("cancelar", '"abc"', NO_VALIDO),
-        ("guardar_tema", "null", NO_VALIDO), ("guardar_tema", '"wii"', NO_VALIDO),
     ]
 
     def comprobar():
@@ -1889,33 +1887,10 @@ try:
                     break
                 time.sleep(0.2)
             resultado["api"] = w.evaluate_js("Object.keys(window.pywebview.api)")
-            # El tema: la ventana abre con el guardado (aquí «wii», escrito en AJUSTES antes de abrir), puesto por Python en el HTML; cambiarlo en el selector lo guarda Python en AJUSTES (la llamada
-            # no se espera, así que se mira el fichero hasta que cambia)
-            tema_leido = '[document.documentElement.dataset.tema, document.getElementById("tema").value]'
-            resultado["tema_inicial"] = w.evaluate_js(tema_leido)
-
-            def tema_en_disco(esperado):
-                limite_tema = time.monotonic() + 15
-                while time.monotonic() < limite_tema:
-                    try:
-                        if json.loads(ajustes_reales.read_text(encoding="utf-8")) == {"tema": esperado}:
-                            return True
-                    except (OSError, ValueError):
-                        pass
-                    time.sleep(0.1)
-                return False
-
-            # Las pestañas «Analizar» y «Recomponer» en cada tema: el color del texto de la abierta y de la deshabilitada (Recomponer, sin fichero), el hueco entre ellas y la línea de abajo del contenedor
+            # Las pestañas «Analizar» y «Recomponer»: el color del texto de la abierta y de la deshabilitada (Recomponer, sin fichero), el hueco entre ellas y la línea de abajo del contenedor
             estilo_modos = """['modo-analizar', 'modo-recomponer'].map(id => getComputedStyle(document.getElementById(id)).color)
                 .concat([getComputedStyle(document.getElementById('modos')).columnGap, getComputedStyle(document.getElementById('modos')).borderBottomStyle])"""
-            resultado["modos_estilo_wii"] = w.evaluate_js(estilo_modos)
-            w.evaluate_js('document.getElementById("tema").value = "clasico"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
-            resultado["tema_clasico"] = [w.evaluate_js(tema_leido), tema_en_disco("clasico")]
-            resultado["modos_estilo_clasico"] = w.evaluate_js(estilo_modos)
-            w.evaluate_js('document.getElementById("tema").value = "wii"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
-            resultado["tema_wii"] = [w.evaluate_js(tema_leido), tema_en_disco("wii")]
-            w.evaluate_js('document.getElementById("tema").value = "clasico"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
-            resultado["tema_clasico_otra_vez"] = [w.evaluate_js(tema_leido), tema_en_disco("clasico")]
+            resultado["modos_estilo"] = w.evaluate_js(estilo_modos)
             (puente,) = instancias
             # El HWND que usa ventana.parpadear (window.native.Handle de pywebview): es de verdad una ventana de este proceso, con el título de la ventana
             hwnd = w.native.Handle.ToInt64()
@@ -1941,16 +1916,16 @@ try:
             texto_de = lambda selector: w.evaluate_js(f"document.querySelector({json.dumps(selector)}).textContent")
             informe_oculto = lambda: w.evaluate_js("document.getElementById('informe').hidden")  # el informe solo está a la vista cuando acaba el análisis (el estático, con el dinámico en marcha)
 
-            # El ancho de los bloques: los recuadros de «Fichero», el de progreso (#avance) y el informe, los que haya a la vista, tienen que medir lo mismo, en los dos temas y con cualquier ancho de
-            # ventana (el cuerpo se ensancha o se estrecha por CSSOM; la ventana oculta no cambia de tamaño). Devuelve {"tema/ancho": [[bloque, ancho en px]...]}
+            # El ancho de los bloques: los recuadros de «Fichero», el de progreso (#avance) y el informe, los que haya a la vista, tienen que medir lo mismo con cualquier ancho de
+            # ventana (el cuerpo se ensancha o se estrecha por CSSOM; la ventana oculta no cambia de tamaño). Devuelve {"ancho": [[bloque, ancho en px]...]}
             def anchos_de_los_bloques():
                 medir = """[...document.querySelectorAll('#zona > fieldset, #avance, #informe')].filter((e) => e.getClientRects().length > 0)
                     .map((e) => [e.id || e.querySelector('legend').textContent, Math.round(e.getBoundingClientRect().width * 10) / 10])"""
                 anchos = {}
-                for tema_, ancho_ in ((t, a) for t in ("clasico", "wii") for a in (None, 520, 1400)):
-                    w.evaluate_js(f'document.documentElement.dataset.tema = {json.dumps(tema_)}; document.body.style.width = {json.dumps(f"{ancho_}px" if ancho_ else "")}; null')
-                    anchos[f"{tema_}/{ancho_ or 'normal'}"] = w.evaluate_js(medir)
-                w.evaluate_js('document.documentElement.dataset.tema = "clasico"; document.body.style.width = ""; null')
+                for ancho_ in (None, 520, 1400):
+                    w.evaluate_js(f'document.body.style.width = {json.dumps(f"{ancho_}px" if ancho_ else "")}; null')
+                    anchos[f"{ancho_ or 'normal'}"] = w.evaluate_js(medir)
+                w.evaluate_js('document.body.style.width = ""; null')
                 return anchos
             resultado["informe_inicial"] = informe_oculto()  # recién abierta la ventana, sin nada analizado
             # Las pestañas «Analizar» y «Recomponer»: al abrir, la primera seleccionada y la segunda deshabilitada (sin fichero no hay qué recomponer; pulsarla no hace nada), y cada una apunta con
@@ -1958,6 +1933,13 @@ try:
             resultado["modos_inicial"] = w.evaluate_js(ESTADO_MODOS)
             w.evaluate_js("document.getElementById('modo-recomponer').click(); null")
             resultado["modos_inicial_clic"] = w.evaluate_js(ESTADO_MODOS)
+            # Info: su panel a la vista y las cajas del fichero, no; volver a Analizar lo deja todo como estaba. El tiempo aproximado no sale sin fichero elegido
+            ver_info = "['info', 'zona', 'elegir'].map(id => document.getElementById(id).getClientRects().length > 0).concat([document.getElementById('modo-info').getAttribute('aria-selected')])"
+            w.evaluate_js("document.getElementById('modo-info').click(); null")
+            resultado["info_abierta"] = w.evaluate_js(ver_info)
+            w.evaluate_js("document.getElementById('modo-analizar').click(); null")
+            resultado["info_cerrada"] = w.evaluate_js(ver_info)
+            resultado["modos_tras_info"] = w.evaluate_js(ESTADO_MODOS)
             with mock.patch.object(actualiza, "actualizar", lambda sin_circl=False, pendientes=None, evento=None: evento({"estado": "comprobando"})):
                 w.evaluate_js("document.getElementById('actualizar').click(); null")
                 esperar(w, "document.getElementById('actualizacion').hidden")  # el click lo muestra y el «fin» de la actualización lo esconde
@@ -2086,7 +2068,8 @@ try:
                     [...p.querySelectorAll('.resumen-fichero li strong')].map(e => e.className)]""")
                 resultado[f"colores_{nombre}"] = del_panel("['alarma', 'limpio', 'apagado'].map(c => { const e = p.querySelector('.' + c); return e && getComputedStyle(e).color; })")
                 resultado[f"bloques_{nombre}"] = del_panel("(e => e && getComputedStyle(e).backgroundImage)(p.querySelector('.pista-ember .relleno'))")
-            estilo_pestana = "e => { const s = getComputedStyle(e); return [s.backgroundColor, s.boxShadow]; }"  # la última pestaña (la cuarta) es la que quedó abierta
+            # La última pestaña (la cuarta) es la que quedó abierta. Los botones tienen transiciones de 0,15 s y en la ventana oculta no avanzan: se terminan antes de medir
+            estilo_pestana = "e => { e.getAnimations().forEach(a => a.finish()); const s = getComputedStyle(e); return [s.backgroundColor, s.boxShadow]; }"
             resultado["pestana_activa"] = w.evaluate_js(f"({estilo_pestana})(document.querySelectorAll('#pestanas .pestana')[3])")
             resultado["pestana_inactiva"] = w.evaluate_js(f"({estilo_pestana})(document.querySelectorAll('#pestanas .pestana')[0])")
             resultado["botones"] = w.evaluate_js("['elegir', 'actualizar', 'analizar', 'clave', 'sinred', 'sincircl', 'dinamico'].map(id => document.getElementById(id).disabled)")
@@ -2438,10 +2421,7 @@ try:
             fin_con_mapa(mapa_hostil)
             resultado["mapa_hijos"] = w.evaluate_js(lee_hijos)
             resultado["mapa_dom"] = w.evaluate_js(lee_mapa)
-            resultado["mapa_estilos_clasico"] = w.evaluate_js(estilos_mapa)
-            w.evaluate_js('document.getElementById("tema").value = "wii"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
-            resultado["mapa_estilos_wii"] = w.evaluate_js(estilos_mapa)
-            w.evaluate_js('document.getElementById("tema").value = "clasico"; document.getElementById("tema").dispatchEvent(new Event("change")); null')
+            resultado["mapa_estilos"] = w.evaluate_js(estilos_mapa)
             # Sin nada malicioso, el mapa va tras el resumen (Estado, carpeta e informe) y antes de las listas
             informe_leve = {**informe_mapa, "hosts_muestra": [host_h(2)], "procesos": [informe_mapa["procesos"][2]], "red": [informe_mapa["red"][1]]}
             indicadores_leves = {"hosts": [indicadores_mapa["hosts"][1]], "recortado": False}
@@ -2698,7 +2678,7 @@ try:
     vigilante.start()
     try:
         with mock.patch.object(ventana.Puente, "_privado", lambda self: privado.append("llamado"), create=True), mock.patch.object(ventana, "Puente", PuenteDeLaPrueba), \
-                mock.patch.object(ventana, "REGISTRO", tmp / "registro" / "remany-ventana.log"), mock.patch.object(ventana, "AJUSTES", ajustes_reales), mock.patch.dict(os.environ, CLAVES_FALSAS):
+                mock.patch.object(ventana, "REGISTRO", tmp / "registro" / "remany-ventana.log"), mock.patch.dict(os.environ, CLAVES_FALSAS):
             ventana.main(comprobar, hidden=True)  # vuelve cuando comprobar() cierra la ventana
     finally:
         vigilante.cancel()
@@ -2706,11 +2686,7 @@ try:
 
     assert "error" not in resultado, resultado["error"]
     assert resultado["pie"] == f"Versión {__version__}", resultado  # el puente contestó desde dentro de la CSP
-    assert resultado["api"] == ["actualizar", "analizar", "cancelar", "elegir", "estado_dinamico", "guardar_tema", "recomponer", "version"], resultado  # lo único que la página ve del puente
-    assert resultado["tema_inicial"] == ["wii", "wii"], resultado  # abre con el tema guardado (puesto por Python en el HTML, no por un script)
-    assert resultado["tema_clasico"] == [["clasico", "clasico"], True] and resultado["tema_wii"] == [["wii", "wii"], True], resultado  # y cada cambio del selector lo guarda Python
-    assert resultado["tema_clasico_otra_vez"] == [["clasico", "clasico"], True], resultado
-    assert json.loads(ajustes_reales.read_text(encoding="utf-8")) == {"tema": "clasico"} and ajustes_reales.parent != ventana.DATOS, ajustes_reales  # (y no en tu remany-datos)
+    assert resultado["api"] == ["actualizar", "analizar", "cancelar", "elegir", "estado_dinamico", "recomponer", "requisitos", "version"], resultado  # lo único que la página ve del puente
     assert privado == [] and ventana.__version__ == __version__, (privado, ventana.__version__)  # la página no llegó a nada más que a lo expuesto
     assert resultado["falso_elegido"] is None and resultado["falso_visible"] is False, resultado  # el drop de mentira no fijó nada
     assert resultado["falso_aviso"] is False and "No se pudo leer la ruta" in resultado["falso_texto"], resultado  # el aviso sale en el cuadro de mensaje de la página, no en un popup
@@ -2729,7 +2705,7 @@ try:
         assert (oculto, titulo, en_curso_oculto, fin_oculto) == (False, "Análisis terminado", True, False), estado
         assert re.fullmatch(r"Análisis terminado con error en \d+ s" if fallo else TERMINADO.pattern, titular), estado
         assert (din_oculta, din) == ((False, linea_din) if linea_din else (True, "")), estado
-        assert circulo == ('"✕"' if fallo else '"✓"') and (ROJO if fallo else VERDE) in fondo and color == ("rgb(204, 0, 0)" if fallo else "rgb(42, 125, 30)"), estado
+        assert circulo == ('"✕"' if fallo else '"✓"') and (ROJO if fallo else VERDE) in fondo and color == ("rgb(198, 42, 42)" if fallo else "rgb(46, 139, 46)"), estado
 
     comprobar_fin(resultado["fin_real"], False)  # el «terminado» de verdad, de Python: círculo verde
     titulo_fin, fuera_fin = resultado["fin_real_fuera"]
@@ -2760,10 +2736,10 @@ try:
     assert "Microsoft Visual C/C++" in resultado["panel_uno"] and ".text" in resultado["panel_uno"], resultado
     assert resultado["resumen_azorult"].startswith("Veredicto: MALICIOSO") and "Sin indicios no es una garantía" not in resultado["resumen_azorult"], resultado
     assert "MB: MalwareBazaar lo tiene como malware" in resultado["resumen_azorult"] and "Prueba: Defender: TrojanSpy:MSIL/AgentTesla.SP!MTB" in resultado["resumen_azorult"], resultado
-    # El aviso amarillo del resumen: icono verde «✓» sin señales y rojo «!» con ellas; el titular, #2a7d1e el limpio y #c00 en negrita el de alarma; y los bloques verdes #2bd23a de EMBER
+    # El aviso amarillo del resumen: icono verde «✓» sin señales y rojo «!» con ellas; el titular, #2e8b2e el limpio y #c62a2a en negrita el de alarma; y el relleno cian (#39c6e7) de EMBER
     assert (resultado["icono_uno"], resultado["icono_azorult"], resultado["icono_hostil"], resultado["icono_texto"]) == ('"✓"', '"!"', '"!"', '"!"'), resultado
-    assert resultado["titular_uno"] == ["rgb(42, 125, 30)", "700"] and resultado["titular_azorult"] == ["rgb(204, 0, 0)", "700"], resultado
-    assert resultado["titular_texto"] == ["rgb(163, 82, 0)", "700"], resultado  # sospechoso: ámbar oscuro
+    assert resultado["titular_uno"] == ["rgb(46, 139, 46)", "700"] and resultado["titular_azorult"] == ["rgb(198, 42, 42)", "700"], resultado
+    assert resultado["titular_texto"] == ["rgb(168, 91, 0)", "700"], resultado  # sospechoso: ámbar oscuro
     # La caja: rosa y borde rojo si es malicioso, crema y borde ámbar si es sospechoso, verde pálido si no hay indicios
     assert resultado["caja_uno"] == ["rgb(234, 246, 228)", "rgb(169, 212, 156)"] and resultado["caja_azorult"] == ["rgb(255, 233, 230)", "rgb(226, 154, 148)"], resultado
     assert resultado["caja_texto"] == ["rgb(255, 241, 209)", "rgb(229, 178, 93)"] and resultado["caja_hostil"] == resultado["caja_azorult"], resultado
@@ -2772,19 +2748,19 @@ try:
     for nombre, informe in (("uno", notepad_falso()), ("azorult", azorult_falso()), ("hostil", hostil_falso()), ("texto", texto_falso())):
         v = informe["veredicto"]
         assert resultado[f"estructura_{nombre}"] == [len(v["reglas"]) + len(v["no_comprobado"]), 0, [clase_de_nivel[r["nivel"]] for r in v["reglas"]]], (nombre, resultado[f"estructura_{nombre}"], v)
-    assert resultado["colores_uno"] == [None, "rgb(42, 125, 30)", "rgb(128, 128, 128)"], resultado  # alarma, limpio, no comprobado
-    assert resultado["colores_azorult"] == ["rgb(204, 0, 0)", "rgb(42, 125, 30)", "rgb(128, 128, 128)"], resultado
-    assert "rgb(43, 210, 58)" in resultado["bloques_uno"] and "rgb(43, 210, 58)" in resultado["bloques_azorult"] and resultado["bloques_texto"] is None, resultado
+    assert resultado["colores_uno"] == [None, "rgb(46, 139, 46)", "rgb(119, 119, 119)"], resultado  # alarma, limpio, no comprobado
+    assert resultado["colores_azorult"] == ["rgb(198, 42, 42)", "rgb(46, 139, 46)", "rgb(119, 119, 119)"], resultado
+    assert "rgb(57, 198, 231)" in resultado["bloques_uno"] and "rgb(57, 198, 231)" in resultado["bloques_azorult"] and resultado["bloques_texto"] is None, resultado
     assert "EMBER-ALTO: " not in resultado["resumen_uno"] and "EMBER-ALTO: EMBER2024 puntúa por encima del umbral" in resultado["resumen_azorult"], resultado  # 0,03 no salta; 0,93 sí
     assert "Prueba: EMBER2024: 0,93 (umbral 0,63; falsos positivos medidos con él: 1,02 %)" in resultado["resumen_azorult"], resultado
     assert "la raya marca el umbral, 0,63" in resultado["resumen_uno"] and "la raya marca el umbral, 0,63" in resultado["resumen_azorult"], resultado  # la barra dice dónde está el umbral
     assert "umbral 0,63)" in resultado["panel_uno"] and not any("sin calibrar" in resultado[f"{k}_{n}"] for k in ("resumen", "panel") for n in ("uno", "azorult", "hostil", "texto")), resultado
     for nombre in ("uno", "azorult", "hostil"):  # la raya del umbral: puesta por CSSOM (la CSP no deja style=""), roja, de 2px, y en el 63 % del relleno
         propiedad, posicion, color, ancho, desvio, pista = resultado[f"raya_{nombre}"]
-        assert (propiedad, posicion, color, ancho) == ("0.63", "absolute", "rgb(204, 0, 0)", "2px") and abs(desvio) < 0.5 and pista > 100, (nombre, resultado[f"raya_{nombre}"])
+        assert (propiedad, posicion, color, ancho) == ("0.63", "absolute", "rgb(198, 42, 42)", "2px") and abs(desvio) < 0.5 and pista > 100, (nombre, resultado[f"raya_{nombre}"])
     assert resultado["raya_texto"] is None, resultado  # un no-PE no tiene barra
-    assert resultado["pestana_activa"][0] == "rgb(252, 252, 254)" and "rgb(248, 179, 58)" in resultado["pestana_activa"][1], resultado  # la activa, blanca y con la línea naranja arriba
-    assert resultado["pestana_inactiva"][0] != "rgb(252, 252, 254)" and resultado["pestana_inactiva"][1] == "none", resultado
+    assert resultado["pestana_activa"][0] == "rgb(255, 255, 255)" and "rgb(242, 138, 30)" in resultado["pestana_activa"][1], resultado  # la activa, blanca y con la línea naranja arriba
+    assert resultado["pestana_inactiva"][0] != "rgb(255, 255, 255)" and "rgb(242, 138, 30)" not in resultado["pestana_inactiva"][1], resultado
     assert "MalwareBazaar" in resultado["resumen_azorult"] and "Microsoft Defender" in resultado["resumen_azorult"], resultado
     assert "0,93" in resultado["resumen_azorult"] and resultado["ember_azorult"] == "93%", resultado
     assert resultado["resumen_hostil"].startswith("Veredicto: MALICIOSO") and "Prueba:" in resultado["resumen_hostil"] and HOSTIL[:60] in resultado["resumen_hostil"], resultado  # lo hostil, como texto
@@ -2817,6 +2793,8 @@ try:
     SOLO_RECOMPONER = {"sinred", "recompone"}  # Recomponer: lo común (la contraseña, si es un zip, y «Sin red») y la recomposición; ni controles de análisis ni progreso ni informe
     assert resultado["modos_inicial"] == resultado["modos_inicial_clic"] == modos(False, (False, True)), resultado  # al abrir: Analizar abierta y Recomponer deshabilitada (pulsarla no hace nada)
     assert resultado["modos_tras_actualizar"] == modos(False, (False, True)), resultado  # una tarea que acaba sin fichero elegido no habilita Recomponer
+    assert resultado["info_abierta"] == [True, True, False, "true"] and resultado["info_cerrada"] == [False, True, True, "false"], resultado  # #zona se ve (las pestañas), «Elegir», no
+    assert resultado["modos_tras_info"] == modos(False, (False, True)), resultado
     assert resultado["modos_tras_elegir"] == modos(False, a_la_vista=CON_FICHERO), resultado  # con fichero se puede usar sin haber analizado; sigue abierta Analizar
     assert resultado["modo_recomponer"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # sin analizar: el panel de recomposición a la vista y los controles de análisis, no
     assert resultado["rec_en_curso"] == modos(True, (True, True), SOLO_RECOMPONER), resultado  # con la propuesta a medias, las dos pestañas deshabilitadas
@@ -2830,21 +2808,20 @@ try:
     assert resultado["recompone_tras"] == {fin: [False, True] for fin in ("estatico", "din_fin", "din_error", "nodisp")}, resultado  # ningún final de análisis enseña la recomposición
     assert resultado["din_modos"] == [True, True] and resultado["act_modos"] == [True, True] and resultado["act_modos_fin"] == [False, False], resultado  # deshabilitadas en el dinámico y la actualización
     assert resultado["modos_analizando"] == modos(False, (True, True), CON_FICHERO | {"avance"}), resultado  # y durante el análisis estático
-    # El recuadro de progreso mide lo mismo que los demás bloques (los de «Fichero» y el informe), en los dos temas y con cualquier ancho de ventana: sin informe (estático en curso) la zona va
+    # El recuadro de progreso mide lo mismo que los demás bloques (los de «Fichero» y el informe), con cualquier ancho de ventana: sin informe (estático en curso) la zona va
     # centrada y con un ancho máximo, y el recuadro de progreso tenía el de la ventana entera; con informe, todos ocupan todo el ancho
     for momento, bloques_esperados in (("anchos_estatico", {"Fichero", "elegido", "avance"}), ("anchos_cancelado", {"Fichero", "elegido", "avance"}),
                                        ("anchos_dinamico", {"Fichero", "elegido", "avance", "informe"})):
-        assert list(resultado[momento]) == [f"{t}/{a}" for t in ("clasico", "wii") for a in ("normal", 520, 1400)], resultado[momento].keys()
+        assert list(resultado[momento]) == ["normal", "520", "1400"], resultado[momento].keys()
         for escenario, bloques in resultado[momento].items():
             assert {nombre for nombre, _ in bloques} == bloques_esperados, (momento, escenario, bloques)
             assert max(ancho for _, ancho in bloques) - min(ancho for _, ancho in bloques) < 1, (momento, escenario, bloques)  # el mismo ancho
-    assert resultado["anchos_dinamico"]["clasico/1400"][0][1] > 1000 > resultado["anchos_dinamico"]["clasico/520"][0][1] > 400, resultado["anchos_dinamico"]  # (y la medida se mueve con la ventana)
+    assert resultado["anchos_dinamico"]["1400"][0][1] > 1000 > resultado["anchos_dinamico"]["520"][0][1] > 400, resultado["anchos_dinamico"]  # (y la medida se mueve con la ventana)
     assert resultado["modos_zip"] == modos(False, a_la_vista=CON_FICHERO | {"campo-clave", "informe"}), resultado  # un zip elegido desde Analizar: se queda en Analizar...
     assert resultado["modos_zip_recomponer"] == modos(True, a_la_vista=SOLO_RECOMPONER | {"campo-clave"}), resultado  # ...y la contraseña y «Sin red» se ven en las dos
-    assert [resultado["disposicion_analizar"], resultado["disposicion_recomponer"], resultado["disposicion_informe"]] == [[True, "190px"], [False, "86px"], [False, "86px"]], resultado  # ver DISPOSICION
+    assert [resultado["disposicion_analizar"], resultado["disposicion_recomponer"], resultado["disposicion_informe"]] == [[True, "190px"], [False, "82px"], [False, "82px"]], resultado  # ver DISPOSICION
     assert resultado["ventana_baja"] == [True, True], resultado  # en la ventana más baja, con más contenido que alto, las pestañas siguen al alcance (arriba del cuerpo, que se desplaza)
-    assert resultado["modos_estilo_wii"] == ["rgb(59, 59, 59)", "rgb(170, 170, 170)", "4px", "solid"], resultado  # Wii: la abierta (#3b3b3b), la deshabilitada en gris (#aaa), el hueco de las del informe y la línea de abajo
-    assert resultado["modos_estilo_clasico"] == ["rgb(0, 0, 0)", "rgb(172, 170, 159)", "2px", "solid"], resultado  # Clásico: negra, la deshabilitada en gris (#acaa9f), el hueco y la línea de abajo del contenedor
+    assert resultado["modos_estilo"] == ["rgb(59, 59, 59)", "rgb(170, 170, 170)", "4px", "solid"], resultado  # la abierta (#3b3b3b), la deshabilitada en gris (#aaa), el hueco de las del informe y la línea de abajo
     # El análisis dinámico de punta a punta
     BLOQUEADOS = [True] * 8
     assert resultado["din_inicial"] == [[False] * 6 + [True, False], False], resultado  # fija y marcada: los segundos libres y la nota visible
@@ -2929,8 +2906,8 @@ try:
     # nada que se ejecute ni se cargue, ni nada en línea: ni enlaces, imágenes, scripts, foreignObject, estilos o manejadores
     assert mapa_dom["prohibidos"] == 0 and mapa_dom["en_linea"] == 0, mapa_dom
     assert resultado["mapa_csp"] == [[], None, 0, 1], resultado["mapa_csp"]  # ni una violación de la CSP, ni el script ni la imagen de los nombres hostiles, y solo el script de la página
-    # Los colores, calculados por el CSS de cada tema: tres riesgos, tres colores (borde y fondo); las flechas, del color del riesgo; la inyección discontinua y el indicio punteado
-    for tema_, estilos in (("clásico", resultado["mapa_estilos_clasico"]), ("wii", resultado["mapa_estilos_wii"])):
+    # Los colores, calculados por el CSS: tres riesgos, tres colores (borde y fondo); las flechas, del color del riesgo; la inyección discontinua y el indicio punteado
+    for tema_, estilos in (("estilo", resultado["mapa_estilos"]),):
         fondos, bordes = [fondo for fondo, _ in estilos["nodo"]], [borde for _, borde in estilos["nodo"]]
         assert len(set(fondos)) == len(set(bordes)) == 3 and all(c.startswith("rgb") for c in fondos + bordes), (tema_, estilos["nodo"])
         inyecta, indicio, lanza, conecta_malo, conecta_sospechoso, conecta_sin_datos = estilos["flecha"]
@@ -2940,7 +2917,6 @@ try:
         assert lanza[1] == conecta_malo[1] == conecta_sospechoso[1] == conecta_sin_datos[1] == "none", (tema_, estilos["flecha"])  # las demás, continuas
         assert [punta[0] for punta in estilos["punta"]] == [bordes[0], bordes[1], lanza[0]] and all(punta[1] == "none" for punta in estilos["punta"]), (tema_, estilos["punta"])
         assert estilos["desplazable"] == "auto" and estilos["texto"][0].startswith("rgb"), (tema_, estilos)  # se desplaza si es grande
-    assert resultado["mapa_estilos_clasico"] != resultado["mapa_estilos_wii"], "cada tema, sus colores"
     # Sin nada malicioso, tras el resumen y antes de las listas; sin dibujo, la línea de siempre; un «fin» sin la clave, sin línea; sin informe legible, tampoco
     assert resultado["mapa_leve_hijos"][:5] == ["fila:Estado", "fila:Carpeta de resultados", "fila:Informe completo", "mapa", "fila:Procesos"], resultado["mapa_leve_hijos"]
     assert resultado["mapa_otros"]["nada"][1] == ["La muestra no intentó conectarse ni inyectar en otros procesos"] and \
@@ -2985,13 +2961,14 @@ try:
     assert resultado["act_estado"] == "Actualización terminada" and resultado["act_botones_fin"] == [False] * 6 + [True], resultado
     # Cancelar con el botón de la página: «Análisis cancelado» en gris neutro (ni rojo, ni ámbar, ni verde), con el título de siempre y sin parpadeo ni pitido
     GRIS, AMBAR = "rgb(128, 128, 128)", "rgb(232, 137, 12)"  # el medio del círculo gris (#808080, el del resumen sin veredicto) y del ámbar del veredicto sospechoso (#e8890c)
+    APAGADO = "rgb(119, 119, 119)"  # el titular, en el gris de --apagado (#777)
 
     def comprobar_cancelado(estado, linea_din=""):
         """El recuadro «Análisis cancelado» (ver ESTADO_FIN): visible, sin lo de «en curso», con el círculo gris, el titular en gris y, si la hay, la línea del dinámico."""
         oculto, titulo, en_curso_oculto, fin_oculto, titular, din_oculta, din, circulo, fondo, color = estado
         assert (oculto, titulo, en_curso_oculto, fin_oculto, titular) == (False, "Análisis cancelado", True, False, "Análisis cancelado"), estado
         assert (din_oculta, din) == ((False, linea_din) if linea_din else (True, "")), estado
-        assert circulo == '"■"' and GRIS in fondo and not any(color_ in fondo for color_ in (VERDE, ROJO, AMBAR)) and color == GRIS, estado
+        assert circulo == '"■"' and GRIS in fondo and not any(color_ in fondo for color_ in (VERDE, ROJO, AMBAR)) and color == APAGADO, estado
 
     assert resultado["cancelar_sin_analisis"] == [False, False, "Cancelar"] and resultado["cancelar_en_curso"] == [True, False, "Cancelar"], resultado  # solo se ve con el análisis en marcha
     cancelado_estatico = resultado["cancelar_estatico"]
@@ -3006,7 +2983,7 @@ try:
     comprobar_cancelado(cancelado_dinamico["fin"], "Análisis dinámico cancelado: se conserva el informe estático")
     assert cancelado_dinamico["boton"] == [False, True, "Cancelando…"] and cancelado_dinamico["informe"] is False and cancelado_dinamico["controles"] == [False] * 6 + [True, False], cancelado_dinamico
     texto_seccion, texto_estado, color_estado, controles_seccion = cancelado_dinamico["seccion"]
-    assert "Análisis dinámico cancelado" in texto_seccion and texto_estado == "Análisis dinámico cancelado" and color_estado == GRIS and controles_seccion == 0, cancelado_dinamico["seccion"]  # en gris
+    assert "Análisis dinámico cancelado" in texto_seccion and texto_estado == "Análisis dinámico cancelado" and color_estado == APAGADO and controles_seccion == 0, cancelado_dinamico["seccion"]  # en gris
     assert "Fase" not in texto_seccion, texto_seccion
     assert cancelado_dinamico["veredicto"].startswith("Veredicto: Sin indicios"), cancelado_dinamico  # el del estático: no se recalcula
     assert cancelado_dinamico["barra"] == "Terminado: 1 fichero analizado; veredicto: 1 sin indicios; análisis dinámico: cancelado", cancelado_dinamico
@@ -3065,7 +3042,7 @@ try:
     # El registro: existe, tiene la traza de las llamadas que no encajaban (no la página), el motor elegido y ninguna clave
     texto_log = (tmp / "registro" / "remany-ventana.log").read_text(encoding="utf-8")
     assert f"INFO remany [MainThread] remAny {__version__}: arranca la ventana" in texto_log and "pywebview eligió el motor edgechromium" in texto_log, texto_log
-    assert "la página llamó a analizar con argumentos que no encajan (5 posicionales)" in texto_log and "Traceback" in texto_log, texto_log
+    assert "la página llamó a analizar con argumentos que no encajan (6 posicionales)" in texto_log and "Traceback" in texto_log, texto_log
     assert f"análisis dinámico cancelado: la carpeta de resultados se deja como está, en {tmp / 'res-cancelado'}" in texto_log, texto_log  # el dinámico cancelado se anota, con su carpeta
     assert not any(clave in texto_log for clave in CLAVES_FALSAS.values()), texto_log
     assert sys.excepthook is not ganchos_antes[0] and threading.excepthook is not ganchos_antes[1]  # main() enganchó las excepciones sin capturar

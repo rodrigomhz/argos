@@ -6,6 +6,7 @@ Decisión de Calvo (septiembre): todas las capas se ejecutan siempre; el veredic
 Este módulo solo LEE el informe: no consulta ni ejecuta nada. Y todo lo que lee viene de fuentes no fiables (el nombre de un fichero, la descripción de una regla de YARA,
 lo que contesta un servicio en línea, lo que escribió la muestra en el Espacio aislado): lo que cita va recortado, y la terminal lo escapa con visible() al imprimirlo.
 """
+import ipaddress
 import math
 import re
 
@@ -199,6 +200,81 @@ def _dicen(fila, servicios, estado):
     return [(servicio, r) for servicio in servicios if (r := _dict(_dict(fila.get("en_linea")).get(servicio))).get("estado") == estado]
 
 
+def _c2_local(fila):
+    """Las coincidencias de esa fila en las listas LOCALES de URLhaus y ThreatFox que señalan a un servidor de la muestra (regla RED-FICHADO): el indicador exacto (un dominio, una
+    URL o un ip:puerto fichados) o, si el host es una IP, una entrada ip:puerto o URL de esa misma IP. Un dominio que solo coincide como host (otra URL del mismo sitio,
+    p. ej. un servicio compartido) no cuenta: se queda en la nota RED-LISTAS. Medido el 2026-11-11: dos RedLine contactaron con 146.19.49.35, que ThreatFox tiene como
+    botnet_cc de RedLine, y el veredicto salía «sin indicios»."""
+    local = fila.get("listas")
+    coincidencias = local[0] if isinstance(local, list) and local and isinstance(local[0], list) else []
+    es_ip = _es_ip(fila.get("host"))
+    return [c for c in coincidencias if isinstance(c, dict) and (c.get("coincide") == "exacta" or (es_ip and c.get("tipo") in ("ip:puerto", "url")))]
+
+
+def _es_ip(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def _red_c2(informe, dinamico, indicadores):
+    fichados = [f"{_texto(fila.get('host'), 80)} ({_texto(c.get('lista'), 20)}: {_texto(c.get('tipo'), 20)}, {_texto(c.get('amenaza'), 40)}"
+                + (f", {_texto(c.get('familia'), 60)}" if c.get("familia") else "") + ")"
+                for fila in _filas(indicadores) for c in _c2_local(fila)[:1]]
+    return "Contactó con " + _nombrar(fichados, 2, 200, "; ") if fichados else None
+
+
+# Ejecutables y scripts que una muestra suelta donde no hace falta permiso de administrador: lo que hacen los RAT y los stealers para quedarse o lanzar su siguiente fase
+# (medido el 2026-11-11: QuasarRAT soltó %AppData%\SubDir\holyaura.exe y AsyncRAT, %LocalAppData%\YuDunPCManager\YuDun.exe). Noriben escribe las carpetas como %AppData%; CAPEsolo, con
+# la ruta entera. ponytail: un instalador legítimo también suelta ejecutables ahí; por eso es «sospechoso» y no «malicioso», y hay que medirlo con legítimos.
+# C:\Windows\Temp no cuenta (2026-11-12): ahí dejan su motor los instaladores elevados (Python y VC++, firmados, salían «sospechoso» con CAPEsolo), y con
+# Noriben, que la escribe %WinDir%\Temp, nunca contó. Medido con 5 legítimos en la VM y los dos motores: 0 falsas alarmas de 10; malware: 9 de 20, igual que antes
+CARPETAS_USUARIO = re.compile(r"^(%(AppData|LocalAppData|AllUsersProfile|ProgramData|Temp|UserProfile)%|[a-z]:\\users\\[^\\]+\\appdata|[a-z]:\\programdata)\\", re.I)
+EXTENSIONES_EJECUTABLES = (".exe", ".dll", ".scr", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".hta", ".msi")
+# Tampoco cuentan las carpetas donde se desempaquetan PyInstaller (Temp\_MEI1234\) y NSIS (Temp\nsiCBB6.tmp\) al arrancar (2026-11-12): eran 3 de las falsas alarmas
+# con 15 legítimos sin firma difíciles y ninguna de las 20 muestras de malware soltaba ahí. ponytail: un malware empaquetado así también saca ahí sus piezas, pero lo
+# que suelte después en otra carpeta sigue contando
+EXTRACCION_EMPAQUETADOR = re.compile(r"(\\|%)temp%?\\(_mei\d+|ns[a-z][0-9a-f]+\.tmp)\\", re.I)
+
+
+# Firmas de CAPEsolo que cuentan (2026-11-12, decididas por Calvo). Con las 20 muestras de malware: las de familia (CAPE reconoce la familia con sus reglas y saca
+# su configuración) en 4 de 19 y en ningún legítimo; Unpacker en 16 de 19, en 0 de 5 legítimos sencillos y en 2 de 15 legítimos sin firma de los difíciles (los
+# que el estático ya marcaba). Por eso Unpacker es «sospechoso» y no «malicioso»: con ella, CAPEsolo solo con el dinámico pasa de 8 a 16 de 20 («mejóralo»)
+FIRMAS_CAPE_FAMILIA = ("cape_detected_threat", "cape_extracted_config")
+FIRMAS_CAPE_DESEMPAQUETA = ("Unpacker",)
+
+
+def _firmas_cape(dinamico, nombres):
+    dichas = [f for f in _lista(dinamico.get("firmas_capesolo")) if isinstance(f, dict) and f.get("nombre") in nombres]
+    return "CAPEsolo: " + _nombrar([_texto(f"{f['nombre']} ({f.get('descripcion')})", 160) for f in dichas], 3, 300, "; ") if dichas else None
+
+
+# Servicios gratuitos de túnel y de DNS dinámico: dan un nombre fijo a un PC casero sin abrir puertos, y por eso los usan los troyanos de control remoto para su
+# servidor (2026-11-12: las QuasarRAT de la evaluación llamaban a *.portmap.host; una lo intentó 26 veces y ninguna regla lo veía). Se compara el final del nombre.
+# ponytail: lista fija de los más conocidos, no completa; un legítimo que los use (un servidor casero de juegos, por ejemplo) saldría sospechoso
+TUNELES = ("portmap.host", "portmap.io", "ngrok.io", "ngrok.app", "ngrok-free.app", "trycloudflare.com", "serveo.net", "playit.gg", "duckdns.org", "ddns.net",
+           "no-ip.org", "hopto.org", "zapto.org", "sytes.net")
+
+
+def _red_tunel(informe, dinamico, indicadores):
+    hosts = [h for h in _lista(dinamico.get("hosts_muestra")) if isinstance(h, str)]
+    dichos = [h for h in hosts if any(h.lower().rstrip(".") == t or h.lower().rstrip(".").endswith("." + t) for t in TUNELES)]
+    return "Contactó con " + _nombrar([_texto(h, 120) for h in dichos], 3, 120) if dichos else None
+
+
+def _suelta_ejecutable(informe, dinamico, indicadores):
+    soltados = []
+    for evento in _lista(dinamico.get("ficheros")):
+        if not isinstance(evento, dict) or evento.get("operacion") not in ("CreateFile", "RenameFile") or not isinstance(evento.get("ruta"), str):
+            continue
+        ruta = evento["ruta"].rsplit(" => ", 1)[-1]  # en RenameFile, a donde lo movió
+        if CARPETAS_USUARIO.match(ruta) and ruta.lower().endswith(EXTENSIONES_EJECUTABLES) and not EXTRACCION_EMPAQUETADOR.search(ruta) and ruta not in soltados:
+            soltados.append(ruta)
+    return "Escribió " + _nombrar([_texto(r, 120) for r in soltados], 3, 200, "; ") if soltados else None
+
+
 def _vt_alto(fila):
     """La respuesta de VirusTotal de esa fila si VT_MALICIOSO motores o más marcan el host; None si no.
     Hace al host sospechoso y no malicioso: los umbrales de VirusTotal se midieron para ficheros, no para hosts, así que malicioso solo lo dicen URLhaus y ThreatFox
@@ -209,10 +285,10 @@ def _vt_alto(fila):
 
 
 def riesgo_host(fila):
-    """«malicioso», «sospechoso» o «sin datos» para una fila de analisis.indicadores: lo que deciden para ese host las reglas RED-MALWARE y RED-VT-ALTO («visto antes» es una nota: no pinta)."""
+    """«malicioso», «sospechoso» o «sin datos» para una fila de analisis.indicadores: lo que deciden para ese host las reglas RED-MALWARE, RED-VT-ALTO y RED-FICHADO («visto antes» es una nota: no pinta)."""
     if _dicen(fila, *RED_MALA):
         return "malicioso"
-    return "sospechoso" if _vt_alto(fila) else "sin datos"
+    return "sospechoso" if _vt_alto(fila) or _c2_local(fila) else "sin datos"
 
 
 def servicios_de_riesgo(fila):
@@ -220,7 +296,9 @@ def servicios_de_riesgo(fila):
     nivel = riesgo_host(fila)
     if nivel == "malicioso":
         return [servicio for servicio, _ in _dicen(fila, *RED_MALA)]
-    return ["VirusTotal"] if nivel == "sospechoso" else []
+    if nivel != "sospechoso":
+        return []
+    return (["VirusTotal"] if _vt_alto(fila) else []) + sorted({c["lista"] for c in _c2_local(fila) if isinstance(c.get("lista"), str)})
 
 
 def _hosts_que_dicen(indicadores, servicios, estado):
@@ -277,6 +355,7 @@ REGLAS = (
     ("DEFENDER", "malicioso", "Microsoft Defender lo detecta", _defender),
     ("VT-MALICIOSO", "malicioso", f"VirusTotal: {VT_MALICIOSO} o más motores lo detectan", lambda i, d, ind: _virustotal(i, VT_MALICIOSO)),
     ("RED-MALWARE", "malicioso", "La muestra intentó contactar con un host que URLhaus o ThreatFox dan como malware", _red_malware),
+    ("CAPE-FAMILIA", "malicioso", "CAPEsolo reconoce la familia de malware y saca su configuración", lambda i, d, ind: _firmas_cape(d, FIRMAS_CAPE_FAMILIA)),
     ("YARA", "sospechoso", "Coincide alguna regla de YARA", _yara),
     ("SUPLANTACION", "sospechoso", "Indicios de suplantación", _suplantacion),
     ("EXTENSION", "sospechoso", "La extensión no corresponde al contenido", _extension),
@@ -286,7 +365,13 @@ REGLAS = (
     ("EMBER-ALTO", "sospechoso", "EMBER2024 puntúa por encima del umbral", _ember_alto),
     ("INYECCION", "sospechoso", "La muestra inyectó código en otro proceso (hilo remoto)", _inyeccion),
     ("PERSISTENCIA", "sospechoso", "La muestra dejó una persistencia (ver la guía de limpieza)", _persistencia),
+    ("SUELTA-EJECUTABLE", "sospechoso", "La muestra escribió un ejecutable o un script en una carpeta del usuario (AppData, Temp o ProgramData)", _suelta_ejecutable),
+    ("RED-FICHADO", "sospechoso", "La muestra intentó contactar con un servidor que las listas locales de ThreatFox o URLhaus tienen fichado (el indicador exacto o su IP)", _red_c2),
     ("RED-VT-ALTO", "sospechoso", f"La muestra intentó contactar con un host que {VT_MALICIOSO} o más motores de VirusTotal marcan", _red_vt_alto),
+    ("RED-TUNEL", "sospechoso", "La muestra intentó contactar con un servicio gratuito de túnel o de DNS dinámico (portmap, ngrok, DuckDNS, No-IP…), de los que usan los troyanos de control remoto",
+     _red_tunel),
+    ("CAPE-DESEMPAQUETA", "sospechoso", "CAPEsolo vio a la muestra desempaquetar código en memoria (también lo hacen algunos programas legítimos empaquetados)",
+     lambda i, d, ind: _firmas_cape(d, FIRMAS_CAPE_DESEMPAQUETA)),
     ("VT-UNO", "nota", "VirusTotal: un solo motor lo detecta (medido: rockyou.txt dio 1, un falso positivo)", lambda i, d, ind: _virustotal(i, 1, VT_SOSPECHOSO - 1)),
     ("CIRCL-CONOCIDO", "nota", "CIRCL lo conoce como software publicado (no es lo mismo que legítimo)", _circl_conocido),
     ("INDICIO", "nota", "La muestra abrió otro proceso con permiso para inyectar, sin llegar a crearle un hilo", _indicio_de_inyeccion),
@@ -383,5 +468,16 @@ def decidir(informe, dinamico=None, indicadores=None, estado_dinamico=None, maqu
         if prueba:
             reglas.append({"id": id_, "nivel": nivel, "que": que, "prueba": _texto(prueba)})
     mas_alto = max((r["nivel"] for r in reglas), key=NIVELES.index, default="nota")
+    return {"veredicto": "sin indicios" if mas_alto == "nota" else mas_alto, "reglas": reglas, "no_comprobado": falta}
+
+
+def combinar(*veredictos):
+    """Un veredicto de varios de decidir() sobre el MISMO fichero (el dinámico con Noriben y con CAPEsolo: el motor «ambos»). Una regla cuenta si salta en cualquiera
+    (sin repetir la misma con la misma prueba), el veredicto es el del nivel más alto y «no comprobado» queda solo lo que no comprobó ninguno."""
+    reglas = list({(r["id"], r["prueba"]): r for v in veredictos for r in v["reglas"]}.values())
+    orden = {regla[0]: i for i, regla in enumerate(REGLAS)}
+    reglas.sort(key=lambda r: orden.get(r["id"], len(REGLAS)))  # en el orden de REGLAS, como las da decidir()
+    mas_alto = max((r["nivel"] for r in reglas), key=NIVELES.index, default="nota")
+    falta = [x for x in veredictos[0]["no_comprobado"] if all(x in v["no_comprobado"] for v in veredictos[1:])]
     return {"veredicto": "sin indicios" if mas_alto == "nota" else mas_alto, "reglas": reglas, "no_comprobado": falta}
 

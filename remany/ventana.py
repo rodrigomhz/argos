@@ -25,20 +25,20 @@ import webview
 import webview.util
 from webview.dom import _dnd_state
 
-from remany import DATOS, __version__, actualiza, analisis, ember, enlinea, herramientas, limpieza, mapa, migrar_datos, nombres_de_clave, recomposicion, veredicto
+from remany import DATOS, __version__, actualiza, analisis, ember, enlinea, herramientas, limpieza, mapa, migrar_datos, nombres_de_clave, recomposicion, requisitos, veredicto
 from remany import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 from remany import vm as modulo_vm  # y este por lo mismo que aquel: los dos motores del dinámico se nombran igual
 
 registro = logging.getLogger("remany")
 # remany-ventana.exe no tiene consola (pythonw: sys.stderr puede ser None), así que el registro va a un fichero. Solo lo configura main(): la terminal sigue como estaba
 REGISTRO = DATOS / "remany-ventana.log"
-# Los ajustes de la ventana (por ahora el tema, {"tema": "wii"}): pywebview arranca en modo privado y lo que guarda la página en localStorage se pierde al cerrarla, así que los guarda Python
-AJUSTES = DATOS / "ventana.json"
-TEMAS = ("clasico", "wii")  # los de la página (html[data-tema]); el primero es el de siempre y el que sale si lo guardado no vale
-FONDOS = {"clasico": "#ece9d8", "wii": "#e9e9e9"}  # el --beige de cada tema: el color de la ventana mientras se pinta la página, para que no se vea un destello de otro color
+# El --beige de la página: el color de la ventana mientras se pinta, para que no se vea un destello de otro color. Un solo estilo desde el 2026-11-12
+# (lo pidió Calvo): sin selector de tema ni ventana.json
+FONDO = "#e9e9e9"
 # La página oficial de descarga de WebView2 Runtime (redirige a su versión en el idioma del usuario). Solo se enseña como texto: remAny no abre nada por su cuenta
 URL_WEBVIEW2 = "https://developer.microsoft.com/microsoft-edge/webview2/"
 LIMITE_CLAVE = 256  # caracteres de la contraseña de un zip; la página no es de fiar y no hay motivo para aceptar más
+MOTORES = (*modulo_vm.MOTORES, "ambos")  # los que puede pedir la página; «ambos» = Noriben y después CAPEsolo, con un veredicto de los dos (ver _dinamico)
 LIMITE_QUITAR = 200  # componentes que se pueden pedir quitar de una vez; un zip normal no llega
 LIMITE_NOMBRE = 1024  # caracteres de un nombre de componente (el del zip lo controla el atacante)
 ESPERA_MOSTRAR = 10  # segundos: si «loaded» no ha enseñado la ventana para entonces (la página no cargó), main() la enseña igual
@@ -289,6 +289,7 @@ class Puente:
         self._cancelador = None  # el hilo de cancelar(), que corta lo que haya en marcha (si ya es None, nadie canceló)
         self._dialogo = threading.Lock()  # un solo diálogo abierto a la vez
         self._hilo = None
+        self._motor = "noriben"  # el motor del dinámico que pidió la página en el último «Analizar» (ver analizar)
 
     def version(self):
         return __version__
@@ -296,20 +297,18 @@ class Puente:
     def estado_dinamico(self):
         """Lo que la página necesita para avisar antes de analizar dónde irá el dinámico ("maquina": "vm", "sandbox" o None) y, si no hay ninguna, por qué (los dos motivos)."""
         maquina, _, motivo = elegir_maquina()
-        return {"ok": True, "disponible": maquina is not None, "motivo": motivo, "maquina": maquina}
+        # "capesolo": si se puede elegir CAPEsolo como motor (aceptado, bajado y con la VM); si no, la página no enseña el selector
+        capesolo = maquina == "vm" and actualiza.capesolo_aceptado() and requisitos.capesolo_al_dia()
+        # "tiempos": lo medido en este equipo ({parte: [mediana en s, cuántas medidas]}, ver dinamico.tiempos): la página da con ello el tiempo aproximado
+        return {"ok": True, "disponible": maquina is not None, "motivo": motivo, "maquina": maquina, "capesolo": capesolo, "tiempos": modulo_dinamico.tiempos()}
 
-    def guardar_tema(self, tema):
-        """Guarda en AJUSTES el tema que eligió el usuario, para el próximo arranque. Devuelve {"ok": True} o un rechazo. `tema` lo manda la página: solo vale uno de TEMAS."""
-        if not isinstance(tema, str) or tema not in TEMAS:
-            return rechazo("El tema no es válido")
+    def requisitos(self):
+        """La lista de comprobación (requisitos.lista): qué tiene el equipo y, de lo que falta, qué hacer. La página enseña solo lo que falta."""
         try:
-            AJUSTES.parent.mkdir(parents=True, exist_ok=True)
-            # ponytail: se escribe en el sitio; si el proceso muere a mitad queda un JSON roto, que tema_guardado() lee como «clasico». Mejorar: escribir a un temporal y reemplazar
-            AJUSTES.write_text(json.dumps({"tema": tema}), encoding="utf-8")
-        except OSError:
-            registro.exception("no se pudo guardar el tema en %s", AJUSTES)
-            return rechazo("No se pudo guardar el tema")
-        return {"ok": True}
+            return {"ok": True, "filas": requisitos.lista()}
+        except Exception:
+            registro.exception("no se pudo hacer la lista de comprobación")
+            return rechazo("No se pudo comprobar qué falta")
 
     def elegir(self):
         """Abre el diálogo nativo de Windows y fija el fichero que el usuario elija. No devuelve nada: la página se entera por el aviso «elegido»."""
@@ -327,14 +326,15 @@ class Puente:
         if elegidos:  # None si el usuario cancela
             self._fijar(elegidos[0])
 
-    def analizar(self, clave="", sin_red=False, dinamico=False, tiempo=modulo_dinamico.TIEMPO):
+    def analizar(self, clave="", sin_red=False, dinamico=False, tiempo=modulo_dinamico.TIEMPO, motor="noriben"):
         """Analiza el fichero elegido en un hilo aparte, avisando a la página parte a parte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}.
 
         Con dinamico, tras el análisis estático lo ejecuta además en una máquina aislada, `tiempo` segundos: la VM de VMware si la hay y, si no, un Espacio aislado de Windows
         (elegir_maquina); la página se entera por los mensajes «dinamico», que dicen en cuál ("maquina"). Si el equipo no tiene ninguna de las dos (o sus herramientas), no se
         ejecuta nada: el mensaje final es la fase «no_disponible» con los dos motivos, que no es un error.
+        motor: quién ejecuta y vigila la muestra, «noriben» o «capesolo» (solo en la VM; la página solo lo ofrece si estado_dinamico() dice "capesolo": True).
         """
-        # Los cuatro argumentos vienen de la página
+        # Los cinco argumentos vienen de la página
         if not isinstance(clave, str) or len(clave) > LIMITE_CLAVE:
             return rechazo(f"La contraseña tiene que ser un texto de {LIMITE_CLAVE} caracteres como máximo")
         if not isinstance(sin_red, bool):
@@ -344,12 +344,15 @@ class Puente:
         # type(...) is int: un bool es un int (True llegaría como 1 segundo), y un float de JSON no es un número de segundos entero
         if type(tiempo) is not int or not modulo_dinamico.TIEMPO_MINIMO <= tiempo <= modulo_dinamico.TIEMPO_MAXIMO:
             return rechazo(f"El tiempo del análisis dinámico tiene que ser un número entero de segundos entre {modulo_dinamico.TIEMPO_MINIMO} y {modulo_dinamico.TIEMPO_MAXIMO}")
+        if not isinstance(motor, str) or motor not in MOTORES:
+            return rechazo("El motor del análisis dinámico no es válido")
         with self._cerrojo:
             if self._ocupado:
                 return rechazo("Ya hay una tarea en marcha")
             if self._elegido is None:
                 return rechazo("No hay ningún fichero elegido")
             self._ocupado = self._analizando = True
+            self._motor = motor  # lo lee _dinamico: el mismo hilo, tras el estático
             self._cancelado.clear()
             self._cancelador = None
             ruta = self._elegido
@@ -474,8 +477,10 @@ class Puente:
             self._enviar({"tipo": "inicio", "partes": list(PARTES)})
             # Con dinámico, capa (la parte lenta) se deja aparte: el informe sale y la máquina aislada arranca sin esperarla, y corre a la vez en otro hilo
             aparte = [] if dinamico else None
+            inicio = time.monotonic()
             informes = list(analisis.informes(ruta, clave, sin_red, avisar=self._avisar, capa_aparte=aparte))  # se guardan: el dinámico recalcula el veredicto con el estático
             self._sin_cancelar()  # una cancelación posterior a la última parte también descarta el informe, mientras la página no lo haya visto
+            modulo_dinamico.apuntar_tiempo("estatico", time.monotonic() - inicio)  # para el «tiempo aproximado» (estado_dinamico): con dinámico, sin capa, que va a la vez
             final = {"tipo": "terminado", "ficheros": len(informes)}
             if dinamico:
                 capa = threading.Thread(target=self._capa_aparte, args=(aparte,), name="remany-capa", daemon=True)
@@ -583,22 +588,39 @@ class Puente:
             if clave is not None and len(informes) != 1:  # analiza.py (el del invitado) ejecuta UN fichero: con varios no sabría cuál
                 return {"tipo": "dinamico", "fase": "error", "maquina": maquina,
                         "texto": f"No se lanzó el análisis dinámico: el zip trae {len(informes)} ficheros y solo se admite uno"}
-            resultado = motor.analizar(ruta, clave, tiempo, aviso=lambda fase: self._avisar_dinamico(fase, maquina))
-            carpeta = resultado["resultados"]
-            if resultado["estado"] == "cancelado" or self._cancelado.is_set():
-                return self._dinamico_cancelado(carpeta, maquina)
-            informe = modulo_dinamico.informe(carpeta)  # la carpeta de la VM trae lo mismo que la del Espacio aislado: las dos las llena el mismo script del invitado
-            indicadores = self._indicadores(informe, sin_red)
-            if self._cancelado.is_set():  # los indicadores consultan servicios en línea y pueden tardar: si se canceló mientras, no se sigue con el veredicto
-                return self._dinamico_cancelado(carpeta, maquina)
+            # «ambos»: Noriben y después CAPEsolo, cada uno desde su instantánea limpia (a la vez se ensuciarían el uno al otro); el veredicto junta los dos
+            motores = ("noriben", "capesolo") if self._motor == "ambos" else (self._motor,)
+            if "capesolo" in motores and maquina != "vm":
+                return {"tipo": "dinamico", "fase": "error", "maquina": maquina, "texto": "CAPEsolo solo va en la VM de VMware, y este equipo no la tiene lista"}
+            hechos = []  # (resultado, carpeta, informe, indicadores) de cada motor
+            for nombre_motor in motores:
+                inicio = time.monotonic()
+                resultado = motor.analizar(ruta, clave, tiempo, aviso=lambda fase: self._avisar_dinamico(fase, maquina),
+                                           **({} if nombre_motor == "noriben" else {"motor": nombre_motor}))
+                carpeta = resultado["resultados"]
+                if resultado["estado"] == "cancelado" or self._cancelado.is_set():
+                    return self._dinamico_cancelado(carpeta, maquina)
+                if resultado["estado"] == "ok" and not resultado.get("capesolo_instalado"):  # la vez que instala CAPEsolo no vale para estimar las siguientes
+                    modulo_dinamico.apuntar_tiempo(f"{maquina}:{nombre_motor}", time.monotonic() - inicio - tiempo)
+                informe = modulo_dinamico.informe(carpeta)  # la carpeta de la VM trae lo mismo que la del Espacio aislado: las dos las llena el mismo script del invitado
+                indicadores = self._indicadores(informe, sin_red)
+                if self._cancelado.is_set():  # los indicadores consultan servicios en línea y pueden tardar: si se canceló mientras, no se sigue con el veredicto
+                    return self._dinamico_cancelado(carpeta, maquina)
+                hechos.append((resultado, carpeta, informe, indicadores))
             esperar_capa()  # el veredicto final lleva capa: con un ejecutable grande puede tardar más que el dinámico, y se la espera aquí
             if self._cancelado.is_set():
-                return self._dinamico_cancelado(carpeta, maquina)
-            veredicto_fichero = self._veredicto(informes[0], informe, indicadores, resultado["estado"], resultado.get("maquina"), resultado.get("red_falsa"))
-            # estado es nuestro; motivo, carpeta e informe vienen de la carpeta de resultados, que la ha podido escribir la muestra: la página los trata como texto no fiable
-            return {"tipo": "dinamico", "fase": "fin", "maquina": maquina, "estado": resultado["estado"], "motivo": resultado["motivo"], "carpeta": str(carpeta),
-                    "informe": informe, "indicadores": indicadores, "limpieza": self._guia(informe), "veredicto": veredicto_fichero,
-                    "mapa": self._mapa(informe, indicadores, veredicto_fichero)}
+                return self._dinamico_cancelado(hechos[-1][1], maquina)
+            partes = []
+            for resultado, carpeta, informe, indicadores in hechos:
+                veredicto_fichero = self._veredicto(informes[0], informe, indicadores, resultado["estado"], resultado.get("maquina"), resultado.get("red_falsa"))
+                # estado es nuestro; motivo, carpeta e informe vienen de la carpeta de resultados, que la ha podido escribir la muestra: la página los trata como texto no fiable
+                partes.append({"estado": resultado["estado"], "motivo": resultado["motivo"], "carpeta": str(carpeta), "informe": informe, "indicadores": indicadores,
+                               "limpieza": self._guia(informe), "veredicto": veredicto_fichero, "mapa": self._mapa(informe, indicadores, veredicto_fichero)})
+            fin = {"tipo": "dinamico", "fase": "fin", "maquina": maquina, **partes[0]}
+            if len(partes) == 2:  # «ambos»: lo de CAPEsolo va aparte, en "capesolo", y el veredicto del fichero es el de los dos juntos
+                vistos = [p["veredicto"] for p in partes if p["veredicto"]]
+                fin.update(capesolo=partes[1], veredicto=veredicto.combinar(*vistos) if vistos else None)
+            return fin
         except (modulo_dinamico.ErrorDinamico, modulo_vm.ErrorVM) as error:  # su texto es para el usuario
             return {"tipo": "dinamico", "fase": "error", "texto": str(error), "maquina": maquina}
         except Exception:  # la traza al registro; a la página, un error genérico
@@ -698,20 +720,10 @@ class Puente:
         self._ventana.dom.get_element("#zona").on("drop", self._soltar)
 
 
-def tema_guardado():
-    """El tema de AJUSTES; «clasico» si el fichero no existe, está roto o dice cualquier otra cosa (nunca lanza)."""
-    try:
-        with AJUSTES.open("rb") as fichero:
-            tema = json.loads(fichero.read(1024)).get("tema")  # el fichero mide unos 15 bytes: lo que pase de 1 KB no es suyo (queda cortado, y un JSON cortado no vale)
-    except (OSError, ValueError, AttributeError, RecursionError):  # sin fichero o ilegible; ValueError: no era JSON ni UTF-8; AttributeError: era JSON, pero no un objeto; RecursionError: anidado sin fin
-        return TEMAS[0]
-    return tema if isinstance(tema, str) and tema in TEMAS else TEMAS[0]
-
-
-def pagina(tema=TEMAS[0]):
-    """El HTML de ventana.html con un nonce nuevo para la CSP (solo el script y el estilo que lo llevan se ejecutan) y el tema ya puesto, para que la ventana salga con él y sin parpadeo."""
+def pagina():
+    """El HTML de ventana.html con un nonce nuevo para la CSP (solo el script y el estilo que lo llevan se ejecutan)."""
     html = files("remany").joinpath("ventana.html").read_text(encoding="utf-8")
-    return html.replace("__NONCE__", secrets.token_urlsafe(16)).replace("__TEMA__", tema if tema in TEMAS else TEMAS[0])
+    return html.replace("__NONCE__", secrets.token_urlsafe(16))
 
 
 def precalentar():
@@ -740,9 +752,8 @@ def main(func=None, **opciones):
     # La ventana se crea oculta y se muestra al cargar, después de poner el icono: si se muestra antes, Windows usa el icono de python.exe en la barra de tareas.
     oculto = bool(opciones.pop("hidden", False))
     # text_select=True: si no, pywebview mete un <style> sin nonce para impedir seleccionar texto y la CSP lo bloquea; además hay que poder copiar una huella
-    # background_color: el fondo del tema guardado, para que al abrir (o al cambiar de tamaño) no se vea un destello blanco ni de otro color antes de pintarla
-    tema = tema_guardado()
-    ventana = webview.create_window(TITULO, html=pagina(tema), width=900, height=640, min_size=(560, 420), text_select=True, background_color=FONDOS[tema], hidden=True, **opciones)
+    # background_color: el fondo de la página, para que al abrir (o al cambiar de tamaño) no se vea un destello blanco ni de otro color antes de pintarla
+    ventana = webview.create_window(TITULO, html=pagina(), width=900, height=640, min_size=(560, 420), text_select=True, background_color=FONDO, hidden=True, **opciones)
     puente = Puente(ventana)
     vigilar_soltados()
     ventana.events.loaded += puente._registrar_soltar
@@ -822,7 +833,7 @@ def main(func=None, **opciones):
     # expose() y no js_api=Puente(): con js_api pywebview solo oculta a la página los nombres con «_», pero cuando le llega un mensaje busca el nombre con getattr
     # sin filtrar (webview/util.py, js_bridge_call). Medido en 6.2.1: una página que manda el mensaje en bruto (chrome.webview.postMessage) llama a un método «_privado»
     # y hasta a «version.__globals__.update(...)», que le cambia las variables del módulo. Con expose() el nombre se busca exacto entre los expuestos y ahí acaba.
-    ventana.expose(*map(sin_trazas, (puente.actualizar, puente.analizar, puente.cancelar, puente.elegir, puente.estado_dinamico, puente.guardar_tema, puente.recomponer, puente.version)))
+    ventana.expose(*map(sin_trazas, (puente.actualizar, puente.analizar, puente.cancelar, puente.elegir, puente.estado_dinamico, puente.recomponer, puente.requisitos, puente.version)))
     # ponytail: parche de webview.util.js_bridge_call, que es interno de pywebview 6.x (pyproject lo limita a <7). Tiene que hacerse antes de webview.start(): edgechromium.py:25
     # lo importa por su nombre al cargarse, dentro de start(). Si pywebview cambia, el test de la ventana real (parámetros «null» y «5») lo canta. Mejorar: arreglarlo en pywebview
     if not hasattr(webview.util.js_bridge_call, "__wrapped__"):

@@ -31,6 +31,12 @@ MARGEN_NORIBEN = 240  # s por encima de esa cuenta: pararlo, convertir el PML a 
 # Lo que se hace con cada clave de config.json (si falta o no es de ese tipo, se dice antes de empezar y no a mitad de la ejecución).
 # clave puede ser null: la muestra no es un zip con contraseña y se copia tal cual en vez de descomprimirse
 CLAVES = {"muestra": str, "clave": (str, type(None)), "tiempo": int, "herramientas": str, "trabajo": str, "desechable": bool}
+MOTORES = ("noriben", "capesolo")  # «motor» (opcional, por defecto noriben): capesolo solo en la instantánea de la VM que lo tiene instalado (vm.preparar_capesolo)
+# CAPEsolo (CAPESandbox/CAPEsolo, sin licencia declarada: lo baja el usuario si lo acepta) en su modo sin interfaz. Copia la muestra a su carpeta, la lanza y deja ahí report.json
+CAPESOLO = Path(r"C:\Python312\Scripts\CAPEsolo.exe")
+INFORME_CAPESOLO = Path(r"C:\Users\Public\CAPEsolo\analysis\report.json")
+MARGEN_CAPESOLO = 600  # s por encima del tiempo pedido: CAPEsolo procesa al acabar (medido: 98 s en total con notepad.exe y 60 s)
+TOPE_CAPESOLO = 2000  # entradas de cada lista que se guardan de su informe; sus llamadas a la API (calls) no se guardan: son la parte grande
 
 # ETW: sesión de logman con estos 4 proveedores (fichero -pf: «logman create trace» solo admite un -p) y palabra clave 0x30 en Kernel-Process (proceso e hilo)
 PROVEEDORES_ETW = (
@@ -93,7 +99,44 @@ def leer_config(entrada):
         if clave not in config or not isinstance(config[clave], tipos):  # config.get daría None a una clave que falta, y «clave» admite None
             nombres = " o ".join(t.__name__ for t in (tipos if isinstance(tipos, tuple) else (tipos,)))
             raise Fallo(f"config.json: falta «{clave}» o no es de tipo {nombres}")
+    if config.get("motor", "noriben") not in MOTORES:
+        raise Fallo(f"config.json: «motor» tiene que ser {' o '.join(MOTORES)}")
     return config
+
+
+def reducir_capesolo(informe):
+    """De report.json de CAPEsolo, lo que lee remAny (dinamico._de_capesolo): procesos sin sus llamadas, eventos (enhanced), red y firmas, cada lista con tope."""
+    def lista(valor):
+        return valor[:TOPE_CAPESOLO] if isinstance(valor, list) else []
+
+    comportamiento = informe.get("behavior") if isinstance(informe.get("behavior"), dict) else {}
+    red = informe.get("network") if isinstance(informe.get("network"), dict) else {}
+    procesos = [{**{k: p.get(k) for k in ("process_id", "parent_id", "process_name", "module_path")},
+                 "orden": (p.get("environ") or {}).get("CommandLine") if isinstance(p.get("environ"), dict) else None}
+                for p in lista(comportamiento.get("processes")) if isinstance(p, dict)]
+    return {"procesos": procesos, "eventos": lista(comportamiento.get("enhanced")), "red": {k: lista(red.get(k)) for k in ("dns", "tcp", "udp", "http")},
+            "firmas": [{k: f.get(k) for k in ("name", "description", "severity")} for f in lista(informe.get("signatures")) if isinstance(f, dict)]}
+
+
+def ejecutar_capesolo(muestra, tiempo, consola, resultados):
+    """CAPEsolo --headless-analyze sobre la muestra; su informe reducido va a resultados\\capesolo.json y lo que escribe por consola, a capesolo-salida.txt. Devuelve su código."""
+    marca(consola, "CAPEsolo lanzado")
+    try:
+        r = subprocess.run([str(CAPESOLO), "--headless-analyze", str(muestra), "--timeout", str(tiempo), "--enforce-timeout", "--headless-json"],
+                           capture_output=True, text=True, errors="replace", timeout=tiempo + MARGEN_CAPESOLO)
+        codigo, salida = r.returncode, r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        codigo, salida = None, f"CAPEsolo no terminó en {tiempo + MARGEN_CAPESOLO} s"
+    (resultados / "capesolo-salida.txt").write_text(salida[:20000], encoding="utf-8")  # el principio: job_id y state; detrás repite el informe entero
+    if INFORME_CAPESOLO.with_name("analysis.log").is_file():  # su registro (inyección, paquete): la VM vuelve a «limpia» y sin él no se sabe por qué no vio nada
+        shutil.copyfile(INFORME_CAPESOLO.with_name("analysis.log"), resultados / "capesolo-analysis.log")
+    if INFORME_CAPESOLO.is_file():
+        reducido = reducir_capesolo(json.loads(INFORME_CAPESOLO.read_text(encoding="utf-8", errors="replace")))
+        (resultados / "capesolo.json").write_text(json.dumps(reducido, ensure_ascii=False), encoding="utf-8")
+        # Sin ningún proceso, su monitor no se enganchó a la muestra (2026-11-12, con dos instaladores): el informe no dice qué hizo y no vale como «sin indicios»
+        if codigo == 0 and not reducido["procesos"]:
+            raise Fallo("CAPEsolo no vio ningún proceso de la muestra: su monitor no se enganchó y su informe no dice qué hizo (está en capesolo-analysis.log)")
+    return codigo
 
 
 def aceptar_eula():
@@ -321,18 +364,23 @@ def fijar_puerta():
     """Entrada ARP fija para la puerta de enlace de la ruta por defecto. En el segmento aislado nadie la contesta y, sin eso, lo que va a una IP de fuera no llega
     a salir: FakeNet-NG apuntaba «Failed calling GetBestInterface» e ICMP «host inalcanzable», y no veía ni una petición; con ella, sí (medido en la VM el
     2026-11-03). Devuelve lo que pasó, para consola.txt; nunca lanza."""
-    orden = ("$r = Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction Stop | Select-Object -First 1; "
-             "Remove-NetNeighbor -IPAddress $r.NextHop -Confirm:$false -ErrorAction SilentlyContinue; "
-             f"New-NetNeighbor -IPAddress $r.NextHop -InterfaceIndex $r.ifIndex -LinkLayerAddress {FAKENET_MAC_PUERTA} -State Permanent -ErrorAction Stop | Out-Null; "
-             "$r.NextHop")
+    hecho, texto = _powershell("$r = Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction Stop | Select-Object -First 1; "
+                               "Remove-NetNeighbor -IPAddress $r.NextHop -Confirm:$false -ErrorAction SilentlyContinue; "
+                               f"New-NetNeighbor -IPAddress $r.NextHop -InterfaceIndex $r.ifIndex -LinkLayerAddress {FAKENET_MAC_PUERTA} -State Permanent -ErrorAction Stop | Out-Null; "
+                               "$r.NextHop")
+    return f"ARP fijo para la puerta de enlace {texto[:60]}" if hecho else f"sin ARP fijo para la puerta de enlace: {texto}"
+
+
+def _powershell(orden):
+    """(True, lo que escribió) o (False, el motivo, en una línea) de una orden del PowerShell de System32; nunca lanza."""
     try:
         r = subprocess.run([str(SISTEMA32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", orden],
                            capture_output=True, text=True, errors="replace", timeout=60)
     except (OSError, subprocess.TimeoutExpired) as error:
-        return f"sin ARP fijo para la puerta de enlace: {error}"
+        return False, str(error)
     if r.returncode != 0:
-        return f"sin ARP fijo para la puerta de enlace: {' '.join((r.stderr or r.stdout).split())[:200]}"
-    return f"ARP fijo para la puerta de enlace {r.stdout.strip()[:60]}"
+        return False, " ".join((r.stderr or r.stdout).split())[:200]
+    return True, r.stdout.strip()
 
 
 def iniciar_fakenet(herramientas, trabajo):
@@ -419,6 +467,8 @@ def analizar(config, entrada, resultados):
     # FakeNet-NG solo si lo pide el lanzador (la VM, que tiene la tarjeta del segmento aislado) en una máquina desechable: cambia la red de toda la máquina.
     # Si no arranca, el análisis sigue como sin él: la muestra no recibe respuestas, y el motivo queda en consola.txt
     fakenet = None
+    capesolo = config.get("motor", "noriben") == "capesolo"
+    motor = "CAPEsolo" if capesolo else "Noriben"
     if config["desechable"] and config.get("red_falsa") is True:
         marca(consola, fijar_puerta())
         try:
@@ -430,16 +480,23 @@ def analizar(config, entrada, resultados):
     error_etw = iniciar_etw(trabajo) if config["desechable"] else "no se graba ETW fuera de una máquina desechable"
     marca(consola, "ETW iniciado" if error_etw is None else "ETW no iniciado")
     try:
-        codigo = ejecutar_noriben(herramientas, muestra, config["tiempo"], trabajo, salida)  # apunta «Noriben lanzado» justo antes de lanzarlo
-    finally:  # también si Noriben falla o se cuelga: lo que haya llegado a escribir ayuda a ver qué pasó
-        ultima = ultima_linea(consola)  # antes de que ETW anote nada ahí: es el motivo si Noriben falló
-        marca(consola, "Noriben terminado")
+        if capesolo:  # el mismo ETW y la misma red falsa alrededor; solo cambia quién ejecuta y vigila la muestra
+            codigo = ejecutar_capesolo(muestra, config["tiempo"], consola, resultados)
+        else:
+            codigo = ejecutar_noriben(herramientas, muestra, config["tiempo"], trabajo, salida)  # apunta «Noriben lanzado» justo antes de lanzarlo
+    finally:  # también si el motor falla o se cuelga: lo que haya llegado a escribir ayuda a ver qué pasó
+        ultima = ultima_linea(consola)  # antes de que ETW anote nada ahí: es el motivo si el motor falló
+        marca(consola, f"{motor} terminado")
         parar_etw(trabajo, resultados, error_etw)
         if fakenet:
             marca(consola, parar_fakenet(fakenet, trabajo, resultados))
         copiar_registros(salida, trabajo / "consola.txt", resultados)
     if codigo != 0:
-        raise Fallo(f"Noriben terminó con código {codigo}: {ultima}")
+        raise Fallo(f"{motor} terminó con código {codigo}: {ultima}")
+    if capesolo:
+        if not (resultados / "capesolo.json").is_file():
+            raise Fallo("CAPEsolo terminó sin dejar su informe (report.json)")
+        return
     if not list(resultados.glob("Noriben_*.txt")):
         raise Fallo("Noriben terminó sin dejar su informe de texto")
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" data-tema="__TEMA__">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <!-- Sin red ni nada externo: solo corre el script y se aplica el estilo que llevan el nonce de abajo (ventana.py pone uno nuevo en cada arranque), así que un script o un estilo
@@ -65,8 +65,6 @@
   .barra-superior { flex: none; display: flex; align-items: center; gap: 10px; padding: 5px 12px; border-bottom: 1px solid var(--borde-grupo); background: var(--grupo); }
   .barra-superior .marca { display: flex; align-items: center; gap: 7px; color: var(--titulo-grupo); font: 700 13px var(--fuente-titulo); }
   .barra-superior .marca .logo-marca { width: 24px; height: 24px; color: var(--titulo-grupo); }
-  .barra-superior .tema { display: flex; align-items: center; gap: 5px; margin-left: 18px; }
-  .barra-superior .tema label { color: var(--apagado); }
   .cuerpo { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 6px; overflow: auto; }
   /* Sin informe todavía y en la pestaña Analizar, la zona de soltar va grande y centrada. En la pestaña Recomponer no: el panel de recomposición necesita sitio (centrado y con más alto que la ventana, se cortaría por arriba) */
   .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) { justify-content: center; justify-content: safe center; } /* safe: si no cabe, se alinea arriba y se desplaza (centrado se corta por arriba y las pestañas no se alcanzan); la línea de antes es por si el motor no lo entiende */
@@ -98,6 +96,17 @@
   button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px #fff0cf, inset 0 0 0 2px var(--resalte); }
   button:active:not(:disabled) { padding: 4px 13px 2px 15px; background: linear-gradient(#cdcac3, #e3e3db 20%, #e5e5de); box-shadow: inset 1px 1px 2px rgba(0, 0, 0, .3); }
   button.principal { font-weight: 700; box-shadow: inset 0 0 0 2px #7ba2e7; } /* el botón por defecto lleva un borde azul por dentro */
+  #requisitos { max-width: min(640px, 90vw); padding: 12px 16px; border: 1px solid var(--borde-grupo); border-radius: 4px; background: var(--grupo); }
+  #requisitos::backdrop { background: rgba(0, 0, 0, .35); }
+  #requisitos h2 { margin: 0 0 6px; font-size: 1.1em; }
+  #requisitos ul { margin: 8px 0 12px; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .requisito-falta { color: #a4262c; }
+  .cuerpo.modo-info #zona > fieldset, .cuerpo.modo-info #actualizacion { display: none; } /* la pestaña Info no es de ningún fichero */
+  #info { display: flex; flex-direction: column; gap: 10px; }
+  #info[hidden] { display: none; }
+  .info-lista { margin: 4px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+  #info p { margin: 4px 0; }
+  html:root #requisitos { border-radius: 10px; }
   button.principal:hover:not(:disabled) { box-shadow: inset 0 0 0 1px #fff0cf, inset 0 0 0 2px var(--resalte); }
   button.principal:active:not(:disabled) { box-shadow: inset 1px 1px 2px rgba(0, 0, 0, .3); }
   button:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
@@ -199,8 +208,8 @@
   .mapa .flecha.tipo-lanza .trazo { stroke: var(--mapa-lanza); } .mapa .flecha.tipo-lanza .punta { fill: var(--mapa-lanza); }
   .mapa .flecha.tipo-inyecta .trazo { stroke-width: 2; stroke-dasharray: 7 4; } /* inyección: discontinua, en rojo */
   .mapa .flecha.tipo-indicio .trazo { stroke-width: 2.2; stroke-dasharray: 1.5 4.5; stroke-linecap: round; } /* indicio (una apertura sospechosa): punteada */
-  html[data-tema="wii"] .mapa .nodo rect { rx: 9px; }
-  html[data-tema="wii"] .mapa-caja { border-radius: 10px; }
+  html:root .mapa .nodo rect { rx: 9px; }
+  html:root .mapa-caja { border-radius: 10px; }
   .mapa-leyenda { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 16px; margin-top: 4px; color: #333; }
   .mapa-leyenda > span { display: inline-flex; align-items: center; gap: 5px; }
   .mapa-leyenda svg { flex: none; }
@@ -345,11 +354,9 @@
   ::-webkit-scrollbar-button:single-button:horizontal:decrement { background: conic-gradient(from 45deg at 100% 50%, #4d6185 90deg, transparent 0) 4px 3px / 4px 8px no-repeat, linear-gradient(#cadafd, #a3b9f1); }
   ::-webkit-scrollbar-button:single-button:horizontal:increment { background: conic-gradient(from 225deg at 0 50%, #4d6185 90deg, transparent 0) 5px 3px / 4px 8px no-repeat, linear-gradient(#cadafd, #a3b9f1); }
 
-  /* Tema Wii: canales claros, tarjetas redondeadas, brillo y cian. Sin imágenes: todo es CSS para que la CSP siga cerrada. */
-  .estado-barra .tema { flex: none; display: flex; align-items: center; gap: 5px; border-left: 1px solid #c5c2b2; box-shadow: -1px 0 #fff; }
-  .estado-barra .tema label { color: var(--apagado); }
-  #tema { font: inherit; padding: 1px 3px; border: 1px solid var(--campo); border-radius: 0; color: #000; background: #fff; }
-  html[data-tema="wii"] {
+  /* El estilo de la ventana, encima de la base de arriba: canales claros, tarjetas redondeadas, brillo y cian. Fijo desde el 2026-11-12, sin selector de tema.
+     «html:root» pesa lo mismo que el selector con el que se elegía, así que sigue ganando a la base igual que antes. Sin imágenes: todo es CSS para que la CSP siga cerrada. */
+  html:root {
     --beige: #e9e9e9;
     --grupo: #f7f7f7;
     --borde-grupo: #c9c9c9;
@@ -372,25 +379,25 @@
     --fuente: "Segoe UI", "Trebuchet MS", sans-serif;
     --fuente-titulo: "Trebuchet MS", "Segoe UI", sans-serif;
   }
-  html[data-tema="wii"] body {
+  html:root body {
     color: #4d4d4d;
     font-size: 13px;
     background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .45) 0 1px, transparent 1px 3px), linear-gradient(#ececec, #e5e5e5);
   }
-  html[data-tema="wii"] .ventana { background: transparent; }
-  html[data-tema="wii"] .barra-superior { padding: 8px 20px 0; border-bottom: 0; background: transparent; }
-  html[data-tema="wii"] .barra-superior .marca { color: #4d4d4d; }
-  html[data-tema="wii"] .barra-superior .marca .logo-marca { color: #202020; }
-  html[data-tema="wii"] .cuerpo { padding: 18px 20px 10px; gap: 14px; }
-  html[data-tema="wii"] fieldset {
+  html:root .ventana { background: transparent; }
+  html:root .barra-superior { padding: 8px 20px 0; border-bottom: 0; background: transparent; }
+  html:root .barra-superior .marca { color: #4d4d4d; }
+  html:root .barra-superior .marca .logo-marca { color: #202020; }
+  html:root .cuerpo { padding: 18px 20px 10px; gap: 14px; }
+  html:root fieldset {
     padding: 14px 16px 16px;
     border: 1px solid #c9c9c9;
     border-radius: 18px;
     background: linear-gradient(#fdfdfd, #ededed);
     box-shadow: 0 5px 0 #cfcfcf, 0 9px 20px rgba(0, 0, 0, .12), inset 0 1px #fff;
   }
-  html[data-tema="wii"] legend { padding: 0 8px; color: #4d4d4d; font-weight: 700; }
-  html[data-tema="wii"] .caja-soltar {
+  html:root legend { padding: 0 8px; color: #4d4d4d; font-weight: 700; }
+  html:root .caja-soltar {
     min-height: 82px;
     padding: 16px;
     border: 1px solid #bdbdbd;
@@ -402,13 +409,13 @@
     font-weight: 600;
     transition: background .15s, color .15s, box-shadow .15s;
   }
-  html[data-tema="wii"] #zona.sobre .caja-soltar {
+  html:root #zona.sobre .caja-soltar {
     color: #2fb9dd;
     background: linear-gradient(#fff, #f1f1f1);
     border-color: #39c6e7;
     box-shadow: 0 0 0 4px rgba(57, 198, 231, .25), inset 0 1px #fff, 0 3px 0 #b5b5b5;
   }
-  html[data-tema="wii"] button {
+  html:root button {
     min-height: 30px;
     padding: 6px 18px;
     border: 2px solid #39c6e7;
@@ -420,47 +427,45 @@
     text-shadow: 0 1px #fff;
     transition: box-shadow .15s, transform .1s;
   }
-  html[data-tema="wii"] button:hover:not(:disabled) { box-shadow: 0 0 0 4px rgba(57, 198, 231, .25), inset 0 1px #fff, 0 3px 0 #b8b8b8, 0 6px 14px rgba(0, 0, 0, .14); }
-  html[data-tema="wii"] button:active:not(:disabled) { transform: translateY(2px); padding: 6px 18px; box-shadow: inset 0 2px 3px rgba(0, 0, 0, .15), 0 1px 0 #b8b8b8; }
-  html[data-tema="wii"] button.principal { border-color: #f28a1e; box-shadow: 0 0 0 4px rgba(242, 138, 30, .16), inset 0 1px #fff, 0 3px 0 #b8b8b8, 0 6px 14px rgba(0, 0, 0, .14); }
-  html[data-tema="wii"] button.principal:hover:not(:disabled) { box-shadow: 0 0 0 5px rgba(242, 138, 30, .25), inset 0 1px #fff, 0 3px 0 #b8b8b8, 0 6px 14px rgba(0, 0, 0, .14); }
-  html[data-tema="wii"] button:disabled { color: #aaa; border-color: #d0d0d0; background: #e5e5e5; box-shadow: none; }
-  html[data-tema="wii"] button:focus-visible { outline: 2px solid #39c6e7; outline-offset: 2px; }
-  html[data-tema="wii"] input[type="password"], html[data-tema="wii"] input[type="number"] {
+  html:root button:hover:not(:disabled) { box-shadow: 0 0 0 4px rgba(57, 198, 231, .25), inset 0 1px #fff, 0 3px 0 #b8b8b8, 0 6px 14px rgba(0, 0, 0, .14); }
+  html:root button:active:not(:disabled) { transform: translateY(2px); padding: 6px 18px; box-shadow: inset 0 2px 3px rgba(0, 0, 0, .15), 0 1px 0 #b8b8b8; }
+  html:root button.principal { border-color: #f28a1e; box-shadow: 0 0 0 4px rgba(242, 138, 30, .16), inset 0 1px #fff, 0 3px 0 #b8b8b8, 0 6px 14px rgba(0, 0, 0, .14); }
+  html:root button.principal:hover:not(:disabled) { box-shadow: 0 0 0 5px rgba(242, 138, 30, .25), inset 0 1px #fff, 0 3px 0 #b8b8b8, 0 6px 14px rgba(0, 0, 0, .14); }
+  html:root button:disabled { color: #aaa; border-color: #d0d0d0; background: #e5e5e5; box-shadow: none; }
+  html:root button:focus-visible { outline: 2px solid #39c6e7; outline-offset: 2px; }
+  html:root input[type="password"], html:root input[type="number"] {
     padding: 5px 10px;
     border: 1px solid #bdbdbd;
     border-radius: 10px;
     background: #fff;
     box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08);
   }
-  html[data-tema="wii"] input[type="password"]:focus-visible, html[data-tema="wii"] input[type="number"]:focus-visible { outline: 2px solid #39c6e7; outline-offset: 1px; }
-  html[data-tema="wii"] .casilla input { border-color: #b5b5b5; border-radius: 6px; background: #fff; }
-  html[data-tema="wii"] .casilla input:checked { border-color: #39c6e7; box-shadow: 0 0 0 2px rgba(57, 198, 231, .2); }
-  html[data-tema="wii"] .casilla input:checked::after { border-color: #2fb9dd; }
-  html[data-tema="wii"] .barra, html[data-tema="wii"] .pista-ember { border-color: #bdbdbd; border-radius: 999px; background: #fff; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08); }
-  html[data-tema="wii"] .relleno { border-radius: 999px; background: repeating-linear-gradient(90deg, transparent 0 8px, rgba(255, 255, 255, .7) 8px 10px), linear-gradient(#b9f2ff, #39c6e7 55%, #1a9fc4); }
-  html[data-tema="wii"] #pestanas, html[data-tema="wii"] #modos { gap: 4px; padding: 0 6px; }
-  html[data-tema="wii"] button.pestana { margin: 3px 0 0; padding: 6px 14px; border: 1px solid #c9c9c9; border-bottom: 0; border-radius: 14px 14px 0 0; background: linear-gradient(#f7f7f7, #dedede); color: #555; box-shadow: inset 0 1px #fff; }
-  html[data-tema="wii"] button.pestana:hover:not(:disabled):not([aria-selected="true"]) { box-shadow: inset 0 3px 0 #39c6e7; }
-  html[data-tema="wii"] button.pestana[aria-selected="true"] { margin: 0 0 -1px; padding: 8px 14px; background: #fff; color: #3b3b3b; box-shadow: inset 0 4px 0 #f28a1e; }
-  html[data-tema="wii"] button.pestana:disabled { color: #aaa; } /* Recomponer sin fichero, o las dos durante una tarea: la regla de arriba pisa el gris de button:disabled */
-  html[data-tema="wii"] #paneles { padding: 14px; border: 1px solid #c9c9c9; border-radius: 0 16px 16px 16px; background: linear-gradient(#fff, #f2f2f2); box-shadow: inset 0 1px #fff; }
-  html[data-tema="wii"] .nombre-fichero { color: #4d4d4d; }
-  html[data-tema="wii"] .resumen-fichero { border-radius: 14px; box-shadow: inset 0 1px rgba(255, 255, 255, .8); }
-  html[data-tema="wii"] .tabla th { border-color: #d5d5d5; background: linear-gradient(#fff, #e8e8e8); }
-  html[data-tema="wii"] details > summary::before { border-color: #bdbdbd; border-radius: 5px; background: linear-gradient(#fff, #dedede); color: #39a9c7; }
-  html[data-tema="wii"] .estado-barra { border-top: 2px solid #43c9e8; background: linear-gradient(#f8f8f8, #e2e2e2); box-shadow: 0 -2px 10px rgba(0, 0, 0, .08); }
-  html[data-tema="wii"] #resumen { border-right-color: #d0d0d0; box-shadow: 1px 0 #fff; }
-  html[data-tema="wii"] .estado-barra .tema { border-left-color: #d0d0d0; box-shadow: -1px 0 #fff; }
-  html[data-tema="wii"] #tema { padding: 3px 12px; border: 1px solid #39c6e7; border-radius: 999px; background: #fff; color: #4d4d4d; font-weight: 600; }
-  html[data-tema="wii"] #aviso { background: rgba(40, 40, 40, .22); }
-  html[data-tema="wii"] .cuadro { border: 2px solid #fff; border-radius: 18px; background: linear-gradient(#fff, #ededed); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
-  html[data-tema="wii"] .cuadro-titulo { color: #4d4d4d; text-shadow: none; border-bottom: 1px solid #d0d0d0; }
-  html[data-tema="wii"] .cuadro-icono { box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .85), 0 2px 4px rgba(0, 0, 0, .25); }
-  html[data-tema="wii"] ::-webkit-scrollbar { width: 14px; height: 14px; }
-  html[data-tema="wii"] ::-webkit-scrollbar-track { background: #e7e7e7; }
-  html[data-tema="wii"] ::-webkit-scrollbar-thumb { border: 2px solid #e7e7e7; border-radius: 999px; background: linear-gradient(#9ee9f7, #39c6e7); }
-  html[data-tema="wii"] ::-webkit-scrollbar-corner { background: #e7e7e7; }
+  html:root input[type="password"]:focus-visible, html:root input[type="number"]:focus-visible { outline: 2px solid #39c6e7; outline-offset: 1px; }
+  html:root .casilla input { border-color: #b5b5b5; border-radius: 6px; background: #fff; }
+  html:root .casilla input:checked { border-color: #39c6e7; box-shadow: 0 0 0 2px rgba(57, 198, 231, .2); }
+  html:root .casilla input:checked::after { border-color: #2fb9dd; }
+  html:root .barra, html:root .pista-ember { border-color: #bdbdbd; border-radius: 999px; background: #fff; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08); }
+  html:root .relleno { border-radius: 999px; background: repeating-linear-gradient(90deg, transparent 0 8px, rgba(255, 255, 255, .7) 8px 10px), linear-gradient(#b9f2ff, #39c6e7 55%, #1a9fc4); }
+  html:root #pestanas, html:root #modos { gap: 4px; padding: 0 6px; }
+  html:root button.pestana { margin: 3px 0 0; padding: 6px 14px; border: 1px solid #c9c9c9; border-bottom: 0; border-radius: 14px 14px 0 0; background: linear-gradient(#f7f7f7, #dedede); color: #555; box-shadow: inset 0 1px #fff; }
+  html:root button.pestana:hover:not(:disabled):not([aria-selected="true"]) { box-shadow: inset 0 3px 0 #39c6e7; }
+  html:root button.pestana[aria-selected="true"] { margin: 0 0 -1px; padding: 8px 14px; background: #fff; color: #3b3b3b; box-shadow: inset 0 4px 0 #f28a1e; }
+  html:root button.pestana:disabled { color: #aaa; } /* Recomponer sin fichero, o las dos durante una tarea: la regla de arriba pisa el gris de button:disabled */
+  html:root #paneles { padding: 14px; border: 1px solid #c9c9c9; border-radius: 0 16px 16px 16px; background: linear-gradient(#fff, #f2f2f2); box-shadow: inset 0 1px #fff; }
+  html:root .nombre-fichero { color: #4d4d4d; }
+  html:root .resumen-fichero { border-radius: 14px; box-shadow: inset 0 1px rgba(255, 255, 255, .8); }
+  html:root .tabla th { border-color: #d5d5d5; background: linear-gradient(#fff, #e8e8e8); }
+  html:root details > summary::before { border-color: #bdbdbd; border-radius: 5px; background: linear-gradient(#fff, #dedede); color: #39a9c7; }
+  html:root .estado-barra { border-top: 2px solid #43c9e8; background: linear-gradient(#f8f8f8, #e2e2e2); box-shadow: 0 -2px 10px rgba(0, 0, 0, .08); }
+  html:root #resumen { border-right-color: #d0d0d0; box-shadow: 1px 0 #fff; }
+  html:root #aviso { background: rgba(40, 40, 40, .22); }
+  html:root .cuadro { border: 2px solid #fff; border-radius: 18px; background: linear-gradient(#fff, #ededed); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
+  html:root .cuadro-titulo { color: #4d4d4d; text-shadow: none; border-bottom: 1px solid #d0d0d0; }
+  html:root .cuadro-icono { box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .85), 0 2px 4px rgba(0, 0, 0, .25); }
+  html:root ::-webkit-scrollbar { width: 14px; height: 14px; }
+  html:root ::-webkit-scrollbar-track { background: #e7e7e7; }
+  html:root ::-webkit-scrollbar-thumb { border: 2px solid #e7e7e7; border-radius: 999px; background: linear-gradient(#9ee9f7, #39c6e7); }
+  html:root ::-webkit-scrollbar-corner { background: #e7e7e7; }
 </style>
 </head>
 <body>
@@ -475,7 +480,6 @@
         </svg>
         <span>remAny</span>
       </span>
-      <div class="tema"><label for="tema">Tema</label><select id="tema"><option value="clasico">Clásico</option><option value="wii">Wii</option></select></div>
     </div>
     <div class="cuerpo">
       <div id="zona">
@@ -484,6 +488,7 @@
         <div id="modos" role="tablist" aria-label="Qué hacer con el fichero">
           <button id="modo-analizar" class="pestana" type="button" role="tab" aria-selected="true" aria-controls="panel-analizar">Analizar</button>
           <button id="modo-recomponer" class="pestana" type="button" role="tab" aria-selected="false" aria-controls="recompone" disabled>Recomponer</button>
+          <button id="modo-info" class="pestana" type="button" role="tab" aria-selected="false" aria-controls="info">Info</button>
         </div>
         <fieldset>
           <legend>Fichero</legend>
@@ -497,7 +502,7 @@
               <span>Arrastra aquí un fichero</span>
             </div>
             <!-- Los botones de esta fila se alinean solos: otro botón (type="button") cabe aquí sin tocar el estilo -->
-            <div class="botones" id="botones-zona"><button id="elegir" type="button" disabled>Elegir fichero…</button><button id="actualizar" type="button" disabled>Actualizar</button></div>
+            <div class="botones" id="botones-zona"><button id="elegir" type="button" disabled>Elegir fichero…</button><button id="actualizar" type="button" disabled>Actualizar</button><button id="comprobacion" type="button" disabled>Qué falta…</button></div>
             <label class="casilla"><input id="sincircl" type="checkbox"><span>Sin CIRCL (1 GB)</span></label>
           </div>
           <p id="sin-espacio" class="apagado" hidden></p>
@@ -514,9 +519,16 @@
             <div id="opciones-analisis">
               <label class="casilla"><input id="dinamico" type="checkbox" checked disabled><span>Análisis dinámico siempre activo (máquina aislada, sin red)</span></label>
               <div id="campo-segundos">
-                <label for="segundos">Segundos:</label>
+                <label for="segundos">Segundos (60 por defecto):</label>
                 <input id="segundos" type="number" min="10" max="900" step="1" value="60" disabled>
               </div>
+              <!-- Solo si CAPEsolo está listo en este equipo (estado_dinamico: aceptado, bajado y con VM); si no, el motor es Noriben -->
+              <div id="campo-motor" hidden>
+                <label for="motor-din">Motor:</label>
+                <select id="motor-din"><option value="noriben">Noriben</option><option value="capesolo">CAPEsolo</option><option value="ambos">Ambos</option></select>
+              </div>
+              <!-- Con lo medido en ESTE equipo (estado_dinamico: "tiempos"); sin medidas, lo dice en vez de inventar una cifra -->
+              <div id="campo-tiempo" hidden><span>Tiempo aprox.:</span> <span id="tiempo-aprox"></span></div>
               <div class="botones"><button id="analizar" class="principal" type="button">Analizar</button></div>
             </div>
           </div>
@@ -525,6 +537,13 @@
           <p id="nota-dinamico" class="nota-din" hidden></p>
         </fieldset>
       </div>
+      <!-- La lista de comprobación, en una ventana emergente (dialog nativo): la abre el botón «Qué falta…» de la zona del fichero -->
+      <dialog id="requisitos" aria-labelledby="titulo-requisitos">
+        <h2 id="titulo-requisitos">Qué necesita remAny</h2>
+        <p class="ayuda">Lo que se descarga lo pone «Actualizar»; las claves y la máquina para el dinámico las pones tú.</p>
+        <ul id="lista-requisitos"></ul>
+        <form method="dialog" class="botones"><button class="principal" type="submit">Cerrar</button></form>
+      </dialog>
       <fieldset id="actualizacion" hidden>
         <legend>Actualización de datos</legend>
         <p id="actividad-actualiza"></p>
@@ -542,6 +561,44 @@
         <p id="recompone-progreso" class="apagado" hidden></p>
         <div id="recompone-resultado" hidden></div>
       </fieldset>
+      <!-- Info: qué hace cada herramienta, en una línea, y qué motor elegir. Texto fijo -->
+      <div id="info" role="tabpanel" aria-labelledby="modo-info" hidden>
+        <fieldset>
+          <legend>Sin ejecutar el fichero (estático)</legend>
+          <ul class="info-lista">
+            <li><strong>Identificación</strong>: huella SHA-256 y tipo real del fichero (Magika); avisa si la extensión engaña.</li>
+            <li><strong>MalwareBazaar, CIRCL y VirusTotal</strong>: dicen si el fichero ya es conocido. Solo sale su huella, nunca el fichero.</li>
+            <li><strong>Firma</strong>: si lo firma quien dice ser y si se hace pasar por un programa conocido.</li>
+            <li><strong>Microsoft Defender</strong>: el antivirus de Windows, en local.</li>
+            <li><strong>YARA</strong>: reglas que reconocen familias de malware conocidas.</li>
+            <li><strong>EMBER2024</strong>: modelo que puntúa de 0 a 1 cuánto se parece a malware, solo por su estructura.</li>
+            <li><strong>Detect It Easy</strong>: con qué se compiló y si va empaquetado.</li>
+            <li><strong>capa</strong>: qué sabe hacer el ejecutable, con su técnica de MITRE ATT&amp;CK. Es lo más lento: minutos.</li>
+          </ul>
+        </fieldset>
+        <fieldset>
+          <legend>Ejecutando el fichero (dinámico, en una máquina aislada y sin red)</legend>
+          <ul class="info-lista">
+            <li><strong>Máquina</strong>: la VM de VMware si la hay; si no, el Espacio aislado de Windows. Vuelve a limpia al acabar.</li>
+            <li><strong>Noriben</strong>: graba con Process Monitor los procesos, ficheros, registro y red de la muestra.</li>
+            <li><strong>CAPEsolo</strong>: el monitor de CAPE: sigue las llamadas de la muestra desde dentro de sus procesos y trae firmas de comportamiento. Solo en la VM, y solo si lo aceptas (no declara licencia).</li>
+            <li><strong>ETW</strong>: graba lo que la muestra intenta por red y sus inyecciones en otros procesos, con cualquier motor.</li>
+            <li><strong>FakeNet-NG</strong>: red falsa en la VM: contesta DNS y HTTP para que la muestra enseñe adónde quiere ir. Solo con Noriben: a CAPEsolo le corta la conexión con su monitor.</li>
+          </ul>
+        </fieldset>
+        <fieldset>
+          <legend>Qué motor elegir</legend>
+          <ul class="info-lista">
+            <li><strong>Noriben</strong> (por defecto): el más rápido y va en cualquier máquina. Para un primer análisis.</li>
+            <li><strong>CAPEsolo</strong>: si con Noriben la muestra no hace nada visible, o quieres sus llamadas y las firmas de CAPE. Va sin red falsa: ETW ve adónde intenta conectarse, pero no el contenido de sus peticiones. La primera vez tarda unos 10 min más: se instala en la VM.</li>
+            <li><strong>Ambos</strong>: para contrastar o no perderte nada. Se ejecuta dos veces, una con cada motor (a la vez se estorbarían), así que tarda el doble; el veredicto junta los dos.</li>
+          </ul>
+        </fieldset>
+        <fieldset>
+          <legend>Veredicto</legend>
+          <p>Lo dan reglas explícitas que combinan todas las capas, cada una con su prueba; nunca una IA. «Sin indicios» no es «seguro»: solo dice que ninguna regla encontró nada en lo que se pudo comprobar.</p>
+        </fieldset>
+      </div>
       <div id="panel-analizar" role="tabpanel" aria-labelledby="modo-analizar">
         <fieldset id="avance" hidden>
           <legend id="avance-titulo">Análisis en curso</legend>
@@ -636,21 +693,7 @@
   const botonRecomponePropuesta = $("recompone-propuesta"), botonRecomponeConfirmar = $("recompone-confirmar");
   const recomponeProgreso = $("recompone-progreso"), recomponeResultado = $("recompone-resultado");
   const botonModoAnalizar = $("modo-analizar"), botonModoRecomponer = $("modo-recomponer"), opcionesAnalisis = $("opciones-analisis"), panelAnalizar = $("panel-analizar");
-  const tema = $("tema");
-
-  function aplicarTema(valor) {
-    const valido = valor === "wii" ? "wii" : "clasico";
-    document.documentElement.dataset.tema = valido;
-    tema.value = valido;
-  }
-  // El tema guardado lo pone Python al servir la página (ventana.pagina, en el atributo del <html>: así sale ya con él y sin parpadeo); aquí solo se alinea el selector. La página no guarda
-  // nada en el navegador: pywebview arranca en modo privado y se perdería al cerrar
-  aplicarTema(document.documentElement.dataset.tema);
-  tema.addEventListener("change", () => {
-    aplicarTema(tema.value);
-    llamar("guardar_tema", tema.value);  // Python lo guarda en ventana.json; si no puede, el tema cambia igual en esta sesión
-  });
-  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, botonRecomponePropuesta, botonRecomponeConfirmar, botonModoAnalizar, botonModoRecomponer];
+  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, botonModoAnalizar, botonModoRecomponer];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
   const ENTROPIA_ALTA = 7;
@@ -1071,15 +1114,44 @@
 
   // --- Pestañas «Analizar» y «Recomponer»: trabajan sobre el MISMO fichero elegido y comparten la contraseña del zip y «Sin red». Cada una esconde lo de la otra (los controles de análisis,
   // el progreso y el informe; o la recomposición) sin tocar su estado: al volver, todo está como se dejó. La recomposición no exige haber analizado antes ---
-  function elegirModo(recomponer) {
-    botonModoAnalizar.setAttribute("aria-selected", String(!recomponer));
-    botonModoRecomponer.setAttribute("aria-selected", String(recomponer));
-    opcionesAnalisis.hidden = recomponer;
-    panelAnalizar.hidden = recomponer;
-    recompone.hidden = !recomponer;
+  // El tiempo aproximado, con lo medido en ESTE equipo (Python, dinamico.tiempos: {parte: [mediana en s, cuántas medidas]}): el estático y cada motor en la máquina que toca,
+  // más los segundos pedidos. Lo que aún no se ha medido aquí se dice, en vez de inventar una cifra: se mide solo, tras cada análisis
+  let tiemposMedidos = {};
+  const NOMBRE_MOTOR = { noriben: "Noriben", capesolo: "CAPEsolo" };
+  const minutos = (s) => (s < 90 ? `${s} s` : `${Math.round(s / 60)} min`);
+  function actualizarTiempo() {
+    const s = Number.parseInt(segundos.value, 10);
+    $("campo-tiempo").hidden = !dinamicoDisponible || !maquinaDin || !(s >= 10);
+    if ($("campo-tiempo").hidden) return;
+    const motor = $("campo-motor").hidden ? "noriben" : $("motor-din").value;
+    const motores = motor === "ambos" ? ["noriben", "capesolo"] : [motor];
+    const partes = [["Estático", tiemposMedidos.estatico, 0], ...motores.map((m) => [NOMBRE_MOTOR[m], tiemposMedidos[`${maquinaDin}:${m}`], s])];
+    const medidas = partes.filter(([, t]) => Array.isArray(t));
+    const total = medidas.reduce((suma, [, t, mas]) => suma + t[0] + mas, 0);
+    const desglose = partes.map(([nombre, t, mas]) => (Array.isArray(t) ? `${nombre} ~${minutos(t[0] + mas)}` : `${nombre}: aún sin medir`)).join(" · ");
+    let linea = medidas.length === 0 ? `aún sin medir en este equipo (${MAQUINAS[maquinaDin].donde}): se mide solo, tras cada análisis`
+      : medidas.length === partes.length ? `~${minutos(total)} ${MAQUINAS[maquinaDin].donde} (${desglose}), según lo medido en este equipo`
+      : `${desglose}, ${MAQUINAS[maquinaDin].donde}; lo que falta se mide solo, tras el primer análisis`;
+    if (motores.includes("capesolo") && !Array.isArray(tiemposMedidos[`${maquinaDin}:capesolo`])) linea += ". La primera vez con CAPEsolo, unos 10 min más: se instala en la VM";
+    $("tiempo-aprox").textContent = linea;
   }
-  botonModoAnalizar.addEventListener("click", () => elegirModo(false));
-  botonModoRecomponer.addEventListener("click", () => elegirModo(true));
+  segundos.addEventListener("input", actualizarTiempo);
+  $("motor-din").addEventListener("change", actualizarTiempo);
+
+  // modo: "analizar", "recomponer" o "info". Info no es de ningún fichero: tapa también las cajas del fichero (clase modo-info en .cuerpo)
+  function elegirModo(modo) {
+    botonModoAnalizar.setAttribute("aria-selected", String(modo === "analizar"));
+    botonModoRecomponer.setAttribute("aria-selected", String(modo === "recomponer"));
+    $("modo-info").setAttribute("aria-selected", String(modo === "info"));
+    opcionesAnalisis.hidden = modo === "recomponer";
+    panelAnalizar.hidden = modo !== "analizar";
+    recompone.hidden = modo !== "recomponer";
+    $("info").hidden = modo !== "info";
+    document.querySelector(".cuerpo").classList.toggle("modo-info", modo === "info");
+  }
+  botonModoAnalizar.addEventListener("click", () => elegirModo("analizar"));
+  botonModoRecomponer.addEventListener("click", () => elegirModo("recomponer"));
+  $("modo-info").addEventListener("click", () => elegirModo("info"));
 
   // --- Recomposición (experimental): primero propone y luego escribe solo lo que el usuario confirme. No cambia el veredicto ---
   let recomponeActual = null;
@@ -1440,7 +1512,17 @@
       enDinamico = null;
       ocupado(false);
       terminar(false, `Análisis dinámico terminado${maquinaDin ? ` ${MAQUINAS[maquinaDin].donde}` : ""}`);
-      seccionDinamica(seguro(() => filasDinamico(m)), el("p", "nota", "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables"));
+      // «Ambos»: lo de Noriben y debajo lo de CAPEsolo (m.capesolo, con los mismos campos); el veredicto de m ya junta los dos
+      const filas = m.capesolo
+        ? [fila("Motor", "Noriben"), ...seguro(() => filasDinamico(m)), fila("Motor", "CAPEsolo"), ...seguro(() => filasDinamico({ ...m.capesolo, maquina: m.maquina }))]
+        : seguro(() => filasDinamico(m));
+      seccionDinamica(filas, el("p", "nota", "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables"));
+      llamar("estado_dinamico").then((e) => {  // lo que acaba de tardar ya cuenta para el siguiente «tiempo aproximado»
+        if (e && e.ok) {
+          tiemposMedidos = e.tiempos || {};
+          actualizarTiempo();
+        }
+      });
       informe.hidden = false;
       // Python recalcula el veredicto del fichero (el dinámico solo se lanza con uno) con lo que vio la muestra, y sustituye al provisional; si no pudo, el del estático se queda
       const unico = ficheros.find(Boolean);
@@ -1545,6 +1627,7 @@
       case "fin":
         ocupadoActualiza(false);
         estadoBarra.textContent = descargandoAlgo ? "Actualización terminada" : "Todo al día";
+        pintarRequisitos();  // lo que acaba de bajar ya no falta; las claves y la máquina, si faltan, siguen ahí
         break;
       case "error":
         ocupadoActualiza(false);
@@ -1683,7 +1766,8 @@
     // Los segundos solo cuentan con la casilla marcada; sin marcar viaja el valor por defecto, que Python valida igual. Un campo vacío o inválido viaja como null y Python lo rechaza
     const dinamico = ejecutarDin.checked;
     pedido = { dinamico, conClave: !$("campo-clave").hidden && clave.value !== "" };
-    const r = await llamar("analizar", clave.value, sinRed.checked, dinamico, dinamico ? Number.parseInt(segundos.value, 10) : Number(segundos.defaultValue));
+    const motor = $("campo-motor").hidden ? "noriben" : $("motor-din").value;
+    const r = await llamar("analizar", clave.value, sinRed.checked, dinamico, dinamico ? Number.parseInt(segundos.value, 10) : Number(segundos.defaultValue), motor);
     if (!r || !r.ok) mostrarAviso("rechazado", (r && r.motivo) || "No se pudo analizar");
   });
   // Cancelar el análisis en marcha. Python contesta enseguida, pero lo que hay en marcha tarda en pararse (el Espacio aislado o devolver la VM a su instantánea limpia, segundos): el botón queda en «Cancelando…» hasta que llega el
@@ -1738,11 +1822,28 @@
     }
   });
 
+  // La lista de comprobación (Python: requisitos.lista), entera: ✔ lo que está y ✘ lo que falta, con qué hacer. El botón dice cuántas faltan; si el puente no contesta, lo dice la lista
+  async function pintarRequisitos() {
+    const r = await llamar("requisitos");
+    const filas = r && r.ok && Array.isArray(r.filas) ? r.filas : null;
+    const falta = filas ? filas.filter((f) => !f.ok).length : 0;
+    $("lista-requisitos").replaceChildren(...(filas || [{ ok: false, que: "No se pudo comprobar", como: (r && r.motivo) || "" }]).map((f) => {
+      const li = document.createElement("li");
+      li.className = f.ok ? "requisito-ok" : "requisito-falta";
+      li.textContent = f.ok ? `✔ ${f.que}` : `✘ ${f.que}: ${f.como}`;  // textContent: nada de esto se interpreta como HTML
+      return li;
+    }));
+    $("comprobacion").textContent = falta ? `Qué falta (${falta})…` : "Qué falta…";
+    $("comprobacion").classList.toggle("principal", falta > 0);
+  }
+  $("comprobacion").addEventListener("click", () => $("requisitos").showModal());
+
   vaciarInforme("Elige o suelta un fichero para analizarlo: su informe aparecerá aquí.");
   // El puente (window.pywebview.api) no existe hasta que pywebview avisa con este evento
   window.addEventListener("pywebviewready", async () => {
     botonElegir.disabled = false;
     botonActualizar.disabled = false;
+    $("comprobacion").disabled = false;
     try {
       pie.textContent = "Versión " + await window.pywebview.api.version();
     } catch (error) {
@@ -1754,11 +1855,15 @@
       const estado = await window.pywebview.api.estado_dinamico();
       dinamicoDisponible = estado.disponible !== false;
       maquinaDin = maquinaValida(estado.maquina);  // dónde irá: la nota del fichero elegido (actualizarNotaDin) lo dice, y si no hay ninguna, también
+      $("campo-motor").hidden = estado.capesolo !== true;
+      tiemposMedidos = estado.tiempos || {};
+      actualizarTiempo();
       sinEspacio.textContent = dinamicoDisponible ? "" : "Análisis dinámico no disponible en este equipo: " + estado.motivo;
       sinEspacio.hidden = dinamicoDisponible;
     } catch (error) {
       dinamicoDisponible = true;
     }
+    pintarRequisitos();
   });
 </script>
 </body>
