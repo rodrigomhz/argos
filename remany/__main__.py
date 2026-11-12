@@ -4,7 +4,7 @@ import sys
 from http.client import HTTPException
 from pathlib import Path
 
-from remany import __version__, analisis, dinamico, enlinea, limpieza, listas, mcp, migrar_datos, recomposicion, veredicto, vm
+from remany import __version__, analisis, dinamico, enlinea, limpieza, listas, mcp, migrar_datos, recomposicion, requisitos, veredicto, vm
 from remany.actualiza import actualizar, avisar
 from remany.estatico import ENTROPIA_ALTA, nombre_firmante
 
@@ -281,12 +281,16 @@ def mostrar_dinamico(resultado, sin_red=True):
     print(f"Estado:      {resultado['estado']}{motivo}")
     informe = dinamico.informe(resultado["resultados"])
     indicadores = analisis.indicadores(informe.get("hosts_muestra", []), sin_red, informe.get("urls_muestra", ())) if informe is not None else None  # antes que el veredicto, que los usa
-    mostrar_veredicto(veredicto.decidir({}, informe, indicadores, resultado["estado"], resultado.get("maquina"), resultado.get("red_falsa")))
+    decidido = veredicto.decidir({}, informe, indicadores, resultado["estado"], resultado.get("maquina"), resultado.get("red_falsa"))
+    mostrar_veredicto(decidido)
+    motor = "CAPEsolo:" if (Path(resultado["resultados"]) / dinamico.INFORME_CAPESOLO).is_file() else "Noriben:"
     if informe is None:
-        print("Noriben:     sin informe legible")
+        print(f"{motor:<13}sin informe legible")
     else:
         nombre = visible(informe["informe"] or "ninguno")
-        print(f"Noriben:     informe completo en {nombre}; abajo, solo lo que hizo el árbol de procesos de la muestra")
+        print(f"{motor:<13}informe completo en {nombre}; abajo, solo lo que hizo el árbol de procesos de la muestra")
+        for firma in dinamico.firmas_capesolo(Path(resultado["resultados"]))[:MOSTRAR_LINEAS]:  # solo informan: el veredicto no las cuenta
+            print(visible(f"  firma de CAPE: {firma['nombre']} ({firma['descripcion']}; gravedad {firma['gravedad']})"))
         print(f"ETW:         {visible(informe['etw'])}")  # la red va apagada: lo que intentó conectar solo lo ve ETW. Sin esta línea, una grabación que falló parecería «no hizo nada»
         fakenet = informe.get("fakenet") or {}
         if fakenet.get("dns") or fakenet.get("http"):
@@ -306,6 +310,7 @@ def mostrar_dinamico(resultado, sin_red=True):
         mostrar_indicadores(indicadores, sin_red)
         mostrar_guia(informe)
     print("Los resultados los ha escrito la máquina que ejecutó la muestra: son datos no fiables. Léelos como texto y no los abras con nada que los interprete.")
+    return decidido  # para juntarlo con el del otro motor («ambos»)
 
 
 TEXTO_ESTADO = {
@@ -361,12 +366,16 @@ def main():
     ordenes = parser.add_subparsers(dest="orden")
     actualiza = ordenes.add_parser("actualiza", help="descarga y pone al día las reglas YARA, las listas, capa, Detect It Easy, el modelo EMBER2024 y lo del análisis dinámico (Python embebible, Noriben, Process Monitor)")
     actualiza.add_argument("--sin-circl", action="store_true", help="no descarga el filtro de CIRCL (1 GB)")
+    ordenes.add_parser("comprueba", help="lista de comprobación: qué tiene este equipo para usar remAny entero y, de lo que falta, qué hacer (sin red)")
     din = ordenes.add_parser("dinamico", help="(provisional, hito 6) ejecuta un fichero (o un zip cifrado) en un Espacio aislado de Windows o en la VM, sin red, con Noriben")
     din.add_argument("fichero", help="la muestra: entra a la máquina tal cual (con --clave, el zip cifrado, que se abre allí dentro; sin ella, el fichero suelto) y nunca se abre en este equipo")
     din.add_argument("--clave", help="contraseña del zip cifrado; sin ella, el fichero entra suelto y se ejecuta tal cual (un .exe, o un zip sin contraseña como un fichero más)")
     din.add_argument("--tiempo", type=tiempo_valido, default=dinamico.TIEMPO, help=f"segundos que Process Monitor graba la ejecución (por defecto {dinamico.TIEMPO})")
     din.add_argument("--sin-red", action="store_true", help="no consulta en línea los hosts que tocó la muestra: solo las listas locales de URLhaus y ThreatFox")
     din.add_argument("--vm", action="store_true", help="en la VM de VMware (la de «remany vm crear», con Defender apagado dentro) en lugar del Espacio aislado")
+    din.add_argument("--motor", choices=(*vm.MOTORES, "ambos"), default="noriben",
+                     help="quién ejecuta y vigila la muestra: noriben (por defecto), capesolo o ambos (uno detrás de otro, con un veredicto de los dos); "
+                          "capesolo y ambos, solo con --vm y si lo aceptas («remany comprueba» dice cómo)")
     ind = ordenes.add_parser("indicador", help="mira un dominio, una IP o una URL en las listas locales de URLhaus y ThreatFox (abuse.ch) y, en línea, en esos servicios y VirusTotal")
     ind.add_argument("valor", help="un dominio, una IP, ip:puerto o una URL; en línea solo sale su host (de una URL, sin ruta ni consulta)")
     ind.add_argument("--sin-red", action="store_true", help="solo las listas locales: no consulta ningún servicio")
@@ -399,6 +408,10 @@ def main():
             actualizar(args.sin_circl)
         except (OSError, HTTPException) as error:  # sin red, servidor caído, disco lleno...: un mensaje, sin traza
             sys.exit(f"error: no se pudo actualizar: {error}")
+        print("\n" + requisitos.texto(requisitos.lista()))  # lo que «actualiza» no puede poner solo: claves, máquina para el dinámico...
+        return
+    if args.orden == "comprueba":
+        print(requisitos.texto(requisitos.lista()))
         return
     if args.orden == "indicador":
         mostrar_indicador(args.valor, args.sin_red)
@@ -418,16 +431,33 @@ def main():
     if not Path(args.fichero).is_file():
         parser.error(f"no existe el fichero: {args.fichero}")
     if args.orden == "dinamico":
+        if args.motor != "noriben" and not args.vm:
+            parser.error("CAPEsolo solo va en la VM de VMware: añade --vm")
+        if args.motor != "noriben":
+            print("Con CAPEsolo, la primera vez se instala en la VM y se guarda en su instantánea (unos 10 minutos más).")
         if args.vm:
             print("Volviendo a la instantánea limpia de la VM (sin red; al terminar vuelve a ella). Tarda como mínimo un minuto...")
         else:
             print("Arrancando el Espacio aislado de Windows (sin red; se cierra solo al terminar). Tarda como mínimo un minuto...")
-        try:
-            resultado = (vm.analizar if args.vm else dinamico.analizar)(args.fichero, args.clave, args.tiempo)
-        except (dinamico.ErrorDinamico, vm.ErrorVM) as error:
-            sys.exit(f"error: {error}")
-        mostrar_dinamico(resultado, args.sin_red)
-        if resultado["estado"] != "ok":
+        # «ambos»: Noriben y después CAPEsolo, cada uno desde su instantánea limpia (a la vez se ensuciarían el uno al otro); al final, el veredicto de los dos
+        motores = ("noriben", "capesolo") if args.motor == "ambos" else (args.motor,)
+        veredictos, bien = [], True
+        for motor in motores:
+            if len(motores) > 1:
+                print(f"\n=== Motor: {'CAPEsolo' if motor == 'capesolo' else 'Noriben'} ===")
+            try:
+                if args.vm:
+                    resultado = vm.analizar(args.fichero, args.clave, args.tiempo, motor=motor)
+                else:
+                    resultado = dinamico.analizar(args.fichero, args.clave, args.tiempo)
+            except (dinamico.ErrorDinamico, vm.ErrorVM) as error:
+                sys.exit(f"error: {error}")
+            veredictos.append(mostrar_dinamico(resultado, args.sin_red))
+            bien &= resultado["estado"] == "ok"
+        if len(veredictos) > 1:
+            print("\n=== Veredicto con los dos motores ===")
+            mostrar_veredicto(veredicto.combinar(*veredictos))
+        if not bien:
             sys.exit(1)
         return
     if not args.sin_red:

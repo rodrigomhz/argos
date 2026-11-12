@@ -34,6 +34,10 @@ from urllib.parse import urlsplit
 from remany import DATOS, herramientas
 
 CARPETA = DATOS / "dinamico"  # un subdirectorio por análisis: es la carpeta de resultados de ese análisis
+# Lo que tardó cada parte de los últimos análisis en ESTE equipo (la ventana lo apunta y da con ello el «tiempo aproximado»): {"estatico": [s], "vm:noriben": [s de más
+# sobre los segundos pedidos], "vm:capesolo": [...], "sandbox:noriben": [...]}, los TOPE_TIEMPOS últimos de cada uno
+TIEMPOS = DATOS / "tiempos.json"
+TOPE_TIEMPOS = 10
 SCRIPT_INVITADO = Path(__file__).with_name("invitado") / "analiza.py"
 TIEMPO = 60  # segundos que Noriben deja a Process Monitor grabando si no se pide otra cosa
 TIEMPO_MINIMO, TIEMPO_MAXIMO = 10, 900  # Noriben con 0 espera a un Ctrl-C que nadie dará; y 15 minutos ya es mucho para una prueba de concepto
@@ -86,6 +90,14 @@ SECCIONES = (
     ("registro", "registry", {"operacion": "operation", "proceso": "process", "ruta": "path", "dato": "data"}),
     ("red", "network", {"protocolo": "protocol", "direccion": "direction", "proceso": "process", "servidor": "server"}),
 )
+# CAPEsolo (motor opcional de la VM): el invitado deja en resultados capesolo.json, su informe reducido (ver invitado/analiza.py, reducir_capesolo), e informe() lo
+# pasa a la forma del JSON de Noriben (_de_capesolo) para leerlo igual. CAPEsolo lanza la muestra desde su carpeta (C:\Users\Public\CAPEsolo\analysis\mcp_staging\...):
+# esa es la marca de las raíces del árbol, como «\muestra\» con Noriben. Sus eventos (enhanced) no dicen qué proceso los hizo: van a nombre de la raíz
+INFORME_CAPESOLO = "capesolo.json"
+RAIZ_CAPESOLO = "\\capesolo\\analysis\\"
+RAICES_REGISTRO = {"HKEY_CURRENT_USER\\": "HKCU\\", "HKEY_LOCAL_MACHINE\\": "HKLM\\", "HKEY_USERS\\": "HKU\\", "HKEY_CLASSES_ROOT\\": "HKCR\\"}  # CAPE las escribe largas; Noriben y limpieza, cortas
+OPERACIONES_CAPESOLO = {("registry", "write"): "RegSetValue", ("registry", "delete"): "RegDeleteValue", ("file", "write"): "CreateFile",
+                        ("file", "copy"): "CreateFile", ("file", "delete"): "DeleteFile", ("file", "move"): "RenameFile"}
 
 # Rutas DENTRO del Espacio aislado. La carpeta de trabajo (donde se descomprime) es local de la máquina y no se comparte con nadie
 INVITADO_HERRAMIENTAS = r"C:\remany\herramientas"
@@ -593,6 +605,87 @@ def _fakenet(resultados, pids):
     hosts = [entrada["dominio"] for entrada in dns] + [entrada["host"] for entrada in http if entrada.get("host")]
     return dns, http, hosts, urls, recortado
 
+def _leer_tiempos():
+    try:
+        datos = json.loads(TIEMPOS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: [x for x in v if isinstance(x, int)] for k, v in datos.items() if isinstance(v, list)} if isinstance(datos, dict) else {}
+
+
+def apuntar_tiempo(parte, segundos):
+    """Apunta lo que tardó una parte («estatico», o «maquina:motor» con los segundos de más sobre los pedidos). Lo que no se pueda escribir se pierde: es solo una estimación."""
+    datos = _leer_tiempos()
+    datos[parte] = (datos.get(parte, []) + [max(0, round(segundos))])[-TOPE_TIEMPOS:]
+    try:
+        TIEMPOS.parent.mkdir(parents=True, exist_ok=True)
+        temporal = TIEMPOS.with_suffix(".tmp")
+        temporal.write_text(json.dumps(datos), encoding="utf-8")
+        os.replace(temporal, TIEMPOS)
+    except OSError:
+        pass
+
+
+def tiempos():
+    """{parte: [mediana en segundos, cuántas medidas]} de lo apuntado en este equipo; sin una parte, aún no hay medidas de ella."""
+    return {k: [sorted(v)[len(v) // 2], len(v)] for k, v in _leer_tiempos().items() if v}
+
+
+def _de_capesolo(datos):
+    """capesolo.json (lo escribe el invitado: dato no fiable) con la forma del JSON de Noriben: {"processes", "files", "registry", "network"}. Lo que no tiene la
+    forma esperada se salta; informe() descarta además cualquier campo que no sea un str."""
+    # ponytail: ficheros, registro y red van a nombre de la raíz (CAPEsolo solo vigila la muestra y lo que ella crea o inyecta, pero enhanced no trae el pid).
+    # Mejorar: sacarlos de las llamadas (calls) de cada proceso, que el invitado hoy no guarda
+    procesos = [p for p in datos.get("procesos", ()) if isinstance(p, dict)] if isinstance(datos.get("procesos"), list) else []
+    nombres = {str(p.get("process_id")): str(p.get("process_name")) for p in procesos}
+    salida = {"processes": [], "files": [], "registry": [], "network": [], "unique_hosts": []}
+    for p in procesos:
+        padre = str(p.get("parent_id"))
+        salida["processes"].append({"pid": padre, "process": nombres.get(padre, f"pid {padre}"), "child_pid": str(p.get("process_id")),
+                                    "cmdline": p.get("orden") or p.get("module_path")})
+    raiz = next((p for p in procesos if str(p.get("parent_id")) not in nombres), None)
+    if raiz is None:
+        return salida
+    base = {"pid": str(raiz.get("process_id")), "process": str(raiz.get("process_name"))}
+    for evento in datos.get("eventos") if isinstance(datos.get("eventos"), list) else ():
+        if not isinstance(evento, dict) or not isinstance(evento.get("data"), dict):
+            continue
+        operacion, d = OPERACIONES_CAPESOLO.get((evento.get("object"), evento.get("event"))), evento["data"]
+        if operacion is None:
+            continue
+        if evento["object"] == "registry":
+            ruta = d.get("regkey")
+            if isinstance(ruta, str):
+                largo = next((r for r in RAICES_REGISTRO if ruta.upper().startswith(r)), None)
+                ruta = RAICES_REGISTRO[largo] + ruta[len(largo):] if largo else ruta
+            salida["registry"].append({**base, "operation": operacion, "path": ruta, "data": d.get("content") or ""})
+        elif operacion == "RenameFile":
+            salida["files"].append({**base, "operation": operacion, "from": d.get("from"), "to": d.get("to")})
+        else:
+            salida["files"].append({**base, "operation": operacion, "path": d.get("file")})
+    red = datos.get("red") if isinstance(datos.get("red"), dict) else {}
+    for protocolo in ("tcp", "udp"):
+        for c in red.get(protocolo) if isinstance(red.get(protocolo), list) else ():
+            if isinstance(c, dict) and isinstance(c.get("dst"), str):
+                salida["network"].append({**base, "protocol": protocolo.upper(), "direction": "salida", "server": f"{c['dst']}:{c.get('dport')}"})
+    for c in red.get("dns") if isinstance(red.get("dns"), list) else ():
+        if isinstance(c, dict) and isinstance(c.get("request"), str):
+            salida["network"].append({**base, "protocol": "DNS", "direction": "consulta", "server": c["request"]})
+    return salida
+
+
+def firmas_capesolo(resultados):
+    """Las firmas de comportamiento de CAPEsolo ([{"nombre", "descripcion", "gravedad"}], como mucho TOPE_ENTRADAS) o [] si no hay capesolo.json legible. Solo informan:
+    el veredicto no las cuenta (son de CAPE, no reglas de remAny)."""
+    try:
+        firmas = json.loads(_leer(resultados / INFORME_CAPESOLO)).get("firmas")
+    except (OSError, ValueError, AttributeError, RecursionError):
+        return []
+    return [{"nombre": f["name"][:TOPE_CADENA], "descripcion": f["description"][:TOPE_CADENA], "gravedad": str(f.get("severity"))[:10]}
+            for f in (firmas if isinstance(firmas, list) else [])[:TOPE_ENTRADAS]
+            if isinstance(f, dict) and isinstance(f.get("name"), str) and isinstance(f.get("description"), str)]
+
+
 def informe(resultados):
     """Lo que hizo la muestra según Noriben y ETW, leído como texto: None si no hay un JSON de Noriben legible; si no, un dict solo de dicts, listas, str, int y bool
     (apto para mandarse tal cual a la ventana):
@@ -613,11 +706,12 @@ def informe(resultados):
     """
     # Los informes los ha podido escribir la muestra: una entrada que no es un dict, o con un campo que no es un str, se descarta; no se interpreta ni se abre nada
     try:
-        datos = json.loads(_leer(next(iter(sorted(resultados.glob("Noriben_*.json"))))))
+        noriben = sorted(resultados.glob("Noriben_*.json"))
+        datos = json.loads(_leer(noriben[0])) if noriben else _de_capesolo(json.loads(_leer(resultados / INFORME_CAPESOLO)))
         eventos = {nombre: datos[clave] for nombre, clave, _ in SECCIONES}
         if not all(isinstance(lista, list) for lista in eventos.values()):  # un str o un número también tienen len(): contaría lo que no es
             return None
-    except (StopIteration, OSError, ValueError, KeyError, TypeError, RecursionError):  # RecursionError: un JSON anidado a propósito
+    except (StopIteration, OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):  # RecursionError: un JSON anidado a propósito; AttributeError: un capesolo.json que no es un objeto
         return None
     etw, estado_etw = _leer_etw(resultados)
 
@@ -634,7 +728,11 @@ def informe(resultados):
         imagenes.setdefault(proceso["pid"], []).append(proceso["imagen"])
 
     def instancia(pid, hora):
-        i = bisect.bisect_right(arranques.get(pid, ()), hora) if hora is not None else 0
+        # Sin hora (CAPEsolo no las da), el último arranque de ese pid durante la grabación: el de la muestra y sus hijos, que arrancaron mientras grababa ETW.
+        # Con -inf, como antes del 2026-11-12, la raíz no casaba con su arranque en ETW y nada de lo que vio ETW (DNS, conexiones) contaba como de la muestra
+        if hora is None:
+            return arranques[pid][-1] if arranques.get(pid) else -math.inf
+        i = bisect.bisect_right(arranques.get(pid, ()), hora)
         return arranques[pid][i - 1] if i else -math.inf
 
     # El árbol de la muestra: sus raíces son los procesos cuya orden lleva su carpeta (la crea lanza-muestra.cmd), y de ahí todo lo que crearon, según Noriben y según
@@ -643,7 +741,7 @@ def informe(resultados):
     # ponytail: se supone que Procmon apunta el CreateProcess a la vez o después del arranque de ETW (medido: de 2 a 82 ms después, en 5 de 5 procesos); si fuera antes,
     # una raíz caería en la instancia anterior de su pid (mejorar: el arranque más cercano). Los procesos que cree uno inyectado no entran (se podrían seguir desde su
     # hora de inyección). El informe completo de Noriben sigue teniéndolo todo
-    marcas = tuple((carpeta + "\\muestra\\").lower() for carpeta in (INVITADO_TRABAJO, INVITADO_TRABAJO_ANTES))
+    marcas = tuple((carpeta + "\\muestra\\").lower() for carpeta in (INVITADO_TRABAJO, INVITADO_TRABAJO_ANTES)) + (() if noriben else (RAIZ_CAPESOLO,))
     arbol, hijos, raices, pendientes = {}, {}, set(), []  # hijos: instancia del padre → las de sus hijos
 
     def incluir(pid, arranque, desde):  # mete la instancia en el árbol, con la hora más temprana que se le conozca; True si era nueva
@@ -789,5 +887,6 @@ def informe(resultados):
     salida["hosts_muestra"] = muestra[:TOPE_ENTRADAS]
     salida["recortado"] |= len(muestra) > TOPE_ENTRADAS or any(len(host) > TOPE_CADENA for host in tocados)
     informe_txt = next(iter(sorted(resultados.glob("Noriben_*.txt"))), None)
-    salida["informe"] = informe_txt.name if informe_txt else None
+    salida["informe"] = informe_txt.name if informe_txt else None if noriben else INFORME_CAPESOLO
+    salida["firmas_capesolo"] = [] if noriben else firmas_capesolo(resultados)  # para las reglas CAPE-* del veredicto (2026-11-12)
     return salida
