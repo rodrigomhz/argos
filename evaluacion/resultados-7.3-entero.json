@@ -1,0 +1,4666 @@
+{
+ "fecha": "2026-11-12",
+ "resumen": {
+  "malware": {
+   "n": 100,
+   "errores": 0,
+   "veredictos": {
+    "malicioso": 100
+   },
+   "reglas": {
+    "MB": "100 de 100",
+    "EMBER-ALTO": "98 de 100",
+    "YARA": "31 de 100",
+    "SUPLANTACION": "11 de 100"
+   },
+   "alarma_sin_mb": "99 de 100",
+   "defender": {
+    "no disponible": 100
+   },
+   "die": {
+    "ok": 100
+   },
+   "capa": {
+    "tiempo agotado": 12,
+    "ok": 87,
+    "error": 1
+   },
+   "firma": {
+    "sin firma": 83,
+    "UnknownError": 16,
+    "válida": 1
+   },
+   "capacidades_mediana": 16,
+   "segundos_mediana": 64.9
+  },
+  "system32": {
+   "n": 100,
+   "errores": 0,
+   "veredictos": {
+    "sin indicios": 100
+   },
+   "reglas": {},
+   "alarma_sin_mb": "0 de 100",
+   "defender": {
+    "no disponible": 4,
+    "sin amenazas": 96
+   },
+   "die": {
+    "ok": 100
+   },
+   "capa": {
+    "ok": 100
+   },
+   "firma": {
+    "válida": 100
+   },
+   "capacidades_mediana": 10,
+   "segundos_mediana": 50.7
+  },
+  "sinfirma": {
+   "n": 100,
+   "errores": 0,
+   "veredictos": {
+    "sin indicios": 82,
+    "sospechoso": 18
+   },
+   "reglas": {
+    "CIRCL-CONOCIDO": "17 de 100",
+    "EMBER-ALTO": "12 de 100",
+    "SUPLANTACION": "6 de 100"
+   },
+   "alarma_sin_mb": "18 de 100",
+   "defender": {
+    "sin amenazas": 100
+   },
+   "die": {
+    "ok": 100
+   },
+   "capa": {
+    "ok": 92,
+    "tiempo agotado": 4,
+    "error": 4
+   },
+   "firma": {
+    "sin firma": 100
+   },
+   "capacidades_mediana": 6,
+   "segundos_mediana": 41.8
+  },
+  "dinamico": {
+   "n": 20,
+   "errores": 0,
+   "estados": {
+    "ok": 20
+   },
+   "reglas_solo_dinamico": {
+    "RED-INTENTOS": 11,
+    "SUELTA-EJECUTABLE": 4,
+    "RED-LISTAS": 6,
+    "RED-FICHADO": 6,
+    "RED-TUNEL": 1,
+    "PERSISTENCIA": 1
+   },
+   "alarma_solo_dinamico": "10 de 20",
+   "veredicto_conjunto": {
+    "malicioso": 20
+   },
+   "por_familia": {
+    "AsyncRAT": {
+     "malicioso": 5
+    },
+    "QuasarRAT": {
+     "malicioso": 5
+    },
+    "RedLineStealer": {
+     "malicioso": 5
+    },
+    "Vidar": {
+     "malicioso": 5
+    }
+   }
+  },
+  "dinamico_capesolo": {
+   "n": 20,
+   "errores": 0,
+   "estados": {
+    "ok": 19,
+    "error": 1
+   },
+   "reglas_solo_dinamico": {
+    "CAPE-DESEMPAQUETA": 16,
+    "CAPE-FAMILIA": 4,
+    "RED-TUNEL": 1,
+    "RED-INTENTOS": 8,
+    "RED-LISTAS": 6,
+    "RED-FICHADO": 3,
+    "SUELTA-EJECUTABLE": 1
+   },
+   "alarma_solo_dinamico": "16 de 20",
+   "veredicto_conjunto": {
+    "malicioso": 20
+   },
+   "por_familia": {
+    "AsyncRAT": {
+     "malicioso": 5
+    },
+    "QuasarRAT": {
+     "malicioso": 5
+    },
+    "RedLineStealer": {
+     "malicioso": 5
+    },
+    "Vidar": {
+     "malicioso": 5
+    }
+   }
+  }
+ },
+ "malware": [
+  {
+   "sha256": "00fb522f8d19a1ee3fa1d23c55d55134454fb9067474d836dfd9019c948d0e9e",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 647.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "181b3f8ed96e031cbc04d8f30c478adc3ac1ffc307d0c23949d773c4137f14d1",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 46.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "195fec1204186bb02fde9ac09f5a45add84dde09533400a354a2d97fd6b20acd",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 38.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 49,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 343.9,
+    "reglas": [
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "EMBER-ALTO",
+     "RED-INTENTOS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 202.0,
+    "reglas": [
+     "CAPE-FAMILIA",
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "CAPE-FAMILIA",
+     "YARA",
+     "EMBER-ALTO",
+     "CAPE-DESEMPAQUETA"
+    ]
+   }
+  },
+  {
+   "sha256": "1a82e6aebae1050a62c1aac0f671f9350e4c76a33b45f82875f818de5ae26fd9",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 36.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 49,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 300.1,
+    "reglas": [
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "EMBER-ALTO",
+     "RED-INTENTOS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 176.9,
+    "reglas": [
+     "CAPE-FAMILIA",
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "CAPE-FAMILIA",
+     "YARA",
+     "EMBER-ALTO",
+     "CAPE-DESEMPAQUETA"
+    ]
+   }
+  },
+  {
+   "sha256": "1e98a36b2c40441a1bf33060bad8b52bf74ee659472aa15d3463bd51b118725f",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 41.0,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 49,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "24a618cb80016f5bb6286ddde7ce2d110400f62a75dffec93e4fa5f0b2b6be29",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION",
+    "EMBER-ALTO"
+   ],
+   "segundos": 58.1,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 127,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "24e0a8e56a0de9e589107f58535b4c4207ca7fdcba9b96b9c07763f359566cb4",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 551.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 45,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "25463b3ae1b55115cb4da56fffa9f90857938523533f592d78ef5ebcd02560c3",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 552.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 26,
+   "firma": "UnknownError",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 237.2,
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "error",
+    "segundos": 178.2,
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO"
+    ]
+   }
+  },
+  {
+   "sha256": "2a155204cb39a4f2575aa9a15c41b3d3c2e5cd72c6e47f9cfbe49f377ad91270",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 47.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "2a391630beb12198cdd3af90bc3ecbb06cf91daa94028c3515843bad8dd844f6",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 628.1,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "2acd328d5843e8a2c1d871d7b0977c24654ec2fd90ad2fd8ab8b12e3101bd1bd",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 667.1,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 43,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "2afe1e0fc216a059f2a7210b241b0d1b0e47135691a90ed3bfdbb574052d8843",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 286.1,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 20,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "2d1b4b3cd07c20bf13b7c64246a89a8c0a6f6a6f13c274c9dd568ee5a580947c",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 577.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "3118a029c644a831c1ae3e55047b2598462c70c45053425d985de24c22b04eb1",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 161.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 14,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "34f510e92d94d85c393c15b7fcb5127fcdc3db144e8a2444d2b246f733b77570",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 609.7,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "38764fb7f4b847919e6c48ec7eb3565a8fd673236d3873de2278e0b52a572d07",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 42.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "3d3362f1bd817c6c92aea1a2f3245ffa792c039803c0694319a8adcca57fbf0c",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 34.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 53,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "3f3ac0a31d28e9bbc85df54dd4300c9b15bf255b192fab15d94505ea1e528b02",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 171.4,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 4,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "489724de42867ea5123e311cab7fa980fcc9ffceaaea5c2149b216e178a1c9fa",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 613.4,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "error",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "4f1271f35cb5bfdb456481302e219e5b8e7341bf1e871bd5f4cdc6636da18929",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "SUPLANTACION",
+    "EMBER-ALTO"
+   ],
+   "segundos": 151.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 64,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 290.6,
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "SUPLANTACION",
+     "EMBER-ALTO"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 154.7,
+    "reglas": [
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "SUPLANTACION",
+     "EMBER-ALTO",
+     "CAPE-DESEMPAQUETA"
+    ]
+   }
+  },
+  {
+   "sha256": "516c06a9dfe146725cd34cd702626f5e68c7f2beff5f44c91f04f816d60ba77f",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 578.1,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 14,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "54cbfa811acd12ec93929ceac5b83759c15933ddf5163ee837e4cb1f3ea66cc5",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 55.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 128,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "594a345627177344e4c9276bb406f86e881e6b7f5268828d9badbe583421d590",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 661.0,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "5ae300101bef874b2d8e9dc927571074d7cd6c706903f4a23d91bf0c2943e256",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 35.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 72,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "5dc84f106bbb450fdb4d6d6888644c278a0bd7e37d03558b66e0027ad6f485fe",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION",
+    "EMBER-ALTO"
+   ],
+   "segundos": 657.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "5e72a6fc387d19e19c65c07a2e7333f15218766d654d15c4c58da534a9fb5302",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 47.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 54,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "612150ea6972715f8b79d20aa153e2173bf06ca8d5d99e1d706332de1ae081c4",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 37.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 44,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "674daaee8c7a72811c746b993ac732d25d9680b820c46aa26dd559d02cc70886",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 56.3,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 128,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "6e1d61b20fe32532f21af6ecd8566c0efac956041777e204cbc1af4a5d257be6",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 447.3,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 44,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "6f38c0aedf5d1163cca3bf5721acb71cb54bf387a69827c8ccdc59064a19d6ed",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 657.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "6fd9ef5dd0bf122a7c4154fc725dd86f16c4a070e2d2567f690d9ee614ca94f8",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 51.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "72e3fb64a103033837ee52ff73f5c00b2a8536b363431cd1308e7ce00f26908a",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 57.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "78d014b8bba61e23a494e0e99e35635b6d701c515fcc1b6de31995e50837b997",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 512.6,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 44,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "7b2a28e5ecbdeb4e608026e8c548ef5f50e4aad5da5ae7bfcc5e9ee05e91e80a",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 674.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "7b37e5fe1acef63557026bbfebfc64cfd2ce6a62ea58911db9c20de8f799d2d4",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 64.3,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 113,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 310.2,
+    "reglas": [
+     "SUELTA-EJECUTABLE"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO",
+     "SUELTA-EJECUTABLE"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 191.2,
+    "reglas": [
+     "RED-TUNEL",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO",
+     "RED-TUNEL",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS"
+    ]
+   }
+  },
+  {
+   "sha256": "7fc964fe47e08d13c158f808d0d68f3f2b9341dfb1ba6fb2a48690fe27e22682",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 671.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "81ef6c15134a546cc0a030a2334f73c21ba423468503aa665a33305ad3480384",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION",
+    "EMBER-ALTO"
+   ],
+   "segundos": 56.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 126,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "8211468fff3cd6cf858f652b53db995782d573a092d00dac648b863d1b237efd",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION",
+    "EMBER-ALTO"
+   ],
+   "segundos": 146.1,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 40,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "83dd7e078e971793d2a8aa0d73b0b9d3ae7e12cb43a90264caf4ed0e93059417",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 292.0,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 20,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "85f74bb59ea8d264fe591a28814625269564a666e56b7647c7c18a8c2a3f3754",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 64.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 126,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "86547bcce92db9d00a8d4c6b40f43c4c3c07b913d21cfe4aa5eee0be0483e95b",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 109.3,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 35,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "898a138ef42c7846cd641bd8406a9ec940991b26113389bbc847648a76cf104c",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 53.3,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "8a442fc7e166b0af2eb74fad903cfb85151c5b8f86e994c037692a7b5b298049",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 111.3,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 16,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "8aafa737c0facef906457bb61987c0f7ace05ea19fd93631a9638bab723e98dd",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 293.4,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 20,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "8ebc8fc6ce56d5684a1f15bc23439a183e5955ab82971c5c7a7b0b8832d78198",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 40.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 48,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "90e9fe6a776bbdc698f2b4506f1d6adf0efd0d259e04dc39a2e5c7446dae7f56",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 41.7,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "941a189bd84102c13255835bb2f4df77d9cb126be4e54faa179b9de469375fbe",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 627.1,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "953b808caf22274577e975b21404fcd2b69fb3e8ad266f175b100612305d5575",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 176.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 64,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "963c8d952db068f9cd6b76e2313e69296ca6124f57755eeaa8c008ee05d349be",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 639.4,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 43,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "98379ccde6fc0517a749bdfb4fa3a384ccc8dbb86f1f4c1ada23a3bf57760d87",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 34.4,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "98842ccb35943023e5eb21be1eaa80f2207df991173a9166df91a6ebe593e6ec",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 482.3,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 17,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "99b335ac5caf5249edc3223b100517d72f4fec0c6012955e3efc8d56c96880ef",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 657.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "9abbe771a1ea4a09c7dbc7c28d2a1103c45720b08a119f62517c835376f3ef65",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 660.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "9b2a3b0dd168473cd7cac5f37246b640e1df6a44647f1214e36b434826b63e5c",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 119.3,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 44,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 313.2,
+    "reglas": [
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "EMBER-ALTO",
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 158.3,
+    "reglas": [
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "EMBER-ALTO",
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   }
+  },
+  {
+   "sha256": "9c1a7c0df8bfa2e8a3c461d469545b47749a5f2de3289c9568698158d20ea8d1",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 409.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 23,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "9e40aacf77d0caed41a3670eaa817ae178493ccfdaf28875eaa0b16d7a63eb8b",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "SUPLANTACION",
+    "EMBER-ALTO"
+   ],
+   "segundos": 49.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 87,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 337.0,
+    "reglas": [
+     "RED-TUNEL",
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "SUPLANTACION",
+     "EMBER-ALTO",
+     "RED-TUNEL",
+     "RED-INTENTOS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 215.4,
+    "reglas": [
+     "CAPE-FAMILIA",
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "CAPE-FAMILIA",
+     "YARA",
+     "SUPLANTACION",
+     "EMBER-ALTO",
+     "CAPE-DESEMPAQUETA"
+    ]
+   }
+  },
+  {
+   "sha256": "a44c6ec422496a206cc382544413dbd9bdf293a07ff60fe32dfd2055f357bd31",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 185.4,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 144,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "a45988bc4d2654cd055477029a79a2cf4dffc7c8eea5af3a4f21ed73952e6626",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 514.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 14,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "a58c639a10831e63e3cd237614d5c7b7a52eecdc576cfd2ec37d3ccaf3caa6e7",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 608.7,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "UnknownError",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 221.6,
+    "reglas": [
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO",
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 186.9,
+    "reglas": [
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   }
+  },
+  {
+   "sha256": "a7abcd989fded351e7aa80eb9e0feef0db40f3e7aee79964ad2fe1f57d5cac3f",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION",
+    "EMBER-ALTO"
+   ],
+   "segundos": 55.4,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 126,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "aac58e31ad82402582566e039f8d32b7f2b6b9ca12d48b3a215dd4162aafd170",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 38.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 44,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "ab95aaad2d69b0d587edd35cad42e3c13012a43ecd614da6b50a632c4d25a8ad",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 42.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "abe9fae9fc08460dad9e3101b5db9e1c873c1e14dd5c8f716dd19ef523b78b37",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 43.1,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "ad6484135f0edf919f0e145d417b2a21f08b8ee3dd8dae2c6eb7259f36630b6c",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 63.7,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 11,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 338.3,
+    "reglas": [
+     "PERSISTENCIA",
+     "SUELTA-EJECUTABLE"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "EMBER-ALTO",
+     "PERSISTENCIA",
+     "SUELTA-EJECUTABLE"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 172.8,
+    "reglas": [
+     "SUELTA-EJECUTABLE",
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "EMBER-ALTO",
+     "SUELTA-EJECUTABLE",
+     "CAPE-DESEMPAQUETA"
+    ]
+   }
+  },
+  {
+   "sha256": "b28e3757d340dbebfe720d7118fb575416f2fdf0ae88c8618dadc1d97e22643a",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 43.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "b31f90d3707ed46be338747ba702bfc3a119b08bde6015cdf9a784a7c7b12c20",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 42.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "b59653f1e2b8dae784ca4211199d2887ea676d27e7af9d057a625cf9281c17e0",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 35.6,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 44,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "b9fad4ddf388478b8f1d9033bd00f9fb7eb4ac4e613d608b7fafdc7f0ee4a910",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 661.6,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "c227559b02b4ae2e01b57334ae2385660fc12c374503b94c28761195ee25d5cb",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 41.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "c2b10b8c0d346d3e1201daea39713fbfaeb410e8b7fee94b0546a3fcdc91573f",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 37.6,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 49,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "c3a75c770766a54057835c992e30a1c5bf577c496497fae78f0ab71c9f9cae37",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION",
+    "EMBER-ALTO"
+   ],
+   "segundos": 41.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 37,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 270.1,
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "SUPLANTACION",
+     "EMBER-ALTO"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 179.3,
+    "reglas": [
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "SUPLANTACION",
+     "EMBER-ALTO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS"
+    ]
+   }
+  },
+  {
+   "sha256": "c93919b24e82d7c32d8e9f2fa7fc5e3138d21a6360752cc79c7f3f0543ced50d",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 42.3,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "c9adf76bfa8e460ae8c765c0f1c002a1829cec45a7860d8c45d922d434e99ccb",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 428.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "ca647b807e361ae45b779254dc17251364552d77ab354c90fdd73803ac5bca80",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 44.6,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "cbb753220731503e7974588a48305dcf19d8528d7299f695e05211f845a8f720",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 45.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "cdd73b09c6ebb602b7939fb55bcb663ff93fb844cf7b291e5ed635f9fc69db61",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 269.4,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 160,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "cf1bcecfc5e2164d2d0e6bfab7b54462d34c6074070bf58a96b96463f789c497",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 258.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 12,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 305.6,
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 176.8,
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO"
+    ]
+   }
+  },
+  {
+   "sha256": "d05986e4e8a5d6818ae373894b7af0e78fddd99c57d1b3b76357dfcafefc0cbb",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 43.6,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "d1b57b6435934414b02330840d93ccb8303d5dadf95a98ac1dc460aa06cc3806",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 35.0,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 49,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 323.4,
+    "reglas": [
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "EMBER-ALTO",
+     "RED-INTENTOS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 196.7,
+    "reglas": [
+     "CAPE-FAMILIA",
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "CAPE-FAMILIA",
+     "YARA",
+     "EMBER-ALTO",
+     "CAPE-DESEMPAQUETA"
+    ]
+   }
+  },
+  {
+   "sha256": "d20ac6d6eda2d70adf552f3bca04c1e030611df9e61febee7246b87410e68d6e",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 45.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 35,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "d23918749f24f722608023363e5f2c2001821844c2c4e78f5b8b4dd03de7c72b",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 32.7,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 312.3,
+    "reglas": [
+     "SUELTA-EJECUTABLE",
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO",
+     "SUELTA-EJECUTABLE",
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 173.8,
+    "reglas": [
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO",
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   }
+  },
+  {
+   "sha256": "dc14f1e442332012b8c078d6117cb6bde38c51d59aa82778ecf563bbe4e0e8a5",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 152.7,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "e34942601a91672eb0c9895b5a7a71dd4d7ef19acee1e2d6ec85834549b850f8",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "segundos": 633.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "válida",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 317.9,
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 195.8,
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB"
+    ]
+   }
+  },
+  {
+   "sha256": "e7a8b3df8b07fb6b0262ad835e0c42933339067bf450edd3f4bfae9d3d9fd42a",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 182.1,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 144,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "e8a73cbee33059b23b1b1f05b1c206661e158ec7bc34cb89475a497404e23d62",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 41.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "e8ecea762ebbdcc93495dfa3798f3fa98ce4ebd8d2b67fdf2ba030d097bd2c51",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 41.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "e9b377c2465bf661e7b2a28406eeb1a84df3205562bf99de6192e2ba17109cf3",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 638.6,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 43,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "ebb2f6d9ee6731d87d430b7c9114d4fa02ffb5adba565da3ffda7cca0afb2353",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 34.6,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 49,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "ed79c96c27657f7ea08a57b20bfeb1e0a8ca24c459dce98b8c1b74e5d9a9faae",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 612.7,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "UnknownError",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 250.5,
+    "reglas": [
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO",
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 177.3,
+    "reglas": [
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   }
+  },
+  {
+   "sha256": "eda7de5855def39b672cb603c522054b827cdb5597c5b3c84e9a65b60d91deac",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "segundos": 460.0,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 30,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 334.0,
+    "reglas": [
+     "SUELTA-EJECUTABLE",
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "SUPLANTACION",
+     "SUELTA-EJECUTABLE",
+     "RED-INTENTOS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 186.5,
+    "reglas": [
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "SUPLANTACION",
+     "CAPE-DESEMPAQUETA"
+    ]
+   }
+  },
+  {
+   "sha256": "edc576329ef82cb7c13ade5eb3edbb8de56e0fd441aafee2fd0dcdf701fefb3f",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 669.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "UnknownError"
+  },
+  {
+   "sha256": "f0884102362412aa950b9a1efc4199633a7fd72c8efb8f00d554960ecdeef622",
+   "familia": "Vidar",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 60.4,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 1,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 244.9,
+    "reglas": [
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO",
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 168.0,
+    "reglas": [
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "EMBER-ALTO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   }
+  },
+  {
+   "sha256": "f0eb41290282e798d20f574d9b2752a3f6644011d8f1f0cf1b08876d34917788",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 39.0,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "f772bb2f5fb2012f926c1e370cae536c76676b64f1368724a511518ea0c20c26",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 43.9,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "f7856dc0d9a74e8bccfc47b55b24fe170f568b87feb7a8cb9c54fd81eee0f68d",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "SUPLANTACION",
+    "EMBER-ALTO"
+   ],
+   "segundos": 151.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 64,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 358.5,
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "SUPLANTACION",
+     "EMBER-ALTO"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 160.0,
+    "reglas": [
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "SUPLANTACION",
+     "EMBER-ALTO",
+     "CAPE-DESEMPAQUETA"
+    ]
+   }
+  },
+  {
+   "sha256": "f87d5715903295e50a1c3d370d4fdc30be5128907dd660a3c3d96cde95fec7cd",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "SUPLANTACION",
+    "EMBER-ALTO"
+   ],
+   "segundos": 151.7,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 64,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 312.0,
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "SUPLANTACION",
+     "EMBER-ALTO"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 153.3,
+    "reglas": [
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "SUPLANTACION",
+     "EMBER-ALTO",
+     "CAPE-DESEMPAQUETA"
+    ]
+   }
+  },
+  {
+   "sha256": "fc255863ceab40f2510ddf29801e583015505861777f1c5d7e72ec164920f075",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 35.4,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 49,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "fd3b5fca7ae2b919c83ae06104c169c6a398cca574f82d7c328d46a58d28e481",
+   "familia": "AsyncRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 42.7,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "fe3dd2365097e3f899d393f8a006ca7e8f57fdb027e746c027921b331a0f778e",
+   "familia": "QuasarRAT",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "EMBER-ALTO"
+   ],
+   "segundos": 51.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 48,
+   "firma": "sin firma"
+  },
+  {
+   "sha256": "ff7a337d019cbe7812d281e8af9856aa764ff8d4321bb05d162954d1581e512a",
+   "familia": "RedLineStealer",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA",
+    "EMBER-ALTO"
+   ],
+   "segundos": 48.8,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 44,
+   "firma": "sin firma",
+   "dinamico": {
+    "estado": "ok",
+    "segundos": 274.7,
+    "reglas": [
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "EMBER-ALTO",
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   },
+   "dinamico_capesolo": {
+    "estado": "ok",
+    "segundos": 154.7,
+    "reglas": [
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "reglas_conjunto": [
+     "MB",
+     "YARA",
+     "EMBER-ALTO",
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ]
+   }
+  }
+ ],
+ "system32": [
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 92.7,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 450.0,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 36,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 251.2,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 17,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 174.5,
+   "defender": "no disponible",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 40.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 160.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 27,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 46.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 44.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 57.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 4,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 45.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 261.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 31,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 191.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 43,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 73.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 14,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 79.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 13,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 56.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 22,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 61.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 92.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 23.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 26.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 29.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 36.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 247.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 19,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 68.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 24.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 24.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 53.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 84.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 20,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 85.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 27,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 31.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 34.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 1,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 45.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 50.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 16,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 33.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 122.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 50.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 13,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 40.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 187.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 17,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 61.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 46.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 14,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 37.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 12,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 43.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 316.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 37,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 29.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 259.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 17,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 99.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 11,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 46.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 54.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 11,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 542.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 62,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 33.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 20,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 94.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 36,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 264.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 40,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 224.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 12,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 140.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 14,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 74.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 11,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 42.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 18,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 47.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 24,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 48.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 24.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 169.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 22,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 40.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 23.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 40.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 16,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 98.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 25,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 41.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 30.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 32.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 11,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 24.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 32.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 116.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 27,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 42.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 80.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 18,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 89.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 27.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 1,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 124.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 24,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 59.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 8,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 33.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 14,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 95.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 138.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 21,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 161.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 45,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 39.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 102.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 18.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 30.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 44.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 113.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 12,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 31.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 18,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 349.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 40,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 172.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 27,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 25.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 4,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 69.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 22,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 248.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 31,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 35.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 34.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 50.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 68.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 9,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 40.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 37.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 45.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 7,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 75.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 11,
+   "firma": "válida"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 40.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 8,
+   "firma": "válida"
+  }
+ ],
+ "sinfirma": [
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 35.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 46.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 46.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO"
+   ],
+   "segundos": 45.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 41,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 40.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 28.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 46.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 66.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 13,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "SUPLANTACION"
+   ],
+   "segundos": 13.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 159.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 30.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO"
+   ],
+   "segundos": 116.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 27,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 243.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 32,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 48.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 39.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 38.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 36.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 28.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 68.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 25,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 32.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 47.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO",
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 29.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "SUPLANTACION"
+   ],
+   "segundos": 16.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 6,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO",
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 29.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 258.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 30,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 28.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO"
+   ],
+   "segundos": 37.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 17,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 35.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 40.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 4,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO"
+   ],
+   "segundos": 37.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 35.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 69.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 25,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 615.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO"
+   ],
+   "segundos": 30.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 33.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 56.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 11,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 47.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 373.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 35,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 27.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 4,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 49.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 11,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 57.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 14,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 38.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 1,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 630.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 53.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 12,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO"
+   ],
+   "segundos": 33.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 12,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 38.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 132.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 18,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "SUPLANTACION"
+   ],
+   "segundos": 17.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "error",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO",
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 156.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 28,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 107.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 27,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 60.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 11,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 33.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 30.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 85.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 42,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 47.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 37.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 36.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 47.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 37.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 335.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 41,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 47.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "SUPLANTACION"
+   ],
+   "segundos": 27.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 29.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 41.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 44.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 33.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 1,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO"
+   ],
+   "segundos": 105.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 21,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 46.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 622.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "SUPLANTACION"
+   ],
+   "segundos": 60.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 42,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 455.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 46,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 31.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 51.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 44,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 644.8,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "tiempo agotado",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 52.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 16.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "error",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 29.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO"
+   ],
+   "segundos": 146.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 25,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 30.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 15,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 46.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 34.4,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 3,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 17.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "error",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 33.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 5,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 181.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 21,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "SUPLANTACION"
+   ],
+   "segundos": 52.7,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 42,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 46.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 53.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 4,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 47.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 35.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 4,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 69.9,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 25,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 29.5,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 32.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 28.3,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 47.2,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 32.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 1,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 50.0,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sospechoso",
+   "reglas": [
+    "EMBER-ALTO"
+   ],
+   "segundos": 30.1,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 10,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 32.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [
+    "CIRCL-CONOCIDO"
+   ],
+   "segundos": 17.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "error",
+   "ember": "ok",
+   "capacidades": 0,
+   "firma": "sin firma"
+  },
+  {
+   "veredicto": "sin indicios",
+   "reglas": [],
+   "segundos": 28.6,
+   "defender": "sin amenazas",
+   "die": "ok",
+   "capa": "ok",
+   "ember": "ok",
+   "capacidades": 2,
+   "firma": "sin firma"
+  }
+ ]
+}

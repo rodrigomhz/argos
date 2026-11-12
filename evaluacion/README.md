@@ -118,3 +118,84 @@ Para no medir solo familias conocidas, `calibrar_vt_recientes.py` pide a Malware
 - **Por debajo de 5 motores: 0 de 28. Por debajo de 2: 0 de 28.** Todos tienen VirusTotal con datos; los 28 superan de sobra `VT_MALICIOSO` (5).
 - **No se cambia el umbral:** con esta muestra reciente no aparece el caso que buscábamos; `VT_MALICIOSO` sigue en 5 y `VT-SOSPECHOSO` en 2. La decisión de bajarlo queda pendiente de una muestra más amplia o de otro momento.
 - **Límite:** son las últimas 100 recepciones, no una muestra aleatoria ni familias seleccionadas; y solo hay 28 ejecutables. El detalle, con las huellas y sus cuentas, está en `calibracion-vt.json` (`recientes`).
+
+## Evaluación 7.3, opción 2: remAny entero (12-11-2026)
+
+`evaluar_entero.py` pasa remAny entero (`analisis.analizar`, sin red: las listas locales sí, las consultas en línea no) por cada fichero, con todas las capas: MalwareBazaar, CIRCL, Authenticode, Defender, YARA, EMBER2024, Detect It Easy y capa. Cada fichero va en su propio proceso, con 20 minutos como mucho (pasado eso se mata con sus hijos): con tres análisis a la vez, capa agotó la memoria con las muestras de Vidar, y otra vez la tanda se quedó 4 horas colgada sin ningún error. Ningún fichero llegó al límite.
+
+- **Malware (100, las de la opción 1):** en un Espacio aislado nuevo, sin red; allí no hay Defender (`estatico`).
+- **System32 (100) y legítimos sin firma (100):** en el equipo de pruebas, donde sí hay Defender; no son malware (`anfitrion` y `sinfirma`).
+- **Legítimos sin firma:** los `.exe` sin firma Authenticode de los programas instalados (las mismas carpetas que los variados), sin repetir huella y repartidos entre programas con el mismo tope para todos, el más pequeño que llega a 100. En el equipo había 2133 `.exe`, 495 sin firma en **12 programas**: 5 aportan 15 o 17 cada uno y los otros 7, de 1 a 4 (el tope salió en 17). Son lo que la opción 1 dejó pendiente: donde EMBER2024 más puede equivocarse. Como en los variados, aquí no se nombran los programas: dirían qué hay instalado en el equipo; la lista está en `remany-datos\evaluacion-7.3\benignos-sin-firma.json`.
+- **Dinámico (20, 5 por familia):** en la VM, sin red y 60 s cada una.
+
+| Grupo | «malicioso» | «sospechoso» | «sin indicios» | Errores |
+|---|---|---|---|---|
+| Malware (100) | 100 | 0 | 0 | 0 |
+| System32 (100) | 0 | 0 | 100 | 0 |
+| **Legítimos sin firma (100)** | 0 | **18** | 82 | 0 |
+
+Por capa, en el malware: MB 100, EMBER-ALTO 98, YARA 31 y SUPLANTACION 11; sin MalwareBazaar, 99 de 100 dan alguna alarma. Defender: «sin amenazas» en 96 de System32 (en 4, «no disponible») y en los 100 sin firma. capa agotó su tiempo en 12 muestras de malware y en 4 sin firma.
+
+**Falsas alarmas con legítimos sin firma: 18 de 100, todas «sospechoso»** (con firma eran 0 de 161):
+
+- **EMBER-ALTO, 12:** seis lanzadores de Python (los `.exe` pequeños que lanzan un script o un entorno virtual), dos desinstaladores, dos herramientas empaquetadas con su intérprete dentro (una con 1,0) y dos utilidades de línea de órdenes o de un periférico.
+- **SUPLANTACION, 6:** tres herramientas de un SDK sin firma que dicen ser de Microsoft en sus datos de versión, y tres con una firma incrustada que Windows ya no reconoce (dos desinstaladores y una utilidad de línea de órdenes).
+
+Lo que costaría subir el umbral de EMBER2024 (puntuaciones ya medidas en esta tanda):
+
+| Umbral | Malware detectado por EMBER2024 | Sin firma marcados | System32 marcados |
+|---|---|---|---|
+| **0,63 (el actual)** | 98 | 12 | 0 |
+| 0,75 | 97 | 8 | 0 |
+| 0,80 | 95 | 6 | 0 |
+| 0,85 | 88 | 3 | 0 |
+| 0,90 | 83 | 1 | 0 |
+
+**No se cambia el umbral:** quitar la mitad de estas falsas alarmas cuesta 3 muestras de malware, y el umbral se calibró con el conjunto de test de EMBER2024 (1 % de falsos positivos). Los programas sin firma son justo donde vive el malware.
+
+**Dinámico.** Las 20 terminaron «ok» y el veredicto de fichero entero es «malicioso» en las 20. Solo con el dinámico, 1 de 20 con las reglas del hito 8, y **9 de 20** con `SUELTA-EJECUTABLE` y `RED-FICHADO` (rama `hito-6-capesolo`). Falsas alarmas de esas dos reglas, con 5 legítimos en la VM (los instaladores firmados de Python 3.12.10 y VC++ x64 y x86, notepad y whoami), cada uno con Noriben y con CAPEsolo: **0 de 10**, después de sacar `C:\Windows\Temp` de `SUELTA-EJECUTABLE` (con CAPEsolo, los tres instaladores salían sospechosos por dejar ahí su motor).
+
+**CAPEsolo con las mismas 20 (12-11-2026).** Va sin red falsa: FakeNet-NG 3.5 le cortaba a su monitor la conexión local (127.0.0.1:9999), y sin desviar el tráfico FakeNet-NG se cae al arrancar (detalle en el README principal). 19 terminaron «ok» y una Vidar en error (CAPEsolo salió con código 1). Al compararlas con Noriben apareció un fallo de remAny, ya arreglado: como CAPEsolo no da la hora de cada proceso, lo que ETW vio hacer a la muestra no se le atribuía, y RedLine contactando con su servidor fichado no contaba. Las 20 se recalcularon desde lo que trajo la VM, sin volver a ejecutarlas.
+
+| Solo con el dinámico (20) | Noriben (con red falsa) | CAPEsolo (sin red falsa) |
+|---|---|---|
+| Alarma («sospechoso») | 9 | 4 |
+| RED-FICHADO | 6 | 3 |
+| SUELTA-EJECUTABLE | 4 | 1 |
+| Firmas propias de CAPEsolo (no cuentan) | — | 17 de 19 (0 de 5 legítimos) |
+
+- **Por qué CAPEsolo ve menos:** sin red falsa no hay peticiones HTTP, y Vidar se queda en «visto en las listas» (RED-LISTAS) en vez de la URL exacta fichada; y la mayoría de las muestras casi no escriben ficheros con su monitor dentro.
+- **Lo que aporta:** sus firmas. «Unpacker» (desempaqueta código) sale en 16 de 19, y en 4 reconoce la familia y saca su configuración (`cape_detected_threat`, `cape_extracted_config`). Contarlas en el veredicto queda para decidir: con solo 5 legítimos no hay base para medir sus falsas alarmas.
+- **Legítimos con CAPEsolo, con la atribución arreglada:** 0 de 5 falsas alarmas.
+
+**Firmas de CAPEsolo en el veredicto (12-11-2026, decidido por Calvo).** `CAPE-FAMILIA` («malicioso»: CAPE reconoce la familia y saca su configuración) y `CAPE-DESEMPAQUETA` (nota, la firma `Unpacker`). Con ellas, CAPEsolo por sí solo da la alarma en **8 de 20** (antes, 4). Para medir `Unpacker` con legítimos difíciles, los 18 sin firma que el estático marcaba pasaron por CAPEsolo en la VM: 15 «ok» y 3 en error.
+
+| Con CAPEsolo | Malware (19) | Legítimos sin firma difíciles (15) | Legítimos sencillos (5) |
+|---|---|---|---|
+| `CAPE-FAMILIA` | 4 | 0 | 0 |
+| `CAPE-DESEMPAQUETA` (`Unpacker`) | 16 | 2 (la misma herramienta de un SDK, x86 y x64) | 0 |
+| `SUELTA-EJECUTABLE` | 1 | **3** (PyInstaller en `Temp\_MEI…\`, NSIS en `Temp\nsi….tmp\`) | 0 |
+
+Los legítimos difíciles salen de solo 12 programas y el estático ya los daba como «sospechoso», así que su veredicto final no empeora.
+
+**Mejoras del dinámico con esas medidas (12-11-2026, Calvo: «mejóralo, porque veo que detecta muy pocas cosas»).** Tres cambios, cada uno sacado de lo que hicieron las muestras que se escapaban:
+
+1. `CAPE-DESEMPAQUETA` (`Unpacker`) pasa de nota a «sospechoso»: atrapa las muestras que no hacen nada visible (seguramente notan la VM), con 16 de 19 aciertos frente a 2 de 15 en legítimos difíciles.
+2. `RED-TUNEL`, nueva («sospechoso»): servicios gratuitos de túnel y DNS dinámico (`*.portmap.host`, ngrok, DuckDNS, No-IP…). Las QuasarRAT llamaban a `portmap.host`, una 26 veces, y ninguna regla lo veía. 0 falsas alarmas.
+3. `SUELTA-EJECUTABLE` deja fuera las carpetas donde se desempaquetan PyInstaller y NSIS: quita sus 3 falsas alarmas y ninguna muestra de malware soltaba ahí.
+
+| Solo ejecutando la muestra (20) | Antes | Ahora |
+|---|---|---|
+| Noriben | 9 | **10** |
+| CAPEsolo | 4 (8 con las firmas de familia) | **16** |
+| Los dos («ambos») | 13 | **17** |
+| Falsas alarmas en 25 ejecuciones de legítimos | 5 | **2** (la misma herramienta de un SDK, x86 y x64) |
+
+Las 3 que se escapan no hacen nada visible en 60 s con ninguno de los dos motores. **Con 180 s (13-11-2026, permiso de Calvo: «Sí, pruébalas»), tampoco:**
+
+- Una Vidar ni arranca. Es un ejecutable de 64 bits hecho en Go, pero Windows contesta «Access is denied» al lanzarlo y CAPEsolo sale con código 1, las dos veces. Es un fallo de ejecución de la muestra, no de detección.
+- La otra Vidar y la AsyncRAT arrancan y se quedan quietas: 1 proceso, sin ficheros ni red, y la AsyncRAT solo toca claves de caché de Internet del registro. Es el comportamiento de malware evasivo, que nota la VM o espera más.
+
+Las tres salen «malicioso» con el estático (MalwareBazaar y EMBER2024), así que remAny entero no las pierde. Para la memoria cuentan como el caso evasivo que pide el hito 7: lo que no se ve ejecutando lo cubre el estático.
+
+Límites: los legítimos sin firma lo son por su procedencia (instalados en el equipo de pruebas, Defender sin amenazas), no por una fuente externa, y salen de solo 12 programas. El malware son cuatro familias conocidas, no un conjunto evasivo. Se lanza con `evaluar_entero.py estatico --n 100 --sin-system32`, `anfitrion`, `sinfirma`, `dinamico` y `calcular`, que escribe `resultados-7.3-entero.json` (sin nombres ni huellas de los benignos: dirían qué hay instalado). El detalle de cada fichero, con rutas, está en `remany-datos\evaluacion-7.3\`.
