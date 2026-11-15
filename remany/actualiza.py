@@ -31,8 +31,8 @@ from remany.estatico import CLAVE_REGLAS, REGLAS, REGLAS_ASSET, REGLAS_ZIP
 API_YARA_FORGE = "https://api.github.com/repos/YARAHQ/yara-forge/releases/latest"
 # Detect It Easy (horsicq, MIT), también de su repositorio oficial
 API_DIE = "https://api.github.com/repos/horsicq/DIE-engine/releases/latest"
-# El nombre del zip de Windows cambia con la versión: die_win64_portable_3.21_x64.zip
-ZIP_DIE = r"die_win64_portable_[\d.]+_x64\.zip"
+# El nombre del zip de Windows cambia con la versión: die_win64_portable_3.21_x64.zip (3.x) o die_win64_4.0.0.zip (4.x)
+ZIP_DIE = r"die_win64_(?:portable_)?[\d.]+(?:_x64)?\.zip"
 # capa (Mandiant, Apache-2.0) llega con remAny por pip (flare-capa), pero el paquete no trae sus reglas ni sus firmas FLIRT: se bajan de los repositorios
 # oficiales y SIEMPRE del tag de la librería instalada, porque unas reglas más nuevas pueden usar funciones que esta librería no entiende. {} = el tag, p. ej. v9.4.0
 URL_REGLAS_CAPA = "https://codeload.github.com/mandiant/capa-rules/zip/refs/tags/{}"

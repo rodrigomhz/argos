@@ -35,7 +35,10 @@ def zip_con(nombre_zip, miembros):
 
 
 # 1. El nombre de zip que se busca en GitHub encaja con el real y con ningún otro asset; capa no lo necesita: sus reglas salen del tag de la librería
-assert re.fullmatch(actualiza.ZIP_DIE, "die_win64_portable_3.21_x64.zip") and not re.fullmatch(actualiza.ZIP_DIE, "die_lin64_portable_3.21_x64.zip")
+assert (re.fullmatch(actualiza.ZIP_DIE, "die_win64_4.0.0.zip")
+        and re.fullmatch(actualiza.ZIP_DIE, "die_win64_portable_3.21_x64.zip")
+        and not re.fullmatch(actualiza.ZIP_DIE, "die_win64_qt6_4.0.0.zip")
+        and not re.fullmatch(actualiza.ZIP_DIE, "die_lin64_portable_3.21_x64.zip"))
 
 # 2. Descomprimir: un zip normal se extrae; uno con una ruta fuera de su carpeta ("../escape.txt") no extrae NADA
 descomprimir_ok = zip_con("ok.zip", {"die/diec.exe": "x", "die/db/a.sg": "y"})
