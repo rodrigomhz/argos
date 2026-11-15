@@ -1,5 +1,9 @@
 {
- "fecha": "2026-11-12",
+ "fecha": "2026-11-15",
+ "listas_locales": {
+  "URLhaus": "2026-10-26",
+  "ThreatFox": "2026-10-26"
+ },
  "resumen": {
   "malware": {
    "n": 100,
@@ -94,11 +98,11 @@
     "ok": 20
    },
    "reglas_solo_dinamico": {
-    "RED-INTENTOS": 11,
     "SUELTA-EJECUTABLE": 4,
-    "RED-LISTAS": 6,
     "RED-FICHADO": 6,
-    "RED-TUNEL": 1,
+    "RED-INTENTOS": 8,
+    "RED-LISTAS": 6,
+    "RED-TUNEL": 2,
     "PERSISTENCIA": 1
    },
    "alarma_solo_dinamico": "10 de 20",
@@ -118,7 +122,11 @@
     "Vidar": {
      "malicioso": 5
     }
-   }
+   },
+   "avisa_de_que_no_la_vio": 5,
+   "sin_procesos": 1,
+   "con_fallo": 4,
+   "recalculadas_desde_la_vm": "20 de 20"
   },
   "dinamico_capesolo": {
    "n": 20,
@@ -130,10 +138,10 @@
    "reglas_solo_dinamico": {
     "CAPE-DESEMPAQUETA": 16,
     "CAPE-FAMILIA": 4,
-    "RED-TUNEL": 1,
     "RED-INTENTOS": 8,
-    "RED-LISTAS": 6,
+    "RED-TUNEL": 1,
     "RED-FICHADO": 3,
+    "RED-LISTAS": 6,
     "SUELTA-EJECUTABLE": 1
    },
    "alarma_solo_dinamico": "16 de 20",
@@ -153,6 +161,59 @@
     "Vidar": {
      "malicioso": 5
     }
+   },
+   "avisa_de_que_no_la_vio": 1,
+   "sin_procesos": 0,
+   "con_fallo": 0,
+   "recalculadas_desde_la_vm": "19 de 20"
+  },
+  "dinamico_ambos": {
+   "n": 20,
+   "errores": 0,
+   "estados": {
+    "ok": 19,
+    "incompleto": 1
+   },
+   "reglas_solo_dinamico": {
+    "CAPE-DESEMPAQUETA": 16,
+    "CAPE-FAMILIA": 4,
+    "RED-INTENTOS": 10,
+    "RED-TUNEL": 3,
+    "SUELTA-EJECUTABLE": 4,
+    "RED-FICHADO": 6,
+    "RED-LISTAS": 6,
+    "PERSISTENCIA": 1
+   },
+   "alarma_solo_dinamico": "17 de 20",
+   "veredicto_conjunto": {
+    "malicioso": 20
+   },
+   "por_familia": {
+    "AsyncRAT": {
+     "malicioso": 5
+    },
+    "QuasarRAT": {
+     "malicioso": 5
+    },
+    "RedLineStealer": {
+     "malicioso": 5
+    },
+    "Vidar": {
+     "malicioso": 5
+    }
+   },
+   "avisa_de_que_no_la_vio": 1
+  },
+  "dinamico_legitimos": {
+   "n": 25,
+   "errores": 3,
+   "falsas_alarmas": "2 de 25",
+   "reglas": {
+    "CAPE-DESEMPAQUETA": 2
+   },
+   "por_motor": {
+    "capesolo": "2 de 20",
+    "noriben": "0 de 5"
    }
   }
  },
@@ -208,20 +269,22 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 343.9,
-    "reglas": [
-     "RED-INTENTOS"
-    ],
+    "recalculado": true,
+    "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
      "MB",
      "YARA",
-     "EMBER-ALTO",
-     "RED-INTENTOS"
-    ]
+     "EMBER-ALTO"
+    ],
+    "avisa": true,
+    "sin_procesos": false,
+    "fallos": 1
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 202.0,
+    "recalculado": true,
     "reglas": [
      "CAPE-FAMILIA",
      "CAPE-DESEMPAQUETA"
@@ -233,7 +296,19 @@
      "YARA",
      "EMBER-ALTO",
      "CAPE-DESEMPAQUETA"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "CAPE-FAMILIA",
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -255,20 +330,22 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 300.1,
-    "reglas": [
-     "RED-INTENTOS"
-    ],
+    "recalculado": true,
+    "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
      "MB",
      "YARA",
-     "EMBER-ALTO",
-     "RED-INTENTOS"
-    ]
+     "EMBER-ALTO"
+    ],
+    "avisa": true,
+    "sin_procesos": false,
+    "fallos": 1
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 176.9,
+    "recalculado": true,
     "reglas": [
      "CAPE-FAMILIA",
      "CAPE-DESEMPAQUETA"
@@ -280,7 +357,19 @@
      "YARA",
      "EMBER-ALTO",
      "CAPE-DESEMPAQUETA"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "CAPE-FAMILIA",
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -352,22 +441,36 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 237.2,
+    "recalculado": true,
     "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
      "MB",
      "EMBER-ALTO"
-    ]
+    ],
+    "avisa": true,
+    "sin_procesos": true,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "error",
     "segundos": 178.2,
+    "recalculado": false,
     "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
      "MB",
      "EMBER-ALTO"
-    ]
+    ],
+    "avisa": true,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "incompleto",
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "avisa": true
    }
   },
   {
@@ -568,6 +671,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 290.6,
+    "recalculado": true,
     "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
@@ -575,11 +679,15 @@
      "YARA",
      "SUPLANTACION",
      "EMBER-ALTO"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 154.7,
+    "recalculado": true,
     "reglas": [
      "CAPE-DESEMPAQUETA"
     ],
@@ -590,7 +698,18 @@
      "SUPLANTACION",
      "EMBER-ALTO",
      "CAPE-DESEMPAQUETA"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -841,6 +960,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 310.2,
+    "recalculado": true,
     "reglas": [
      "SUELTA-EJECUTABLE"
     ],
@@ -849,11 +969,15 @@
      "MB",
      "EMBER-ALTO",
      "SUELTA-EJECUTABLE"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 191.2,
+    "recalculado": true,
     "reglas": [
      "RED-TUNEL",
      "CAPE-DESEMPAQUETA",
@@ -866,7 +990,21 @@
      "RED-TUNEL",
      "CAPE-DESEMPAQUETA",
      "RED-INTENTOS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "SUELTA-EJECUTABLE",
+     "RED-TUNEL",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -1180,6 +1318,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 313.2,
+    "recalculado": true,
     "reglas": [
      "RED-FICHADO",
      "RED-INTENTOS",
@@ -1193,11 +1332,15 @@
      "RED-FICHADO",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 158.3,
+    "recalculado": true,
     "reglas": [
      "RED-FICHADO",
      "CAPE-DESEMPAQUETA",
@@ -1213,7 +1356,21 @@
      "CAPE-DESEMPAQUETA",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -1252,6 +1409,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 337.0,
+    "recalculado": true,
     "reglas": [
      "RED-TUNEL",
      "RED-INTENTOS"
@@ -1264,11 +1422,15 @@
      "EMBER-ALTO",
      "RED-TUNEL",
      "RED-INTENTOS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 215.4,
+    "recalculado": true,
     "reglas": [
      "CAPE-FAMILIA",
      "CAPE-DESEMPAQUETA"
@@ -1281,7 +1443,21 @@
      "SUPLANTACION",
      "EMBER-ALTO",
      "CAPE-DESEMPAQUETA"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "CAPE-FAMILIA",
+     "RED-TUNEL",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -1335,6 +1511,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 221.6,
+    "recalculado": true,
     "reglas": [
      "RED-FICHADO",
      "RED-INTENTOS",
@@ -1347,11 +1524,15 @@
      "RED-FICHADO",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 186.9,
+    "recalculado": true,
     "reglas": [
      "CAPE-DESEMPAQUETA",
      "RED-INTENTOS",
@@ -1364,7 +1545,23 @@
      "CAPE-DESEMPAQUETA",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-INTENTOS",
+     "RED-LISTAS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -1452,6 +1649,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 338.3,
+    "recalculado": true,
     "reglas": [
      "PERSISTENCIA",
      "SUELTA-EJECUTABLE"
@@ -1463,11 +1661,15 @@
      "EMBER-ALTO",
      "PERSISTENCIA",
      "SUELTA-EJECUTABLE"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 172.8,
+    "recalculado": true,
     "reglas": [
      "SUELTA-EJECUTABLE",
      "CAPE-DESEMPAQUETA"
@@ -1479,7 +1681,21 @@
      "EMBER-ALTO",
      "SUELTA-EJECUTABLE",
      "CAPE-DESEMPAQUETA"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "PERSISTENCIA",
+     "SUELTA-EJECUTABLE",
+     "SUELTA-EJECUTABLE",
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -1599,17 +1815,22 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 270.1,
+    "recalculado": true,
     "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
      "MB",
      "SUPLANTACION",
      "EMBER-ALTO"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 179.3,
+    "recalculado": true,
     "reglas": [
      "CAPE-DESEMPAQUETA",
      "RED-INTENTOS"
@@ -1621,7 +1842,19 @@
      "EMBER-ALTO",
      "CAPE-DESEMPAQUETA",
      "RED-INTENTOS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -1724,22 +1957,36 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 305.6,
+    "recalculado": true,
     "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
      "MB",
      "EMBER-ALTO"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 176.8,
+    "recalculado": true,
     "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
      "MB",
      "EMBER-ALTO"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -1777,20 +2024,22 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 323.4,
-    "reglas": [
-     "RED-INTENTOS"
-    ],
+    "recalculado": true,
+    "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
      "MB",
      "YARA",
-     "EMBER-ALTO",
-     "RED-INTENTOS"
-    ]
+     "EMBER-ALTO"
+    ],
+    "avisa": true,
+    "sin_procesos": false,
+    "fallos": 1
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 196.7,
+    "recalculado": true,
     "reglas": [
      "CAPE-FAMILIA",
      "CAPE-DESEMPAQUETA"
@@ -1802,7 +2051,19 @@
      "YARA",
      "EMBER-ALTO",
      "CAPE-DESEMPAQUETA"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "CAPE-FAMILIA",
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -1839,6 +2100,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 312.3,
+    "recalculado": true,
     "reglas": [
      "SUELTA-EJECUTABLE",
      "RED-FICHADO",
@@ -1853,11 +2115,15 @@
      "RED-FICHADO",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 173.8,
+    "recalculado": true,
     "reglas": [
      "RED-FICHADO",
      "CAPE-DESEMPAQUETA",
@@ -1872,7 +2138,22 @@
      "CAPE-DESEMPAQUETA",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "SUELTA-EJECUTABLE",
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -1908,20 +2189,34 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 317.9,
+    "recalculado": true,
     "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
      "MB"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 195.8,
+    "recalculado": true,
     "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
      "MB"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -2025,6 +2320,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 250.5,
+    "recalculado": true,
     "reglas": [
      "RED-FICHADO",
      "RED-INTENTOS",
@@ -2037,11 +2333,15 @@
      "RED-FICHADO",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 177.3,
+    "recalculado": true,
     "reglas": [
      "CAPE-DESEMPAQUETA",
      "RED-INTENTOS",
@@ -2054,7 +2354,23 @@
      "CAPE-DESEMPAQUETA",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-INTENTOS",
+     "RED-LISTAS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -2075,8 +2391,10 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 334.0,
+    "recalculado": true,
     "reglas": [
      "SUELTA-EJECUTABLE",
+     "RED-TUNEL",
      "RED-INTENTOS"
     ],
     "veredicto_conjunto": "malicioso",
@@ -2084,12 +2402,17 @@
      "MB",
      "SUPLANTACION",
      "SUELTA-EJECUTABLE",
+     "RED-TUNEL",
      "RED-INTENTOS"
-    ]
+    ],
+    "avisa": true,
+    "sin_procesos": false,
+    "fallos": 1
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 186.5,
+    "recalculado": true,
     "reglas": [
      "CAPE-DESEMPAQUETA"
     ],
@@ -2098,7 +2421,21 @@
      "MB",
      "SUPLANTACION",
      "CAPE-DESEMPAQUETA"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "SUELTA-EJECUTABLE",
+     "RED-TUNEL",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -2135,6 +2472,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 244.9,
+    "recalculado": true,
     "reglas": [
      "RED-FICHADO",
      "RED-INTENTOS",
@@ -2147,11 +2485,15 @@
      "RED-FICHADO",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 168.0,
+    "recalculado": true,
     "reglas": [
      "RED-INTENTOS",
      "RED-LISTAS"
@@ -2162,7 +2504,22 @@
      "EMBER-ALTO",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "RED-FICHADO",
+     "RED-INTENTOS",
+     "RED-INTENTOS",
+     "RED-LISTAS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -2217,6 +2574,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 358.5,
+    "recalculado": true,
     "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
@@ -2224,11 +2582,15 @@
      "YARA",
      "SUPLANTACION",
      "EMBER-ALTO"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 160.0,
+    "recalculado": true,
     "reglas": [
      "CAPE-DESEMPAQUETA"
     ],
@@ -2239,7 +2601,18 @@
      "SUPLANTACION",
      "EMBER-ALTO",
      "CAPE-DESEMPAQUETA"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -2262,6 +2635,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 312.0,
+    "recalculado": true,
     "reglas": [],
     "veredicto_conjunto": "malicioso",
     "reglas_conjunto": [
@@ -2269,11 +2643,15 @@
      "YARA",
      "SUPLANTACION",
      "EMBER-ALTO"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 153.3,
+    "recalculado": true,
     "reglas": [
      "CAPE-DESEMPAQUETA"
     ],
@@ -2284,7 +2662,18 @@
      "SUPLANTACION",
      "EMBER-ALTO",
      "CAPE-DESEMPAQUETA"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "CAPE-DESEMPAQUETA"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   },
   {
@@ -2355,6 +2744,7 @@
    "dinamico": {
     "estado": "ok",
     "segundos": 274.7,
+    "recalculado": true,
     "reglas": [
      "RED-FICHADO",
      "RED-INTENTOS",
@@ -2368,11 +2758,15 @@
      "RED-FICHADO",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
    },
    "dinamico_capesolo": {
     "estado": "ok",
     "segundos": 154.7,
+    "recalculado": true,
     "reglas": [
      "RED-FICHADO",
      "CAPE-DESEMPAQUETA",
@@ -2388,7 +2782,21 @@
      "CAPE-DESEMPAQUETA",
      "RED-INTENTOS",
      "RED-LISTAS"
-    ]
+    ],
+    "avisa": false,
+    "sin_procesos": false,
+    "fallos": 0
+   },
+   "dinamico_ambos": {
+    "estado": "ok",
+    "reglas": [
+     "RED-FICHADO",
+     "CAPE-DESEMPAQUETA",
+     "RED-INTENTOS",
+     "RED-LISTAS"
+    ],
+    "veredicto_conjunto": "malicioso",
+    "avisa": false
    }
   }
  ],

@@ -165,7 +165,8 @@ def _hosts(red):
         palabras = intento["servidor"].split()
         if palabras:
             host = palabras[0] if intento["protocolo"] == "DNS" else dinamico._ip(palabras[0])
-            if host not in hosts:
+            # Sin lo del montaje: la IP con la que FakeNet-NG contesta a todo salía en 5 de las 20 muestras de la evaluación como host que bloquear (2026-11-13)
+            if host not in hosts and not dinamico.ruido_del_montaje(host):
                 hosts.append(host)
     return hosts
 

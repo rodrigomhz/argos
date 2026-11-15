@@ -137,13 +137,17 @@ informativos = guia(informe(procesos=[
     {"protocolo": "DNS", "direccion": "intento", "proceso": "m.exe", "servidor": "malo.example (AAAA) (sin registros en la caché)"},
     {"protocolo": "TCP", "direccion": "intento", "proceso": "m.exe", "servidor": "203.0.113.5:443 (red inalcanzable)"},
     {"protocolo": "UDP", "direccion": "intento", "proceso": "m.exe", "servidor": "[2001:db8::1]:53 (red inalcanzable)"},
+    {"protocolo": "TCP", "direccion": "Send", "proceso": "m.exe", "servidor": "2001:db8:0:0:0:0:0:2:5985"},
+    # Lo del montaje no se manda bloquear (2026-11-13): el bucle local y la red falsa de la VM (la IP con la que FakeNet-NG contesta a todo salía en 5 de 20 muestras)
     {"protocolo": "TCP", "direccion": "Send", "proceso": "m.exe", "servidor": "0:0:0:0:0:0:0:1:5985"},
+    {"protocolo": "TCP", "direccion": "intento", "proceso": "m.exe", "servidor": "192.0.2.123:443 (éxito)"},
+    {"protocolo": "DNS", "direccion": "intento", "proceso": "m.exe", "servidor": "123.249.168.192.in-addr.arpa (PTR)"},
     {"protocolo": "TCP", "direccion": "Send", "proceso": "m.exe", "servidor": ""},
 ]))
 assert [p["tecnica"] for p in informativos] == ["T1055 Process Injection", "T1055 Process Injection", "", ""]
 assert informativos[0]["que"].startswith("INYECCIÓN: hilo remoto en notepad.exe") and informativos[1]["que"].startswith("INDICIO: abrió explorer.exe")
 assert informativos[0]["como"] == limpieza.COMO_INYECCION and "Reinicia el equipo" in informativos[0]["como"]
-assert informativos[2]["que"] == "La muestra intentó conectar con: malo.example, 203.0.113.5, 2001:db8::1, 0:0:0:0:0:0:0:1", informativos[2]["que"]
+assert informativos[2]["que"] == "La muestra intentó conectar con: malo.example, 203.0.113.5, 2001:db8::1, 2001:db8:0:0:0:0:0:2", informativos[2]["que"]
 assert "Bloquea esos hosts" in informativos[2]["como"]
 for p in informativos[:-1]:
     assert "Comando" not in p["como"] and not re.search(r"\b(?:reg|sc|schtasks|netsh)\b|\bdel\s+/", p["como"]), p  # nada peligroso en lo informativo («del» de «del otro proceso» no es la orden)

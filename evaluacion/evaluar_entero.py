@@ -6,7 +6,9 @@
     python evaluar_entero.py sinfirma [--n 100]       legítimos SIN firma de los programas instalados, en este equipo (benignos-sin-firma.json)
     python evaluar_entero.py dinamico [--por-familia 5] [--motor capesolo]  el dinámico en la VM («remany vm crear»), sin red, de N muestras de cada
                                                       familia; con CAPEsolo, a dinamico-capesolo\\ y con la rama hito-6-capesolo en PYTHONPATH
-    python evaluar_entero.py calcular                 tasas por regla y en conjunto -> resultados-7.3-entero.json (solo huellas, reglas y estados)
+    python evaluar_entero.py calcular                 tasas por regla y en conjunto -> resultados-7.3-entero.json (solo huellas, reglas y estados). El dinámico se
+                                                      recalcula desde lo que trajo la VM, sin ejecutar nada: cada motor, los dos juntos («ambos») y las falsas
+                                                      alarmas con los legítimos ya ejecutados (LEGITIMOS_DINAMICO)
 
 Lo de cada fichero (el informe entero, con lo que escribió la muestra) va a remany-datos\\evaluacion-7.3\\entero\\, fuera del repositorio. Las etapas siguen
 por donde iban: lo que ya tiene su JSON no se repite. Ejecutar muestras exige el permiso de Calvo para cada tanda.
@@ -29,7 +31,7 @@ if not os.environ.get("PYTHONPATH"):
 
 import pyzipper  # noqa: E402
 
-from remany import DATOS, analisis, estatico, veredicto  # noqa: E402
+from remany import DATOS, analisis, dinamico, estatico, listas, veredicto  # noqa: E402
 
 CARPETA = Path(DATOS) / "evaluacion-7.3"
 ENTERO = CARPETA / "entero"
@@ -280,6 +282,59 @@ def _reglas(v):
     return [r["id"] for r in v["reglas"]]
 
 
+# Las ejecuciones de programas legítimos en la VM con las que se miden las falsas alarmas del dinámico: (carpeta de remany-datos\experimentos, patrón de sus JSON). Se
+# hicieron el 2026-11-12 con scripts sueltos que quedaron allí, junto a sus resultados: los 5 sencillos (los instaladores de Python y de VC++, notepad y whoami) con Noriben y
+# con CAPEsolo sin FakeNet-NG, que es como va, y los sin firma que el estático marcaba, con CAPEsolo. Cada JSON guarda la carpeta de lo que trajo la VM.
+# ponytail: se leen donde quedaron; una etapa que los ejecute de nuevo, cuando haya que repetirlos (si cambia la VM o el script del invitado)
+LEGITIMOS_DINAMICO = (("benignos-dinamico", "*-noriben.json"), ("benignos-dinamico", "*-capesolo-sin-fakenet.json"), ("sin-firma-capesolo", "*.json"))
+
+
+def _cruda(d):
+    """La carpeta con lo que trajo la VM de un resultado ya grabado, o None: la que guardó o, en las tandas de antes del 2026-11-12 (no la guardaban), la que tiene su
+    informe de Noriben."""
+    if d.get("carpeta"):
+        return Path(d["carpeta"])
+    nombre = (d.get("dinamico") or {}).get("informe")
+    return next((p.parent for p in dinamico.CARPETA.glob(f"*/{nombre}")), None) if nombre else None
+
+
+def _recalculado(d):
+    """(informe, indicadores, ¿desde la VM?) del dinámico de un resultado ya grabado, vueltos a sacar de lo que trajo la VM con el código y las listas locales de hoy y sin
+    ejecutar nada: así, lo que cambie en dinamico.informe() o en una regla se mide con «calcular» (2026-11-13: las cifras de «ambos» y de los legítimos se sacaban a mano,
+    y sus JSON guardaban el veredicto de cuando se ejecutaron). Si la carpeta ya no está, lo que guardó entonces."""
+    cruda = _cruda(d)
+    din = dinamico.informe(cruda) if cruda is not None and cruda.is_dir() else None
+    if din is None:
+        return d.get("dinamico"), d.get("indicadores"), False
+    return din, analisis.indicadores(din.get("hosts_muestra", []), True, din.get("urls_muestra", ())), True
+
+
+def _avisa(v):
+    """¿Dice ese veredicto que el dinámico no llegó a ver bien a la muestra (no arrancó, se cerró con un fallo, acabó en error...)?"""
+    return any(x.startswith("análisis dinámico") for x in v["no_comprobado"])
+
+
+def legitimos_dinamico(base):
+    """Las falsas alarmas del dinámico con los legítimos ya ejecutados en la VM (LEGITIMOS_DINAMICO, bajo `base`), recalculadas como las de las muestras. Cuentan las
+    ejecuciones que acabaron «ok» y cuyo informe se puede volver a sacar; las demás son errores. Sin nombres ni huellas: dirían qué hay instalado."""
+    hechas, alarmas, reglas, errores = Counter(), Counter(), Counter(), 0
+    for carpeta, patron in LEGITIMOS_DINAMICO:
+        for fichero in sorted((base / carpeta).glob(patron)):
+            d = json.loads(fichero.read_text(encoding="utf-8"))
+            din, ind, de_la_vm = _recalculado(d)
+            if d.get("estado") != "ok" or not de_la_vm:
+                errores += 1
+                continue
+            motor = d.get("motor", "capesolo")  # los sin firma solo se ejecutaron con CAPEsolo, y su JSON no lo dice
+            dadas = sorted({r for r in _reglas(veredicto.decidir({}, din, ind, "ok", "vm", motor != "capesolo")) if NIVEL.get(r) in ("malicioso", "sospechoso")})
+            hechas[motor] += 1
+            alarmas[motor] += bool(dadas)
+            reglas.update(dadas)
+    n = sum(hechas.values())
+    return {"n": n, "errores": errores, "falsas_alarmas": f"{sum(alarmas.values())} de {n}", "reglas": dict(reglas),
+            "por_motor": {motor: f"{alarmas[motor]} de {hechas[motor]}" for motor in sorted(hechas)}}
+
+
 def calcular():
     estaticos = {}
     for f in (ENTERO / "estatico").glob("*.json"):
@@ -299,6 +354,7 @@ def calcular():
                 "capacidades": len((e.get("capa") or {}).get("capacidades") or []), "firma": (e.get("firma") or {}).get("estado")}
         if grupo == "malware":
             fila = {"sha256": id_, "familia": familias.get(id_), **fila}
+            solos, juntos = [], []
             for carpeta in dinamicos:
                 dinamico_ = ENTERO / carpeta / f"{id_}.json"
                 if not dinamico_.exists():
@@ -307,18 +363,26 @@ def calcular():
                 if "error" in dd:
                     fila[clave] = {"error": dd["error"]}
                 else:
-                    extra = (dd["dinamico"], dd["indicadores"], dd["estado"], dd["maquina"], dd["red_falsa"])
+                    din, ind, de_la_vm = _recalculado(dd)
+                    extra = (din, ind, dd["estado"], dd["maquina"], dd["red_falsa"])
                     solo = veredicto.decidir({}, *extra)  # sin estático: solo lo que aporta el dinámico
                     junto = veredicto.decidir(inf, *extra)
-                    fila[clave] = {"estado": dd["estado"], "segundos": dd["segundos"],
-                                   "reglas": [r for r in _reglas(solo)], "veredicto_conjunto": junto["veredicto"], "reglas_conjunto": _reglas(junto)}
+                    solos.append(solo)
+                    juntos.append(junto)
+                    fila[clave] = {"estado": dd["estado"], "segundos": dd["segundos"], "recalculado": de_la_vm,
+                                   "reglas": [r for r in _reglas(solo)], "veredicto_conjunto": junto["veredicto"], "reglas_conjunto": _reglas(junto),
+                                   "avisa": _avisa(solo), "sin_procesos": ((din or {}).get("de_la_muestra") or {}).get("procesos") == 0, "fallos": (din or {}).get("fallos", 0)}
+            if len(solos) == len(dinamicos) > 1:  # el motor «ambos» de la ventana: los veredictos de todos los motores, juntados como los junta ella
+                ambos = veredicto.combinar(*solos)
+                fila["dinamico_ambos"] = {"estado": "ok" if all(fila[c.replace("-", "_")]["estado"] == "ok" for c in dinamicos) else "incompleto",
+                                          "reglas": _reglas(ambos), "veredicto_conjunto": veredicto.combinar(*juntos)["veredicto"], "avisa": _avisa(ambos)}
         filas[grupo].append(fila)
 
     def resumen(grupo):
         ok = [f for f in filas[grupo] if "error" not in f]
         if not ok:
             return {}
-        reglas = Counter(r for f in ok for r in set(f["reglas"]))
+        reglas = Counter(r for f in ok for r in sorted(set(f["reglas"])))  # sorted: el orden de un set cambia de una ejecución a otra, y con él el del JSON
         sin_mb = [f for f in ok if any(NIVEL.get(r) in ("malicioso", "sospechoso") for r in f["reglas"] if r != "MB")]
         return {"n": len(ok), "errores": len(filas[grupo]) - len(ok), "veredictos": dict(Counter(f["veredicto"] for f in ok)),
                 "reglas": {r: f"{c} de {len(ok)}" for r, c in reglas.most_common()},
@@ -333,15 +397,22 @@ def calcular():
             return {}
         return {
             "n": len(con_din), "errores": sum(1 for f in filas["malware"] if "error" in f.get(clave, {})), "estados": dict(Counter(f[clave]["estado"] for f in con_din)),
-            "reglas_solo_dinamico": dict(Counter(r for f in con_din for r in set(f[clave]["reglas"]))),
+            "reglas_solo_dinamico": dict(Counter(r for f in con_din for r in sorted(set(f[clave]["reglas"])))),
             "alarma_solo_dinamico": f"{sum(any(NIVEL.get(r) in ('malicioso', 'sospechoso') for r in f[clave]['reglas']) for f in con_din)} de {len(con_din)}",
             "veredicto_conjunto": dict(Counter(f[clave]["veredicto_conjunto"] for f in con_din)),
             "por_familia": {fam: dict(Counter(f[clave]["veredicto_conjunto"] for f in con_din if f["familia"] == fam)) for fam in sorted({f["familia"] for f in con_din})},
+            # Cuántas veces el propio veredicto dice que no llegó a ver bien a la muestra y, de cada motor, por qué: sin ningún proceso suyo o cerrada con un fallo
+            "avisa_de_que_no_la_vio": sum(f[clave]["avisa"] for f in con_din),
+            **{nombre: sum(bool(f[clave][campo]) for f in con_din) for nombre, campo in (("sin_procesos", "sin_procesos"), ("con_fallo", "fallos")) if campo in con_din[0][clave]},
+            **({"recalculadas_desde_la_vm": f"{sum(f[clave]['recalculado'] for f in con_din)} de {len(con_din)}"} if "recalculado" in con_din[0][clave] else {}),
         }
 
     # Los benignos, sin nombre ni huella: dirían qué hay instalado en este equipo (el detalle, en remany-datos)
-    resultado = {"fecha": date.today().isoformat(), "resumen": {"malware": resumen("malware"), "system32": resumen("system32"), "sinfirma": resumen("sinfirma"),
-                                                                 **{c.replace("-", "_"): resumen_dinamico(c.replace("-", "_")) for c in dinamicos}},
+    claves = [*(c.replace("-", "_") for c in dinamicos), "dinamico_ambos"]
+    resultado = {"fecha": date.today().isoformat(),
+                 "listas_locales": (listas.indicador("example.com") or ((), {}))[1],  # las que contrastan los hosts al recalcular el dinámico (RED-FICHADO, RED-LISTAS)
+                 "resumen": {"malware": resumen("malware"), "system32": resumen("system32"), "sinfirma": resumen("sinfirma"),
+                             **{c: resumen_dinamico(c) for c in claves}, "dinamico_legitimos": legitimos_dinamico(Path(DATOS) / "experimentos")},
                  "malware": filas["malware"], **{g: [{k: v for k, v in f.items() if k != "id"} for f in filas[g]] for g in ("system32", "sinfirma")}}
     RESULTADOS.write_text(json.dumps(resultado, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(resultado["resumen"], ensure_ascii=False, indent=1))

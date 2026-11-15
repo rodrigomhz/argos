@@ -98,6 +98,13 @@ RAIZ_CAPESOLO = "\\capesolo\\analysis\\"
 RAICES_REGISTRO = {"HKEY_CURRENT_USER\\": "HKCU\\", "HKEY_LOCAL_MACHINE\\": "HKLM\\", "HKEY_USERS\\": "HKU\\", "HKEY_CLASSES_ROOT\\": "HKCR\\"}  # CAPE las escribe largas; Noriben y limpieza, cortas
 OPERACIONES_CAPESOLO = {("registry", "write"): "RegSetValue", ("registry", "delete"): "RegDeleteValue", ("file", "write"): "CreateFile",
                         ("file", "copy"): "CreateFile", ("file", "delete"): "DeleteFile", ("file", "move"): "RenameFile"}
+# El informe de errores de Windows: un proceso que se cierra con un fallo lanza él mismo «…\WerFault.exe -u -p <su pid> -s <n>». Medido el 2026-11-13 con las 20 muestras
+# de la evaluación: 3 AsyncRAT y una QuasarRAT se cierran así a los 25-56 s de arrancar (con los dos motores) y ninguno de los 5 legítimos sencillos. Ese WerFault no es la muestra: con la
+# red falsa pregunta por watson.events.data.microsoft.com y ctldl.windowsupdate.com, que salían como hosts de la muestra (y la guía de limpieza decía de bloquearlos).
+# informe() no lo mete en el árbol y cuenta el fallo en "fallos". Solo el de System32 o SysWOW64 y con el pid de su padre: un WerFault.exe lanzado de otra forma (el
+# destino típico de un vaciado de proceso) sigue siendo de la muestra.
+# ponytail: se lee de la orden, que da Noriben; CAPEsolo no lista a WerFault y con él no se ve el fallo (mejorar: que el invitado guarde la orden en etw.json)
+INFORME_DE_FALLO = re.compile(r'"?(?:%WinDir%|[a-z]:\\Windows)\\(?:System32|SysWOW64)\\WerFault\.exe"?\s+-u\s+-p\s+(\d+)\b', re.I)
 
 # Rutas DENTRO del Espacio aislado. La carpeta de trabajo (donde se descomprime) es local de la máquina y no se comparte con nadie
 INVITADO_HERRAMIENTAS = r"C:\remany\herramientas"
@@ -693,7 +700,7 @@ def informe(resultados):
     {"informe": nombre del .txt o None, "procesos": [{pid, padre, orden}], "ficheros": [{operacion, proceso, ruta}],
      "registro": [{operacion, proceso, ruta, dato}], "red": [{protocolo, direccion, proceso, servidor}], "hosts": [str], "hosts_muestra": [str],
      "totales": eventos de cada tipo que traía el JSON (todos), "de_la_muestra": cuántos eran del árbol de la muestra, "recortado": bool,
-     "etw": frase sobre lo que grabó ETW (o por qué no hay nada)}
+     "etw": frase sobre lo que grabó ETW (o por qué no hay nada), "fallos": cuántos procesos de la muestra se cerraron con un fallo (ver INFORME_DE_FALLO)}
 
     Las listas llevan solo lo de la muestra y como mucho TOPE_ENTRADAS entradas; "recortado" dice si se recortó algún texto o alguna lista.
     Con etw.json, la muestra se sigue también por las inyecciones y se suman sus intentos de red:
@@ -743,6 +750,7 @@ def informe(resultados):
     # hora de inyección). El informe completo de Noriben sigue teniéndolo todo
     marcas = tuple((carpeta + "\\muestra\\").lower() for carpeta in (INVITADO_TRABAJO, INVITADO_TRABAJO_ANTES)) + (() if noriben else (RAIZ_CAPESOLO,))
     arbol, hijos, raices, pendientes = {}, {}, set(), []  # hijos: instancia del padre → las de sus hijos
+    informes_de_fallo, fallos = set(), set()  # los WerFault que Windows lanzó por el fallo de su padre (INFORME_DE_FALLO) y los procesos del árbol que se cerraron así
 
     def incluir(pid, arranque, desde):  # mete la instancia en el árbol, con la hora más temprana que se le conozca; True si era nueva
         instancias = arbol.setdefault(pid, {})
@@ -756,6 +764,9 @@ def informe(resultados):
             hora = _segundos(texto(evento, "timestamp"))  # la del CreateProcess de Noriben
             nodo = (hijo, instancia(hijo, hora))
             hijos.setdefault((padre, instancia(padre, hora)), []).append(nodo)
+            fallo = INFORME_DE_FALLO.match(orden)
+            if fallo and fallo[1] == padre:
+                informes_de_fallo.add(nodo)
             if any(marca in orden.lower() for marca in marcas):
                 raices.add(hijo)
                 if incluir(*nodo, -math.inf):
@@ -763,9 +774,12 @@ def informe(resultados):
     for proceso in etw["procesos"] if etw else ():  # el arranque de ETW
         hijos.setdefault((proceso["padre"], instancia(proceso["padre"], proceso["seg"])), []).append((proceso["pid"], proceso["seg"]))
     while pendientes:  # recorrido desde las raíces; «repetir hasta que no cambie» sería cuadrático con un informe hecho a propósito
-        for hijo, arranque in hijos.get(pendientes.pop(), ()):
-            if incluir(hijo, arranque, -math.inf):
-                pendientes.append((hijo, arranque))
+        cerrado = pendientes.pop()
+        for nodo in hijos.get(cerrado, ()):
+            if nodo in informes_de_fallo:  # no entra en el árbol (lo que haga no es de la muestra), salvo que después le inyecten
+                fallos.add(cerrado)
+            elif incluir(*nodo, -math.inf):
+                pendientes.append(nodo)
     nacidos = set(arbol)  # los pids que tuvieron un proceso del árbol de procesos (aún sin inyecciones)
 
     def pertenece(pid, hora):  # ¿lo que hizo `pid` a esa hora (segundos desde medianoche, o None) es de la muestra?
@@ -889,4 +903,5 @@ def informe(resultados):
     informe_txt = next(iter(sorted(resultados.glob("Noriben_*.txt"))), None)
     salida["informe"] = informe_txt.name if informe_txt else None if noriben else INFORME_CAPESOLO
     salida["firmas_capesolo"] = [] if noriben else firmas_capesolo(resultados)  # para las reglas CAPE-* del veredicto (2026-11-12)
+    salida["fallos"] = len(fallos)  # el veredicto lo cuenta en lo no comprobado: quien se cierra solo puede no haber llegado a hacer nada (2026-11-13)
     return salida

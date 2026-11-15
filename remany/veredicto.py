@@ -255,7 +255,9 @@ def _firmas_cape(dinamico, nombres):
 # servidor (2026-11-12: las QuasarRAT de la evaluación llamaban a *.portmap.host; una lo intentó 26 veces y ninguna regla lo veía). Se compara el final del nombre.
 # ponytail: lista fija de los más conocidos, no completa; un legítimo que los use (un servidor casero de juegos, por ejemplo) saldría sospechoso
 TUNELES = ("portmap.host", "portmap.io", "ngrok.io", "ngrok.app", "ngrok-free.app", "trycloudflare.com", "serveo.net", "playit.gg", "duckdns.org", "ddns.net",
-           "no-ip.org", "hopto.org", "zapto.org", "sytes.net")
+           "no-ip.org", "hopto.org", "zapto.org", "sytes.net",
+           # Dynu (2026-11-15: una QuasarRAT de la evaluación llamaba a un nombre de theworkpc.com)
+           "theworkpc.com", "freeddns.org", "mywire.org", "ddnsfree.com")
 
 
 def _red_tunel(informe, dinamico, indicadores):
@@ -423,6 +425,13 @@ def _no_comprobado(informe, dinamico, indicadores, estado, maquina=None, red_fal
         return falta
     if estado not in (None, "ok"):
         falta.append(f"análisis dinámico: terminó con «{_texto(estado, 60)}»; puede faltar lo que hizo la muestra")
+    # Medido el 2026-11-13 con las 20 muestras en la VM y Noriben: a una Vidar Windows le contestó «Access is denied» y no arrancó, y 4 (3 AsyncRAT y una QuasarRAT) se
+    # cerraron solas con un fallo; acababan «ok» y el veredicto era un «sin indicios» que no lo decía
+    if _dict(dinamico.get("de_la_muestra")).get("procesos") == 0:
+        falta.append("análisis dinámico: no se vio ningún proceso de la muestra (no llegó a arrancar, o no se la pudo seguir); el informe no dice qué hace")
+    if dinamico.get("fallos"):
+        falta.append("análisis dinámico: un proceso de la muestra se cerró con un fallo (Windows lanzó su informe de errores, WerFault); puede que no llegara a hacer "
+                     "todo lo que hace en un equipo real")
     etw = dinamico.get("etw")
     if not (isinstance(etw, str) and etw.startswith(ETW_GRABADO)):
         falta.append("ETW (intentos de red e inyecciones): " + _texto(etw if isinstance(etw, str) else "sin dato", 160))
@@ -479,5 +488,10 @@ def combinar(*veredictos):
     reglas.sort(key=lambda r: orden.get(r["id"], len(REGLAS)))  # en el orden de REGLAS, como las da decidir()
     mas_alto = max((r["nivel"] for r in reglas), key=NIVELES.index, default="nota")
     falta = [x for x in veredictos[0]["no_comprobado"] if all(x in v["no_comprobado"] for v in veredictos[1:])]
+    # Cómo le fue a cada ejecución («análisis dinámico: …») lo dice cada motor con sus palabras: si a ninguno le fue bien, se quedan todas. Medido el 2026-11-13: la Vidar
+    # que no arranca daba «no se vio ningún proceso» con Noriben y «sin informe legible» con CAPEsolo, y juntos, un «sin indicios» sin ninguna de las dos
+    ejecuciones = [[x for x in v["no_comprobado"] if x.startswith("análisis dinámico")] for v in veredictos]
+    if all(ejecuciones):
+        falta += [x for lineas in ejecuciones for x in lineas if x not in falta]
     return {"veredicto": "sin indicios" if mas_alto == "nota" else mas_alto, "reglas": reglas, "no_comprobado": falta}
 

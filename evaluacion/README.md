@@ -198,4 +198,31 @@ Las 3 que se escapan no hacen nada visible en 60 s con ninguno de los dos motore
 
 Las tres salen «malicioso» con el estático (MalwareBazaar y EMBER2024), así que remAny entero no las pierde. Para la memoria cuentan como el caso evasivo que pide el hito 7: lo que no se ve ejecutando lo cubre el estático.
 
+**Cuando el dinámico no llega a ver la muestra (13-11-2026).** Repasando lo que trajo la VM de las 20 ejecuciones con Noriben, sin volver a ejecutar nada, en 5 el «sin indicios» del dinámico callaba algo, y el informe le apuntaba a la muestra cosas que no eran suyas:
+
+| Qué pasaba (Noriben, 20 muestras) | Muestras | Antes | Ahora |
+|---|---|---|---|
+| La muestra no llegó a arrancar (Windows contesta «Access is denied») | 1 (Vidar) | acababa «ok» y «sin indicios», sin más | «No se pudo comprobar» dice que no se vio ningún proceso suyo |
+| La muestra se cerró sola con un fallo, a los 25-56 s de arrancar | 4 (3 AsyncRAT y una QuasarRAT) | no se decía | «No se pudo comprobar» dice que se cerró con un fallo |
+| El informe de errores de Windows (WerFault) contaba como la muestra | esas 4 | en las 3 AsyncRAT, 20 ficheros, 29 cambios en el registro y 2 hosts de Microsoft a su nombre; la guía de limpieza mandaba bloquear `watson.events.data.microsoft.com` y `ctldl.windowsupdate.com` | no cuenta: 0 ficheros, 0 cambios y ningún host |
+| La guía de limpieza mandaba bloquear la IP de la red falsa (`192.0.2.123`) | 5 | sí | no |
+
+- **Las tasas no cambian** (Noriben 10, CAPEsolo 16 y «ambos» 17 de 20; 2 falsas alarmas en 25 ejecuciones de legítimos): no son reglas nuevas, es el informe diciendo lo que no vio. La QuasarRAT que se cierra sigue saliendo «sospechoso» por el ejecutable que suelta antes.
+- **Cómo se reconoce el fallo:** el proceso que se cierra lanza él mismo `WerFault.exe -u -p <su pid>`. Ese WerFault deja de contar como la muestra solo si es el de Windows y lleva el pid de su padre; cualquier otro `WerFault.exe` sigue siendo de la muestra, porque es un destino habitual para esconder código en otro proceso.
+- **Las 3 AsyncRAT se cierran a los ~25 s sin haber tocado ni el disco ni la red.** Con CAPEsolo se cierran igual (a los 24-35 s), pero antes CAPEsolo reconoce la familia y las tres salen «malicioso» (`CAPE-FAMILIA`): para esas muestras, el motor que sirve es CAPEsolo.
+- **Límite:** con CAPEsolo el fallo no se avisa todavía. ETW ve el WerFault, pero CAPEsolo no lo lista y ETW solo guarda el nombre del programa, no su orden.
+- **Dynu en `RED-TUNEL` (15-11-2026).** La QuasarRAT que se cierra llamaba a `buildthework.theworkpc.com`, un nombre gratuito del DNS dinámico de Dynu, y `RED-TUNEL` no lo conocía. Se añaden `theworkpc.com`, `freeddns.org`, `mywire.org` y `ddnsfree.com`. Recalculado con `calcular`, sin ejecutar nada: la regla salta en esa muestra con Noriben y con «ambos», pero las tasas no cambian, porque ya salía «sospechoso» por el ejecutable que suelta; ahora el informe dice además a dónde llamaba.
+- **Con «ambos» también se dice.** Al juntar los dos motores solo quedaba en «No se pudo comprobar» lo que los dos decían con la misma frase, y cada uno cuenta a su manera cómo le fue: la Vidar que no arranca daba «no se vio ningún proceso» con Noriben y «sin informe legible» con CAPEsolo, y juntos, un «sin indicios» sin ninguna de las dos. Ahora, si a ninguno de los motores le fue bien, se quedan las dos frases; si uno sí vio a la muestra, ninguna.
+
+**Las cifras del dinámico salen de un comando (13-11-2026).** `evaluar_entero.py calcular` vuelve a sacar el informe de cada ejecución de lo que trajo la VM, con el código y las listas locales del momento y sin ejecutar nada (de 9 a 18 s medidos). Antes, «ambos» y las falsas alarmas se calculaban a mano, y los resultados guardados de los legítimos llevaban el veredicto del día en que se ejecutaron, anterior a los arreglos. Así, cambiar una regla o `dinamico.informe()` se mide con relanzarlo, y dos pasadas seguidas escriben el mismo fichero byte a byte. En `resultados-7.3-entero.json`:
+
+| Solo con el dinámico (`resumen`) | Alarma | El veredicto avisa de que no la vio |
+|---|---|---|
+| `dinamico` (Noriben, 20) | 10 | 5 (1 sin ningún proceso y 4 cerradas con un fallo) |
+| `dinamico_capesolo` (20) | 16 | 1 (la que acaba en error) |
+| `dinamico_ambos` (20) | 17 | 1 (la Vidar que no arranca con ninguno) |
+| `dinamico_legitimos` (25 «ok» y 3 en error) | 2 falsas alarmas (Noriben 0 de 5, CAPEsolo 2 de 20) | — |
+
+Los hosts se contrastan con las listas locales que haya al calcular (`listas_locales`: las del 2026-10-26), así que `RED-FICHADO` puede moverse si se actualizan. De las 40 ejecuciones de malware, 39 se recalculan desde la VM; la que CAPEsolo dejó sin informe se queda como estaba. Los legítimos son los que ya se ejecutaron el 12-11-2026 (`LEGITIMOS_DINAMICO`, en `remany-datos\experimentos\`): `calcular` los lee, no los vuelve a ejecutar.
+
 Límites: los legítimos sin firma lo son por su procedencia (instalados en el equipo de pruebas, Defender sin amenazas), no por una fuente externa, y salen de solo 12 programas. El malware son cuatro familias conocidas, no un conjunto evasivo. Se lanza con `evaluar_entero.py estatico --n 100 --sin-system32`, `anfitrion`, `sinfirma`, `dinamico` y `calcular`, que escribe `resultados-7.3-entero.json` (sin nombres ni huellas de los benignos: dirían qué hay instalado). El detalle de cada fichero, con rutas, está en `remany-datos\evaluacion-7.3\`.

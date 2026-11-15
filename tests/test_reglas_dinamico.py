@@ -71,7 +71,7 @@ assert v == "sospechoso" and list(dichas) == ["CAPE-DESEMPAQUETA"], dichas
 assert reglas(informe()) == ("sin indicios", {}) and reglas({**informe(), "firmas_capesolo": "raro"}) == ("sin indicios", {})
 
 # 2c. RED-TUNEL: un servicio de túnel o DNS dinámico, por el final del nombre (2026-11-12: las QuasarRAT llamaban a *.portmap.host)
-for host in ("patri00-42082.portmap.host", "PORTMAP.HOST", "abc.ngrok-free.app.", "x.duckdns.org"):
+for host in ("patri00-42082.portmap.host", "PORTMAP.HOST", "abc.ngrok-free.app.", "x.duckdns.org", "buildthework.theworkpc.com"):
     v, dichas = reglas(informe(hosts=[host]))
     assert v == "sospechoso" and host in dichas["RED-TUNEL"], (host, dichas)
 for host in ("notportmap.host", "portmap.host.example.com", "duckdns.org.evil.example", "telegram.me", "198.51.100.7"):
@@ -88,5 +88,31 @@ filas = {"hosts": [fila("telegram.me"), url, fila("inocente.example")], "recorta
 m = mapa.construir(din, filas, veredicto.decidir({}, din, filas, "ok", "vm", True))
 riesgo = {n["etiqueta"]: n["riesgo"] for n in m["nodos"] if n["tipo"] == "host"}
 assert riesgo["telegram.me"] == "sospechoso" and riesgo["inocente.example"] == "sin datos", riesgo
+
+
+# 4. «sin indicios» dice cuándo el dinámico no llegó a ver a la muestra (2026-11-13: de 20 en la VM con Noriben, una no arrancó y 4 se cerraron solas con un fallo; acababan
+# «ok» y el veredicto no lo decía). Son límites, no reglas: no suben el veredicto
+def no_visto(dinamico):
+    v = veredicto.decidir({}, dinamico, None, "ok", "vm", True)
+    assert v["veredicto"] == "sin indicios", v
+    return [x for x in v["no_comprobado"] if x.startswith("análisis dinámico: ")]
+
+
+assert no_visto(informe()) == [] and no_visto({**informe(), "de_la_muestra": {"procesos": 1}, "fallos": 0}) == []
+(sin_arrancar,) = no_visto({**informe(), "de_la_muestra": {"procesos": 0, "ficheros": 0}})
+assert sin_arrancar.startswith("análisis dinámico: no se vio ningún proceso de la muestra"), sin_arrancar
+(cerrada,) = no_visto({**informe(), "de_la_muestra": {"procesos": 2}, "fallos": 1})
+assert cerrada.startswith("análisis dinámico: un proceso de la muestra se cerró con un fallo"), cerrada
+a = veredicto.decidir({}, {**informe(), "fallos": 1}, None, "ok", "vm", True)
+b = veredicto.decidir({}, {**informe(), "fallos": 0}, None, "ok", "vm", False)
+assert any("se cerró con un fallo" in x for x in veredicto.combinar(a, a)["no_comprobado"]), "con los dos motores, si se cerró en los dos, se dice"
+assert not any("se cerró con un fallo" in x for x in veredicto.combinar(a, b)["no_comprobado"]), "si con el otro motor no se cerró, ese sí la vio"
+# Con los dos motores, cada uno cuenta con sus palabras cómo le fue: si ninguno la vio bien, se quedan las dos frases (2026-11-13: la Vidar que no arranca salía «sin indicios»
+# sin ninguna); si uno sí la vio, ninguna
+sin_proceso = veredicto.decidir({}, {**informe(), "de_la_muestra": {"procesos": 0}}, None, "ok", "vm", True)
+sin_informe = veredicto.decidir({}, None, None, "error", "vm", False)
+juntos = [x for x in veredicto.combinar(sin_proceso, sin_informe)["no_comprobado"] if x.startswith("análisis dinámico")]
+assert len(juntos) == 2 and juntos[0].startswith("análisis dinámico: no se vio ningún proceso") and juntos[1] == "análisis dinámico: sin informe legible (estado: error)", juntos
+assert not any(x.startswith("análisis dinámico") for x in veredicto.combinar(sin_proceso, b)["no_comprobado"])
 
 print("OK")

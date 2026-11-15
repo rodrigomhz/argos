@@ -1187,6 +1187,35 @@ assert time.monotonic() - inicio < 10, time.monotonic() - inicio
 esperados = [ruta for cs, ruta in horas_pid if cs >= BASE and min((cs - BASE) // 10, N_ARRANQUES - 1) % 2 == 0]  # el arranque vivo a esa hora es el (cs - BASE) // 10: de la muestra si es par
 assert r["de_la_muestra"]["ficheros"] == len(esperados) and 9000 < len(esperados) < 11000 and [f["ruta"] for f in r["ficheros"]] == esperados[:TOPE_E], (r["de_la_muestra"]["ficheros"], len(esperados))
 
+# 5h. Un proceso que se cierra con un fallo lanza el informe de errores de Windows («WerFault.exe -u -p <su pid>»): ese WerFault no es la muestra y el fallo se cuenta
+# (medido el 2026-11-13: 3 AsyncRAT y una QuasarRAT de 20; con la red falsa, watson.events.data.microsoft.com salía como host de la muestra). Otro WerFault.exe (con un
+# pid que no es el de su padre, o de otra carpeta) sí es de la muestra: es el destino típico de un vaciado de proceso
+procesos = [
+    con_hora(evento_proceso("cmd.exe", "3768", ORDEN_RAIZ, "2416"), "15:40:41,2614727"),
+    con_hora(evento_proceso("cmd.exe", "2416", r"%WinDir%\SysWOW64\WerFault.exe -u -p 2416 -s 1156", "5696"), "15:41:06,2000000"),  # el de Windows, por el fallo de la raíz
+    con_hora(evento_proceso("cmd.exe", "2416", r"%WinDir%\SysWOW64\WerFault.exe -u -p 9999 -s 1156", "5700"), "15:41:07,2000000"),  # el pid no es el de su padre
+    con_hora(evento_proceso("cmd.exe", "2416", r"%AppData%\WerFault.exe -u -p 2416 -s 1156", "5704"), "15:41:08,2000000"),  # no es el de Windows
+    con_hora(evento_proceso("svchost.exe", "996", r"%WinDir%\SysWOW64\WerFault.exe -pss -s 484 -p 2416 -ip 2416", "6772"), "15:41:04,2000000"),  # el del servicio: ya era ajeno
+]
+ficheros = [
+    con_hora(evento("CreateFile", "WerFault.exe", "5696", path=r"%AllUsersProfile%\Microsoft\Windows\WER\Temp\a.tmp", hash_type="", hash=""), "15:41:07,0000000"),
+    con_hora(evento("CreateFile", "WerFault.exe", "5700", path=r"%AppData%\vaciado.exe", hash_type="", hash=""), "15:41:08,0000000"),
+]
+carpeta_w = noriben_json(tmp / "inf-fallo", procesos, ficheros)
+etw_json(carpeta_w, procesos=[arranque("2416", "3768", "cmd.exe", "15:40:41,2311513"), arranque("6772", "996", "WerFault.exe", "15:41:04,1900000"),
+                              arranque("5696", "2416", "WerFault.exe", "15:41:06,1900000"), arranque("5700", "2416", "WerFault.exe", "15:41:07,1900000"),
+                              arranque("5704", "2416", "WerFault.exe", "15:41:08,1900000")],
+         dns=[{"pid": pid, "nombre": nombre, "tipo": "1", "estado": "0", "hora": hora} for pid, nombre, hora in (
+             ("5696", "watson.events.data.microsoft.com", "15:41:07,5000000"), ("5700", "c2.example", "15:41:08,5000000"), ("5704", "otro.example", "15:41:09,5000000"))])
+r = dinamico.informe(carpeta_w)
+assert r["fallos"] == 1 and r["hosts_muestra"] == ["c2.example", "otro.example"], (r["fallos"], r["hosts_muestra"])
+assert [f["ruta"] for f in r["ficheros"]] == [r"%AppData%\vaciado.exe"], r["ficheros"]
+assert sum("WerFault.exe" in p["orden"] for p in r["procesos"]) == 3, r["procesos"]  # las tres órdenes que lanzó la raíz siguen en la lista: la del fallo es su prueba
+(carpeta_w / "etw.json").unlink()  # sin ETW (no se pudo grabar), lo mismo con lo de Noriben
+r = dinamico.informe(carpeta_w)
+assert r["fallos"] == 1 and [f["ruta"] for f in r["ficheros"]] == [r"%AppData%\vaciado.exe"], (r["fallos"], r["ficheros"])
+assert dinamico.informe(carpeta_c)["fallos"] == 0
+
 # 5d. La orden de terminal: el tiempo se valida (Noriben con 0 esperaría para siempre) y se imprime dónde quedaron los resultados y el resumen
 res_ok = tmp / "res-ok"
 res_ok.mkdir()
