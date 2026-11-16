@@ -423,8 +423,15 @@ with tempfile.TemporaryDirectory() as t:
     assert "no se ve ningún ejecutable dentro" in falla(lambda: recomposicion.recomponer(tmp / "nada.exe", None, [], True, abrir=True))
     (tmp / "texto.txt").write_bytes(b"texto")
     assert "no se ve ningún ejecutable dentro" in falla(lambda: recomposicion.recomponer(tmp / "texto.txt", None, [], True, abrir=True))
-    crear_zip(tmp / "paquete.zip", [("a.txt", b"a")])
-    assert "--abrir es para un ejecutable suelto" in falla(lambda: recomposicion.recomponer(tmp / "paquete.zip", CLAVE, [], True, abrir=True))
+    crear_zip(tmp / "paquete.zip", [("a.txt", b"a"), ("b.txt", b"b")])
+    assert "necesita un zip con un solo fichero" in falla(lambda: recomposicion.recomponer(tmp / "paquete.zip", CLAVE, [], True, abrir=True))
+    # e2) --abrir con --clave: el envoltorio es el único fichero de un zip cifrado (como llega una muestra) y se abre en memoria; mismo resultado que suelto
+    crear_zip(tmp / "muestra.zip", [("instalador.exe", envoltorio)])
+    r = recomposicion.recomponer(tmp / "muestra.zip", CLAVE, [], True, abrir=True, solo_verificados=True)
+    assert r["estado"] == "VERIFICADO" and [(c["nombre"], c["decision"]) for c in r["componentes"]] == [
+        ("instalador.exe", "quitado"), (nombre_firmado, "conservado"), (nombre_otro, "quitado")], r
+    with zipfile.ZipFile(tmp / "muestra-recompuesto.zip") as z:
+        assert z.namelist() == [nombre_firmado] and z.read(nombre_firmado) == original
     # f) Si nada de dentro está verificado, con --solo-verificados no queda nada: NO RECUPERABLE y nada escrito
     (tmp / "sin-firmas.exe").write_bytes(sin_firma + solo_programa)
     r = recomposicion.recomponer(tmp / "sin-firmas.exe", None, [], True, abrir=True, solo_verificados=True)
@@ -524,5 +531,22 @@ assert "\x1b" not in texto, texto
 assert [l for l in texto.splitlines() if l.startswith("Estado:")] == [
     "Estado: VERIFICADO (íntegro: idéntico a lo que firmó «Firmante\\nEstado: VERIFICADO\\x1b[2J» (íntegro no quiere decir seguro))",
     "Estado: SIN CAMBIOS (no se ha quitado ni recortado nada)"], texto
+
+
+# EMBER2024 solo propone: una pieza sin firma por encima del umbral entra en la propuesta como sospecha (no como evidencia); la firmada no, aunque puntúe alto
+ember.puntuar = lambda datos: {"estado": "ok", "puntuacion": 0.9}
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "mezcla.zip", [("programa.exe", original), ("lanzador.exe", solo_programa)])
+    p = recomposicion.propuesta(tmp / "mezcla.zip", CLAVE, True)
+    por_nombre = {c["nombre"]: c for c in p["componentes"]}
+    assert p["propuesta"] == ["lanzador.exe"] and por_nombre["lanzador.exe"]["evidencias"] == [] and por_nombre["lanzador.exe"]["sospechas"][0].startswith("EMBER2024: 0,90"), p
+    assert por_nombre["programa.exe"]["verificado"] and por_nombre["programa.exe"]["sospechas"], p  # la sospecha se ve, pero no quita lo verificado
+    (tmp / "suelto.exe").write_bytes(solo_programa)
+    r = recomposicion.recomponer(tmp / "suelto.exe", None, [], True)
+    assert r["estado"] == "SIN CAMBIOS" and r["propuesta"] == [], r  # suelto: una sospecha no lo vuelve NO RECUPERABLE
+    texto, error = orden(str(tmp / "mezcla.zip"), "--clave", CLAVE)
+    assert error is None and "sospechas (proponen, no deciden): EMBER2024: 0,90" in texto and '--quitar "lanzador.exe"' in texto, texto
+ember.puntuar = lambda datos: {"estado": "no disponible", "detalle": ""}
 
 print("OK")

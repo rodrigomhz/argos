@@ -333,6 +333,8 @@ def mostrar_recomposicion(resultado):
             linea.append("evidencias: " + " | ".join(c["evidencias"]))
         elif c["decision"] != "quitado":  # el motivo de un quitado ya dice si no tenía evidencias
             linea.append("sin evidencias")
+        if c.get("sospechas"):
+            linea.append("sospechas (proponen, no deciden): " + " | ".join(c["sospechas"]))
         if c["verificado"]:
             linea.append("verificado")
         if c["sin_comprobar"]:
@@ -397,7 +399,8 @@ def main():
     recompone.add_argument("--quitar", action="append", default=[], metavar="NOMBRE",
                            help="quita del zip el fichero con ese nombre (repetible); remAny propone cuáles, pero no quita nada por su cuenta")
     recompone.add_argument("--abrir", action="store_true",
-                           help="el fichero es un ejecutable: recompone por separado los ejecutables que lleva dentro a la vista (él mismo, el envoltorio, no se conserva)")
+                           help="el fichero es un ejecutable (o, con --clave, un zip con un solo ejecutable, que se abre en memoria): recompone por separado los ejecutables "
+                                "que lleva dentro a la vista (él mismo, el envoltorio, no se conserva)")
     recompone.add_argument("--solo-verificados", action="store_true",
                            help="de lo que quedaría, quita también todo lo que no esté verificado por la firma de su fabricante")
     recompone.add_argument("--sin-red", action="store_true",

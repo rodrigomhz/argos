@@ -1184,7 +1184,7 @@
     recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}` + (resultado.no_escrito ? ` — ${resultado.no_escrito}` : "");
     recomponeLista.replaceChildren();
     const propuesta = new Set(resultado.propuesta || []);
-    const conEvidencias = resultado.componentes.filter((c) => c.evidencias && c.evidencias.length);
+    const conEvidencias = resultado.componentes.filter((c) => (c.evidencias && c.evidencias.length) || (c.sospechas && c.sospechas.length));
     for (const c of conEvidencias) {
       const casilla = el("input");
       casilla.type = "checkbox";
@@ -1192,7 +1192,7 @@
       casilla.value = c.nombre;
       recomponeLista.append(el("div", "recompone-componente",
         el("label", "casilla", casilla, el("span", null, c.nombre)),
-        el("div", "apagado", `Evidencias: ${c.evidencias.join("; ")}`)));
+        el("div", "apagado", c.evidencias.length ? `Evidencias: ${c.evidencias.join("; ")}` : `Sospecha (propone, no decide): ${c.sospechas.join("; ")}`)));
     }
     // Lo que remAny cambia por su cuenta porque no se pierde nada del fichero: las macros de un documento de Office y los bytes de más en la zona de firma
     const solos = resultado.componentes.filter((c) => c.decision === "desarmado" || c.decision === "recortado");

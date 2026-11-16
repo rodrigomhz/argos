@@ -16,11 +16,11 @@ from pathlib import Path, PureWindowsPath
 import pefile
 import pyzipper
 
-from remany import analisis, documentos, estatico, herramientas, incrustados
+from remany import analisis, documentos, estatico, herramientas, incrustados, veredicto
 
 SEGURIDAD = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
 NOTA = "la reconstrucción no cambia el veredicto del análisis"
-PARTES = ("pe", "firma", "defender", "yara")  # lo único que _evidencias y _ficha leen del estático del motor: capa, DIE y EMBER2024 no deciden, y la suplantación se recalcula allí
+PARTES = ("pe", "firma", "defender", "yara", "ember")  # lo único que _evidencias y _ficha leen del estático del motor: capa y DIE no se usan, EMBER2024 solo propone (_sospechas) y la suplantación se recalcula allí
 ENVOLTORIO = "el envoltorio no se conserva: queda fuera"  # con --abrir, el fichero de entrada; _ficha le añade «sin evidencias» si no las tiene
 CLAVE_POR_DEFECTO = "infected"  # la de siempre para muestras de malware; se usa si la entrada no era un zip con contraseña
 
@@ -138,6 +138,16 @@ def _evidencias(nombre, informe):
     return evidencias, sin_comprobar
 
 
+def _sospechas(informe):
+    """([sospechas], [lo que no se pudo comprobar]). Una sospecha (EMBER2024 por encima de su umbral) entra en la propuesta de quitar pero no es una
+    evidencia: no decide nada por su cuenta, no cambia el estado de un fichero suelto ni quita lo verificado por su firma."""
+    alto = veredicto._ember_alto(informe, None, None)
+    if alto:
+        return [alto], []
+    estado = (informe["estatico"].get("ember") or {}).get("estado")
+    return [], ([] if estado in (None, "ok", "no aplica", "no pedido") else [f"EMBER2024 ({estado})"])
+
+
 def _decidir(nombre, antes, quitado):
     """(decisión, bytes que se quedan, motivo, nombre con el que se quedan) de un componente: quitado si lo pidió el usuario; si no, un documento de Office
     sin sus macros (cambia de extensión: .docm -> .docx) o un ejecutable con la zona de firma recortada, si sobraba algo."""
@@ -163,6 +173,8 @@ def _ficha(nombre, antes, decision, final, motivo, queda_como, informe):
     sha_antes = sha_final if final is antes else hashlib.sha256(antes).hexdigest()
     pe, firma = informe["estatico"]["pe"], informe["estatico"]["firma"]
     evidencias, sin_comprobar = _evidencias(nombre, informe)
+    sospechas, sin_ember = _sospechas(informe)
+    sin_comprobar += sin_ember
     if quitado and not evidencias:
         motivo += " sin evidencias"
     # ponytail: se verifica solo por la firma incrustada. Mejorar (v2): CIRCL como referencia, excluyendo lo marcado KnownMalicious; conocido no es seguro
@@ -180,6 +192,7 @@ def _ficha(nombre, antes, decision, final, motivo, queda_como, informe):
         "decision": decision,
         "motivo": motivo,
         "evidencias": evidencias,
+        "sospechas": sospechas,
         "sin_comprobar": sin_comprobar,
         "firma": firma,
         "verificado": verificado,
@@ -230,15 +243,23 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
     ruta = Path(ruta).absolute()  # para que las rutas que se imprimen y van al manifiesto no dependan de la carpeta de trabajo
     suelto = clave is None and not abrir
     if abrir:
-        if clave is not None:
-            raise ErrorRecomposicion("--abrir es para un ejecutable suelto; un zip ya se recompone fichero a fichero con --clave")
-        entero = ruta.read_bytes()
+        if clave is None:
+            nombre_entrada, entero = ruta.name, ruta.read_bytes()
+        else:
+            # Con --clave, el ejecutable es el único fichero de un zip cifrado (como llegan las muestras): se abre en memoria y nunca toca el disco en claro
+            try:
+                contenido = analisis.miembros(ruta, clave)
+            except analisis.ErrorAnalisis as error:
+                raise ErrorRecomposicion(str(error)) from None
+            if len(contenido) != 1:
+                raise ErrorRecomposicion(f"con --clave, --abrir necesita un zip con un solo fichero (el ejecutable); este lleva {len(contenido)}")
+            nombre_entrada, entero = contenido[0]
         dentro = incrustados.buscar(entero)
         if not dentro:
             raise ErrorRecomposicion("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
                                      "(los instaladores NSIS, Inno y los autoextraíbles aún no se abren)")
         # El primero es el propio fichero, el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
-        piezas = [(ruta.name, entero)] + [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro]
+        piezas = [(nombre_entrada, entero)] + [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro]
     elif suelto:
         # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de remAny (--clave es obligatoria para abrir paquetes).
         # Tampoco se abren los instaladores autoextraíbles (NSIS, Inno): en v1 son un solo componente. Y el fichero entero va a memoria, como en «estatico»
@@ -288,7 +309,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
         "estado": estado,
         "componentes": fichas,
         # remAny propone, no quita: solo sale lo que el usuario nombre con --quitar (en un fichero suelto no hay nada que proponer)
-        "propuesta": [] if suelto else [f["nombre"] for f in fichas if f["evidencias"] and f["decision"] != "quitado"],
+        "propuesta": [] if suelto else [f["nombre"] for f in fichas if (f["evidencias"] or (f["sospechas"] and not f["verificado"])) and f["decision"] != "quitado"],
         "salidas": [],
         "no_escrito": no_escrito,
         "nota": NOTA,
