@@ -1194,7 +1194,10 @@
         el("label", "casilla", casilla, el("span", null, c.nombre)),
         el("div", "apagado", `Evidencias: ${c.evidencias.join("; ")}`)));
     }
-    if (!conEvidencias.length) recomponeLista.append(el("p", "apagado", "No hay componentes con evidencias que quitar; se recortará la zona de firma si procede."));
+    // Lo que remAny cambia por su cuenta porque no se pierde nada del fichero: las macros de un documento de Office y los bytes de más en la zona de firma
+    const solos = resultado.componentes.filter((c) => c.decision === "desarmado" || c.decision === "recortado");
+    for (const c of solos) recomponeLista.append(el("p", "apagado", `${c.nombre}: ${c.decision} — ${c.motivo}`));
+    if (!conEvidencias.length && !solos.length) recomponeLista.append(el("p", "apagado", "No hay componentes con evidencias que quitar, ni macros ni zona de firma que recortar."));
     recomponeResultado.hidden = true;
     botonRecomponePropuesta.hidden = false;
     botonRecomponeConfirmar.hidden = false;

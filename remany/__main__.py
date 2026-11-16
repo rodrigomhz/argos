@@ -391,11 +391,15 @@ def main():
         sub.add_argument("--clave", help="contraseña: abre el fichero como zip y analiza cada fichero de dentro, sin extraerlo")
         sub.add_argument("--sin-red", action="store_true",
                          help="no comprueba por red si hay datos nuevos ni consulta la huella en CIRCL, MalwareBazaar y VirusTotal")
-    recompone = ordenes.add_parser("recompone", help="(experimental) copia de un fichero o zip sin lo malicioso: recorta la zona de firma y quita lo que nombres")
+    recompone = ordenes.add_parser("recompone", help="(experimental) copia de un fichero o zip sin lo malicioso: quita las macros de los documentos de Office, recorta la zona de firma y quita lo que nombres")
     recompone.add_argument("fichero")
     recompone.add_argument("--clave", help="contraseña: abre el fichero como zip y recompone cada fichero de dentro, sin extraerlo")
     recompone.add_argument("--quitar", action="append", default=[], metavar="NOMBRE",
                            help="quita del zip el fichero con ese nombre (repetible); remAny propone cuáles, pero no quita nada por su cuenta")
+    recompone.add_argument("--abrir", action="store_true",
+                           help="el fichero es un ejecutable: recompone por separado los ejecutables que lleva dentro a la vista (él mismo, el envoltorio, no se conserva)")
+    recompone.add_argument("--solo-verificados", action="store_true",
+                           help="de lo que quedaría, quita también todo lo que no esté verificado por la firma de su fabricante")
     recompone.add_argument("--sin-red", action="store_true",
                            help="no comprueba por red si hay datos nuevos ni consulta la huella de cada fichero en CIRCL, MalwareBazaar y VirusTotal")
     args = parser.parse_args()
@@ -465,7 +469,7 @@ def main():
 
     if args.orden == "recompone":
         try:
-            mostrar_recomposicion(recomposicion.recomponer(args.fichero, args.clave, args.quitar, args.sin_red))
+            mostrar_recomposicion(recomposicion.recomponer(args.fichero, args.clave, args.quitar, args.sin_red, abrir=args.abrir, solo_verificados=args.solo_verificados))
         except recomposicion.ErrorRecomposicion as error:
             sys.exit(f"error: {visible(str(error))}")  # el mensaje puede citar nombres del zip
         return

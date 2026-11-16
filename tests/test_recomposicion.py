@@ -16,7 +16,7 @@ import pyzipper
 from magika import Magika
 
 from remany import __main__ as principal
-from remany import analisis, ember, enlinea, estatico, herramientas, listas, recomposicion
+from remany import analisis, ember, enlinea, estatico, herramientas, incrustados, listas, recomposicion
 from remany.estatico import verificar_firma
 
 listas.CARPETA = Path("carpeta-que-no-existe")  # sin listas: el test no depende de ellas
@@ -282,6 +282,160 @@ with tempfile.TemporaryDirectory() as t:
     assert contenido(tmp) == ["suelto.bin"]
 estatico.yara = lambda datos: []
 
+# 10b. Documentos de Office: las macros se quitan solas (como el recorte: no se pierde nada del documento), el resultado es SIN VERIFICAR y sale en zip cifrado
+R, M = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/", "http://schemas.microsoft.com/office/2006/relationships/"
+XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+
+
+def documento(macros):
+    """Un .docm (macros=True) o el mismo .docx sin ellas, con lo mínimo que lleva uno de Word."""
+    partes = {
+        "[Content_Types].xml": XML + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+        + ('<Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/>'
+           '<Override PartName="/word/vbaProject.bin" ContentType="application/vnd.ms-office.vbaProject"/>' if macros else
+           '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>') + "</Types>",
+        "_rels/.rels": XML + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{R}officeDocument" Target="word/document.xml"/></Relationships>',
+        "word/document.xml": XML + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Factura</w:t></w:r></w:p></w:body></w:document>',
+    }
+    partes["word/_rels/document.xml.rels"] = (
+        XML + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{R}hyperlink" Target="https://example.com/" TargetMode="External"/>'
+        + (f'<Relationship Id="rId2" Type="{M}vbaProject" Target="vbaProject.bin"/>' if macros else "") + "</Relationships>")
+    if macros:
+        partes["word/vbaProject.bin"] = "relleno que hace de proyecto VBA" * 40
+    memoria = io.BytesIO()
+    with zipfile.ZipFile(memoria, "w", zipfile.ZIP_DEFLATED) as z:
+        for nombre, datos in partes.items():
+            z.writestr(nombre, datos)
+    return memoria.getvalue()
+
+
+def partes_de(datos):
+    with zipfile.ZipFile(io.BytesIO(datos)) as z:
+        return {nombre: z.read(nombre) for nombre in z.namelist()}
+
+
+docm, docx = documento(True), documento(False)
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    # a) Suelto: la propuesta ya lo dice y no escribe nada; recomponer escribe factura-recompuesto.zip (cifrado, con «infected») con factura.docx dentro
+    (tmp / "factura.docm").write_bytes(docm)
+    p = recomposicion.propuesta(tmp / "factura.docm", None, True)
+    [c] = p["componentes"]
+    assert p["estado"] == "SIN VERIFICAR" and c["decision"] == "desarmado" and c["nombre_despues"] == "factura.docx" and contenido(tmp) == ["factura.docm"], p
+    llamadas.clear()
+    r = recomposicion.recomponer(tmp / "factura.docm", None, [], True)
+    [c] = r["componentes"]
+    assert r["estado"] == "SIN VERIFICAR" and not c["verificado"] and c["nombre"] == "factura.docm" and c["nombre_despues"] == "factura.docx", r
+    assert c["motivo"].startswith("macros VBA fuera (word/vbaProject.bin; 1280 bytes); ") and c["motivo"].endswith("; pasa a llamarse factura.docx"), c["motivo"]
+    assert c["sha256_antes"] == hashlib.sha256(docm).hexdigest() and c["bytes_antes"] == len(docm) and c["sha256_despues"] != c["sha256_antes"]
+    assert contenido(tmp) == ["factura-recompuesto.json", "factura-recompuesto.zip", "factura.docm"] and (tmp / "factura.docm").read_bytes() == docm  # la entrada no se toca
+    with pyzipper.AESZipFile(tmp / "factura-recompuesto.zip") as z:
+        z.setpassword(recomposicion.CLAVE_POR_DEFECTO.encode())
+        assert z.namelist() == ["factura.docx"]
+        sin_macros = z.read("factura.docx")
+    assert hashlib.sha256(sin_macros).hexdigest() == c["sha256_despues"] and len(sin_macros) == c["bytes_despues"]
+    # El motor mide lo que se queda (el .docx, con su nombre nuevo), no lo que entró
+    assert llamadas == [(["factura.docx"], True, [c["sha256_despues"]])], llamadas
+    # Lo que sale es el .docx de partida: las mismas partes con los mismos bytes, salvo el índice de tipos, que dice lo mismo
+    assert sorted(partes_de(sin_macros)) == sorted(partes_de(docx))
+    assert all(partes_de(sin_macros)[n] == d for n, d in partes_de(docx).items() if n not in ("[Content_Types].xml", "word/_rels/document.xml.rels"))
+    assert b"example.com" in partes_de(sin_macros)["word/_rels/document.xml.rels"] and b"vbaProject" not in partes_de(sin_macros)["word/_rels/document.xml.rels"]
+    assert b"vba" not in partes_de(sin_macros)["[Content_Types].xml"].lower() and b"macroEnabled" not in partes_de(sin_macros)["[Content_Types].xml"]
+    assert json.loads((tmp / "factura-recompuesto.json").read_text(encoding="utf-8"))["componentes"][0]["nombre_despues"] == "factura.docx"
+
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    # b) Dentro de un zip con contraseña, junto a otro fichero que ya se llama como se llamaría el desarmado: no lo tapa
+    crear_zip(tmp / "paquete.zip", [("factura.docm", docm), ("factura.docx", docx), ("leeme.txt", b"texto")])
+    r = recomposicion.recomponer(tmp / "paquete.zip", CLAVE, [], True)
+    por_nombre = {c["nombre"]: c for c in r["componentes"]}
+    assert r["estado"] == "SIN VERIFICAR" and r["propuesta"] == [], r
+    assert por_nombre["factura.docm"]["decision"] == "desarmado" and por_nombre["factura.docm"]["nombre_despues"] == "factura-sin-macros.docx"
+    assert por_nombre["factura.docx"]["decision"] == "conservado" and por_nombre["factura.docx"]["motivo"].startswith("documento de Office sin macros")
+    with pyzipper.AESZipFile(tmp / "paquete-recompuesto.zip") as z:
+        z.setpassword(CLAVE.encode())
+        assert z.namelist() == ["factura-sin-macros.docx", "factura.docx", "leeme.txt"], z.namelist()
+        assert z.read("factura.docx") == docx and b"vbaProject" not in b"".join(partes_de(z.read("factura-sin-macros.docx")).values())
+
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    # c) Un documento sin macros: SIN CAMBIOS y nada escrito. Y si tras quitar las macros sigue habiendo una evidencia (aquí, YARA), NO RECUPERABLE
+    (tmp / "carta.docx").write_bytes(docx)
+    r = recomposicion.recomponer(tmp / "carta.docx", None, [], True)
+    assert r["estado"] == "SIN CAMBIOS" and r["componentes"][0]["decision"] == "conservado" and contenido(tmp) == ["carta.docx"], r
+    (tmp / "factura.docm").write_bytes(docm)
+    estatico.yara = lambda datos: [("regla_falsa", "regla de prueba")] if b"PK" == datos[:2] else []
+    r = recomposicion.recomponer(tmp / "factura.docm", None, [], True)
+    estatico.yara = lambda datos: []
+    assert r["estado"] == "NO RECUPERABLE" and "la recomposición no arregla" in r["no_escrito"] and contenido(tmp) == ["carta.docx", "factura.docm"], r
+
+# 10c. Un ejecutable que lleva otros dentro a la vista (--abrir): se recompone como un paquete y el envoltorio nunca se conserva
+solo_programa = sin_firma[:incrustados._fin(sin_firma, 0, len(sin_firma))]  # el lanzador sin lo que lleva pegado: así sale uno sin firma que no está en un recurso
+envoltorio = sin_firma + original + sin_firma  # el lanzador (sin firma) con el python.exe firmado y otra copia del lanzador pegados detrás
+nombre_firmado, nombre_otro = f"pegado-0x{len(sin_firma):08x}.exe", f"pegado-0x{len(sin_firma) + len(original):08x}.exe"
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    entrada = tmp / "instalador.exe"
+    entrada.write_bytes(envoltorio)
+    # a) Sin --abrir es un fichero suelto como siempre, pero el motivo avisa de lo que lleva
+    r = recomposicion.recomponer(entrada, None, [], True)
+    assert r["estado"] == "SIN CAMBIOS" and "lleva dentro 2 ejecutables a la vista" in r["componentes"][0]["motivo"] and contenido(tmp) == ["instalador.exe"], r
+    # b) La propuesta con abrir: el envoltorio fuera, el firmado verificado y el otro no; nada escrito
+    p = recomposicion.propuesta(entrada, None, True, abrir=True)
+    assert [(c["nombre"], c["decision"], c["verificado"]) for c in p["componentes"]] == [
+        ("instalador.exe", "quitado", False), (nombre_firmado, "conservado", True), (nombre_otro, "conservado", False)], p
+    assert p["estado"] == "SIN VERIFICAR" and p["propuesta"] == [] and p["componentes"][0]["motivo"] == recomposicion.ENVOLTORIO + " sin evidencias"
+    assert contenido(tmp) == ["instalador.exe"]
+    # c) Recomponer con abrir: una pasada del motor (el envoltorio también se mide) y un zip cifrado con los dos de dentro, porque uno queda sin verificar
+    llamadas.clear()
+    r = recomposicion.recomponer(entrada, None, [], True, abrir=True)
+    assert r["estado"] == "SIN VERIFICAR" and contenido(tmp) == ["instalador-recompuesto.json", "instalador-recompuesto.zip", "instalador.exe"], r
+    assert [nombres for nombres, _, _ in llamadas] == [["instalador.exe", nombre_firmado, nombre_otro]], llamadas
+    with pyzipper.AESZipFile(tmp / "instalador-recompuesto.zip") as z:
+        z.setpassword(recomposicion.CLAVE_POR_DEFECTO.encode())
+        assert z.namelist() == [nombre_firmado, nombre_otro] and z.read(nombre_firmado) == original and z.read(nombre_otro) == solo_programa
+    assert entrada.read_bytes() == envoltorio  # la entrada no se toca
+
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    entrada = tmp / "instalador.exe"
+    entrada.write_bytes(envoltorio)
+    # d) Con --solo-verificados: solo queda lo que firmó su fabricante, VERIFICADO y en un zip sin cifrar; sale idéntico y Windows da su firma por válida
+    r = recomposicion.recomponer(entrada, None, [], True, abrir=True, solo_verificados=True)
+    por_nombre = {c["nombre"]: c for c in r["componentes"]}
+    assert r["estado"] == "VERIFICADO" and por_nombre[nombre_otro]["decision"] == "quitado" and "--solo-verificados" in por_nombre[nombre_otro]["motivo"], r
+    assert por_nombre[nombre_otro]["sha256_despues"] is None and por_nombre[nombre_otro]["sha256_antes"] == hashlib.sha256(solo_programa).hexdigest()
+    assert por_nombre[nombre_firmado]["sha256_despues"] == sha256_original and por_nombre["instalador.exe"]["sha256_antes"] == hashlib.sha256(envoltorio).hexdigest()
+    with zipfile.ZipFile(tmp / "instalador-recompuesto.zip") as z:  # zipfile no sabe de contraseñas AES: si lo abre, no va cifrado
+        assert z.namelist() == [nombre_firmado]
+        z.extract(nombre_firmado, tmp)
+    assert (tmp / nombre_firmado).read_bytes() == original and verificar_firma(tmp / nombre_firmado)["estado"] == "válida"
+
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    entrada = tmp / "instalador.exe"
+    entrada.write_bytes(envoltorio)
+    # e) Lo mismo nombrando lo que sobra con --quitar; y los errores de uso
+    r = recomposicion.recomponer(entrada, None, [nombre_otro], True, abrir=True)
+    assert r["estado"] == "VERIFICADO" and {c["nombre"]: c["motivo"] for c in r["componentes"]}[nombre_otro].startswith("lo quitaste tú"), r
+    (tmp / "nada.exe").write_bytes(original)
+    assert "no se ve ningún ejecutable dentro" in falla(lambda: recomposicion.recomponer(tmp / "nada.exe", None, [], True, abrir=True))
+    (tmp / "texto.txt").write_bytes(b"texto")
+    assert "no se ve ningún ejecutable dentro" in falla(lambda: recomposicion.recomponer(tmp / "texto.txt", None, [], True, abrir=True))
+    crear_zip(tmp / "paquete.zip", [("a.txt", b"a")])
+    assert "--abrir es para un ejecutable suelto" in falla(lambda: recomposicion.recomponer(tmp / "paquete.zip", CLAVE, [], True, abrir=True))
+    # f) Si nada de dentro está verificado, con --solo-verificados no queda nada: NO RECUPERABLE y nada escrito
+    (tmp / "sin-firmas.exe").write_bytes(sin_firma + solo_programa)
+    r = recomposicion.recomponer(tmp / "sin-firmas.exe", None, [], True, abrir=True, solo_verificados=True)
+    assert r["estado"] == "NO RECUPERABLE" and r["salidas"] == [] and not (tmp / "sin-firmas-recompuesto.zip").exists(), r
+    # g) --solo-verificados vale también para un zip: se va lo que no lleva una firma válida
+    crear_zip(tmp / "mezcla.zip", [("programa.exe", original), ("leeme.txt", b"texto")])
+    r = recomposicion.recomponer(tmp / "mezcla.zip", CLAVE, [], True, solo_verificados=True)
+    assert r["estado"] == "VERIFICADO" and {c["nombre"]: c["decision"] for c in r["componentes"]} == {"programa.exe": "conservado", "leeme.txt": "quitado"}, r
+    with zipfile.ZipFile(tmp / "mezcla-recompuesto.zip") as z:
+        assert z.namelist() == ["programa.exe"] and z.read("programa.exe") == original
+
 # Fuentes de evidencia: lista local, Defender y servicios por huella (simulados). Los servicios sin clave o caídos no son evidencia, pero se anotan
 escanear, malwarebazaar, consultar = estatico._escanear, listas.en_malwarebazaar, enlinea.consultar
 estatico._escanear = lambda ruta: {"estado": "DETECTADO", "detalle": "Virus:Test/Falso"}
@@ -328,6 +482,18 @@ with tempfile.TemporaryDirectory() as t:
     texto, error = orden(str(tmp / "programa.exe"))
     assert "Estado: VERIFICADO (íntegro: idéntico a lo que firmó «Python Software Foundation»" in texto, texto
     assert "remAny propone" not in texto
+
+# La orden con --abrir y --solo-verificados: del envoltorio sale solo el programa que firmó su fabricante
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    (tmp / "instalador.exe").write_bytes(envoltorio)
+    texto, error = orden(str(tmp / "instalador.exe"), "--abrir", "--solo-verificados")
+    assert error is None and "  instalador.exe: quitado (el envoltorio no se conserva: queda fuera sin evidencias)" in texto, texto
+    assert f"  {nombre_firmado}: conservado (zona de firma limpia); sin evidencias; verificado" in texto, texto
+    assert f"  {nombre_otro}: quitado (no está verificado: fuera por --solo-verificados)" in texto, texto
+    assert "Estado: VERIFICADO (íntegro: idéntico a lo que firmó «Python Software Foundation»" in texto and "instalador-recompuesto.zip" in texto, texto
+    texto, error = orden(str(tmp / "instalador.exe"))
+    assert error is None and "lleva dentro 2 ejecutables a la vista: «remany recompone --abrir» los recompone por separado" in texto and "Estado: SIN CAMBIOS" in texto, texto
 
 # Nombres peligrosos: absolutos, con unidad o con «..»; uno normal con subcarpetas no
 assert all(recomposicion._nombre_peligroso(n) for n in ("../x", "a/../../x", "/abs/x", "C:\\x.exe", "C:x", "..\\x"))

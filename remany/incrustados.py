@@ -1,0 +1,101 @@
+"""Los ejecutables de Windows (PE) que un ejecutable lleva dentro a la vista, sin cifrar ni comprimir: en un recurso, en una sección o pegados detrás.
+
+Un «lanzador» que suelta otros programas (un instalador casero, un programa legítimo al que le han pegado otro) los suele llevar así. Encontrarlos permite
+medir cada uno por separado (su firma, su huella en las listas) y quedarse solo con los que firmó su fabricante. No se ejecuta nada: es leer bytes.
+"""
+import pefile
+
+MAQUINAS = {0x14C, 0x8664, 0xAA64, 0x1C0, 0x1C4}  # x86, x64, ARM64 y los dos ARM de 32 bits
+TOPE = 500  # ejecutables de dentro que se listan: un instalador de verdad lleva decenas
+RECURSOS = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]
+
+
+def _numero(datos, pos, bytes_):
+    return int.from_bytes(datos[pos:pos + bytes_], "little")
+
+
+def _fin(datos, inicio, limite):
+    """Dónde acaba el PE que empieza en `inicio` (posición en `datos`), sin pasar de `limite`; None si ahí no empieza un PE entero.
+
+    Acaba donde acaba su última sección o, si lleva firma incrustada, su tabla de certificados (que va al final y deja dentro lo que haya entre medias).
+    """
+    cabecera = inicio + _numero(datos, inicio + 0x3C, 4)
+    if not inicio + 0x40 <= cabecera <= inicio + 0x1000 or datos[cabecera:cabecera + 4] != b"PE\0\0":
+        return None
+    secciones, opcional = _numero(datos, cabecera + 6, 2), cabecera + 24
+    directorios = {0x10B: 96, 0x20B: 112}.get(_numero(datos, opcional, 2))  # PE32 y PE32+: dónde empieza la tabla de directorios de datos
+    if _numero(datos, cabecera + 4, 2) not in MAQUINAS or not 1 <= secciones <= 96 or directorios is None:
+        return None
+    tabla = opcional + _numero(datos, cabecera + 20, 2)
+    fin = tabla + 40 * secciones
+    if fin > limite:
+        return None
+    for i in range(secciones):
+        puntero, largo = _numero(datos, tabla + 40 * i + 20, 4), _numero(datos, tabla + 40 * i + 16, 4)
+        if puntero and largo:
+            fin = max(fin, inicio + puntero + largo)
+    if _numero(datos, opcional + directorios - 4, 4) > 4:  # hay entrada de seguridad: su «dirección» es una posición en el fichero
+        certificados, largo = _numero(datos, opcional + directorios + 32, 4), _numero(datos, opcional + directorios + 36, 4)
+        if certificados and largo:
+            # Donde dice que está su firma tiene que empezar un certificado (largo, revisión 1.0 o 2.0, tipo): si no, la cabecera es de un fichero cortado
+            # y lo que sigue son bytes de otro
+            tabla_firma = inicio + certificados
+            if not 8 <= _numero(datos, tabla_firma, 4) <= largo or _numero(datos, tabla_firma + 4, 2) not in (0x100, 0x200) or not 1 <= _numero(datos, tabla_firma + 6, 2) <= 4:
+                return None
+            fin = max(fin, tabla_firma + largo)
+    return fin if fin <= limite else None  # si pide más bytes de los que hay, está cortado o no era un PE
+
+
+def _recursos(pe):
+    """{posición en el fichero: tamaño} de cada recurso del PE; {} si no tiene o no se pueden leer."""
+    hojas = {}
+
+    def recorrer(directorio, nivel):
+        for entrada in directorio.entries:
+            if hasattr(entrada, "directory") and nivel < 3:
+                recorrer(entrada.directory, nivel + 1)
+            elif hasattr(entrada, "data"):
+                try:
+                    hojas[pe.get_offset_from_rva(entrada.data.struct.OffsetToData)] = entrada.data.struct.Size
+                except pefile.PEFormatError:  # un recurso que apunta fuera del fichero: no es de nadie
+                    pass
+
+    try:
+        pe.parse_data_directories(directories=[RECURSOS])
+        recorrer(pe.DIRECTORY_ENTRY_RESOURCE, 1)
+    except (AttributeError, pefile.PEFormatError):  # sin recursos, o con una tabla que pefile no sabe leer: lo ya anotado vale
+        pass
+    return hojas
+
+
+def buscar(datos):
+    """[(nombre, inicio, fin)] de los ejecutables que `datos` (un PE) lleva dentro a la vista, en el orden en que están; [] si no es un PE o no lleva ninguno.
+
+    El nombre dice dónde está y en qué posición: «recurso-0x0001a400.exe», «seccion-0x00005000.dll» o «pegado-0x0007e000.exe» (detrás de la última sección).
+    Los que van dentro de otro de los encontrados no salen: se ven al abrir ese.
+    """
+    try:
+        pe = pefile.PE(data=datos, fast_load=True)
+    except pefile.PEFormatError:
+        return []
+    recursos = _recursos(pe)
+    detras = max((s.PointerToRawData + s.SizeOfRawData for s in pe.sections if s.SizeOfRawData), default=0)
+    encontrados, pos = [], 1  # desde 1: en 0 está el propio fichero
+    while len(encontrados) < TOPE and (pos := datos.find(b"MZ", pos)) != -1:
+        # Un recurso dice su tamaño exacto (el fichero tal como se guardó, con lo que lleve pegado); en otro sitio, hasta donde dicen sus cabeceras
+        # ponytail: fuera de un recurso, un ejecutable sin firma que lleve datos pegados detrás sale sin ellos; mejorar: reconocer el formato de lo pegado
+        limite = pos + recursos[pos] if pos in recursos else len(datos)
+        fin = _fin(datos, pos, limite)
+        if fin is None:
+            pos += 2
+            continue
+        if pos in recursos:
+            lugar, fin = "recurso", limite
+        else:
+            lugar = "pegado" if pos >= detras else "seccion"
+        cabecera = pos + _numero(datos, pos + 0x3C, 4)
+        subsistema = _numero(datos, cabecera + 24 + 68, 2)  # 1: controlador del núcleo; del 10 al 13: programa de arranque (UEFI)
+        extension = "dll" if _numero(datos, cabecera + 22, 2) & 0x2000 else "sys" if subsistema == 1 else "efi" if 10 <= subsistema <= 13 else "exe"
+        encontrados.append((f"{lugar}-0x{pos:08x}.{extension}", pos, fin))
+        pos = fin
+    return encontrados

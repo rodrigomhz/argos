@@ -1,8 +1,10 @@
 """Recomposición (experimental, rama A: sin red obligatoria y determinista): una copia de un fichero o zip sin lo malicioso.
 
 Es un paso aparte del análisis, solo se ejecuta cuando el usuario lo pide, y nunca cambia el veredicto del análisis.
-Hace dos cosas: quitar componentes enteros de un zip (solo los que el usuario nombra) y recortar la zona de firma de un PE
-cuando lleva bytes que no son del certificado. Las evidencias salen del motor común (analisis), medidas sobre los bytes que se quedan.
+Hace cuatro cosas: quitar componentes enteros de un zip (solo los que el usuario nombra), recortar la zona de firma de un PE
+cuando lleva bytes que no son del certificado, quitar las macros de un documento de Office moderno (documentos.desarmar) y, si se pide
+(abrir), tratar un ejecutable como el paquete de los ejecutables que lleva dentro a la vista (incrustados.buscar).
+Las evidencias salen del motor común (analisis), medidas sobre los bytes que se quedan.
 """
 import hashlib
 import io
@@ -14,11 +16,12 @@ from pathlib import Path, PureWindowsPath
 import pefile
 import pyzipper
 
-from remany import analisis, estatico, herramientas
+from remany import analisis, documentos, estatico, herramientas, incrustados
 
 SEGURIDAD = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
 NOTA = "la reconstrucción no cambia el veredicto del análisis"
 PARTES = ("pe", "firma", "defender", "yara")  # lo único que _evidencias y _ficha leen del estático del motor: capa, DIE y EMBER2024 no deciden, y la suplantación se recalcula allí
+ENVOLTORIO = "el envoltorio no se conserva: queda fuera"  # con --abrir, el fichero de entrada; _ficha le añade «sin evidencias» si no las tiene
 CLAVE_POR_DEFECTO = "infected"  # la de siempre para muestras de malware; se usa si la entrada no era un zip con contraseña
 
 
@@ -135,17 +138,27 @@ def _evidencias(nombre, informe):
     return evidencias, sin_comprobar
 
 
-def _decidir(antes, quitado):
-    """(decisión, bytes que se quedan, motivo) de un componente: quitado si lo pidió el usuario; si no, con la zona de firma recortada si sobraba algo."""
+def _decidir(nombre, antes, quitado):
+    """(decisión, bytes que se quedan, motivo, nombre con el que se quedan) de un componente: quitado si lo pidió el usuario; si no, un documento de Office
+    sin sus macros (cambia de extensión: .docm -> .docx) o un ejecutable con la zona de firma recortada, si sobraba algo."""
     if quitado:
-        return "quitado", antes, "lo quitaste tú"
+        return "quitado", antes, "lo quitaste tú", nombre
+    documento = documentos.desarmar(antes, nombre)
+    if documento is not None:
+        sin_macros, final, motivo = documento
+        return ("conservado", antes, motivo, nombre) if sin_macros is None else ("desarmado", sin_macros, motivo, final)
     recortado, motivo = recortar_firma(antes)
-    return ("conservado", antes, motivo) if recortado is None else ("recortado", recortado, motivo)
+    dentro = len(incrustados.buscar(antes))
+    if dentro:
+        motivo += f"; lleva dentro {dentro} ejecutable{'s' if dentro > 1 else ''} a la vista: «remany recompone --abrir» los recompone por separado"
+    return ("conservado", antes, motivo, nombre) if recortado is None else ("recortado", recortado, motivo, nombre)
 
 
-def _ficha(nombre, antes, decision, final, motivo, informe):
-    """La ficha del componente para el informe y el manifiesto. El informe es el de los bytes finales, ya recortados (o los quitados, para decir qué llevaban)."""
+def _ficha(nombre, antes, decision, final, motivo, queda_como, informe):
+    """La ficha del componente para el informe y el manifiesto. El informe es el de los bytes finales, ya recortados o desarmados (o los quitados, para decir qué llevaban)."""
     quitado = decision == "quitado"
+    if queda_como != nombre:
+        motivo += f"; pasa a llamarse {queda_como.rpartition('/')[2]}"
     sha_final = informe["identificacion"]["sha256"]
     sha_antes = sha_final if final is antes else hashlib.sha256(antes).hexdigest()
     pe, firma = informe["estatico"]["pe"], informe["estatico"]["firma"]
@@ -159,6 +172,7 @@ def _ficha(nombre, antes, decision, final, motivo, informe):
     )
     return {
         "nombre": nombre,
+        "nombre_despues": None if quitado else queda_como,
         "sha256_antes": sha_antes,
         "sha256_despues": None if quitado else sha_final,
         "bytes_antes": len(antes),
@@ -202,8 +216,8 @@ def _estado(fichas, suelto):
     if not finales:
         return "NO RECUPERABLE", "no queda ningún componente"
     if suelto and fichas[0]["evidencias"]:
-        # Un fichero suelto con evidencias que el recorte no arregla: lo malicioso estaría dentro del código y la v1 no opera ahí
-        return "NO RECUPERABLE", "el fichero tiene evidencias que el recorte no arregla: lo malicioso estaría dentro de su código"
+        # Un fichero suelto con evidencias que ni el recorte ni quitar las macros arreglan: lo malicioso estaría dentro del código o del contenido, y ahí no se opera
+        return "NO RECUPERABLE", "el fichero tiene evidencias que la recomposición no arregla: lo malicioso estaría dentro de su código o de su contenido"
     if all(f["decision"] == "conservado" for f in fichas):
         return "SIN CAMBIOS", "no hay nada que quitar ni recortar"
     if all(f["verificado"] for f in finales):
@@ -211,11 +225,21 @@ def _estado(fichas, suelto):
     return "SIN VERIFICAR", None  # nunca se llama «limpio»: hubo cambios y algo de lo que queda no se puede verificar
 
 
-def _medir(ruta, clave, quitar, sin_red, avisar=None):
-    """El informe de recomposición de una entrada, sin escribir nada. avisar({"fase": ...}), si se da, cuenta el progreso."""
+def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False):
+    """El informe de recomposición de una entrada, sin escribir nada. avisar({"fase": ...}), si se da, cuenta el progreso. abrir y solo_verificados: ver recomponer."""
     ruta = Path(ruta).absolute()  # para que las rutas que se imprimen y van al manifiesto no dependan de la carpeta de trabajo
-    suelto = clave is None
-    if suelto:
+    suelto = clave is None and not abrir
+    if abrir:
+        if clave is not None:
+            raise ErrorRecomposicion("--abrir es para un ejecutable suelto; un zip ya se recompone fichero a fichero con --clave")
+        entero = ruta.read_bytes()
+        dentro = incrustados.buscar(entero)
+        if not dentro:
+            raise ErrorRecomposicion("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
+                                     "(los instaladores NSIS, Inno y los autoextraíbles aún no se abren)")
+        # El primero es el propio fichero, el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
+        piezas = [(ruta.name, entero)] + [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro]
+    elif suelto:
         # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de remAny (--clave es obligatoria para abrir paquetes).
         # Tampoco se abren los instaladores autoextraíbles (NSIS, Inno): en v1 son un solo componente. Y el fichero entero va a memoria, como en «estatico»
         piezas = [(ruta.name, ruta.read_bytes())]
@@ -231,16 +255,28 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None):
     if avisar:
         avisar({"fase": "midiendo", "componentes": len(piezas)})
 
-    # (nombre, antes, decisión, bytes que se quedan, motivo); todo se mide sobre los bytes finales, ya recortados, en una sola pasada del motor
-    decididos = [(nombre, antes, *_decidir(antes, nombre in quitar)) for nombre, antes in piezas]
+    # (nombre, antes, decisión, bytes que se quedan, motivo, nombre con el que se quedan); todo se mide sobre los bytes finales, ya recortados o desarmados,
+    # en una sola pasada del motor
+    decididos = [(nombre, antes, *(("quitado", antes, ENVOLTORIO, nombre) if abrir and i == 0 else _decidir(nombre, antes, nombre in quitar)))
+                 for i, (nombre, antes) in enumerate(piezas)]
+    # Un documento sin macros cambia de extensión: si en el zip ya había otro fichero con ese nombre, el desarmado lleva «-sin-macros» para no taparlo
+    ocupados = set(nombres)
+    for i, (nombre, antes, decision, final, motivo, queda_como) in enumerate(decididos):
+        while queda_como != nombre and queda_como in ocupados:
+            base, punto, extension = queda_como.rpartition(".")
+            queda_como = f"{base}-sin-macros{punto}{extension}"
+        ocupados.add(queda_como)
+        decididos[i] = (nombre, antes, decision, final, motivo, queda_como)
     if herramientas.cortado():  # cerrar la ventana a mitad de una recomposición: no se sigue midiendo ni se escribe nada
         raise ErrorRecomposicion("remAny se está cerrando")
-    informes = _informes([(nombre, final) for nombre, _, _, final, _ in decididos], sin_red)
-    fichas, finales = [], []  # finales: (nombre, bytes) de lo que queda
-    for (nombre, antes, decision, final, motivo), informe in zip(decididos, informes, strict=True):
-        fichas.append(_ficha(nombre, antes, decision, final, motivo, informe))
-        if decision != "quitado":
-            finales.append((nombre, final))
+    informes = _informes([(queda_como, final) for _, _, _, final, _, queda_como in decididos], sin_red)
+    fichas = [_ficha(*decidido, informe) for decidido, informe in zip(decididos, informes, strict=True)]
+    if solo_verificados:  # lo que no se puede verificar se va, lo haya nombrado el usuario o no: lo que sale es solo lo que firmó su fabricante
+        for ficha in fichas:
+            if ficha["decision"] != "quitado" and not ficha["verificado"]:
+                ficha.update(decision="quitado", motivo="no está verificado: fuera por --solo-verificados", nombre_despues=None, sha256_despues=None, bytes_despues=None)
+    # finales: (nombre, bytes) de lo que queda
+    finales = [(queda_como, final) for (_, _, _, final, _, queda_como), ficha in zip(decididos, fichas) if ficha["decision"] != "quitado"]
 
     estado, no_escrito = _estado(fichas, suelto)
 
@@ -263,27 +299,30 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None):
     return resultado
 
 
-def propuesta(ruta, clave, sin_red):
+def propuesta(ruta, clave, sin_red, abrir=False):
     """El informe de recomposición de una entrada sin escribir nada: qué componentes propone quitar y en qué estado quedaría. ErrorRecomposicion si no se puede."""
-    resultado = _medir(ruta, clave, [], sin_red)
+    resultado = _medir(ruta, clave, [], sin_red, abrir=abrir)
     propuestos = set(resultado["propuesta"])
     if propuestos:
         for ficha in resultado["componentes"]:
             if ficha["nombre"] in propuestos:
                 ficha["decision"] = "quitado"
                 ficha["sha256_despues"] = ficha["bytes_despues"] = None
-        resultado["estado"], resultado["no_escrito"] = _estado(resultado["componentes"], clave is None)
+        resultado["estado"], resultado["no_escrito"] = _estado(resultado["componentes"], clave is None and not abrir)
     resultado.pop("_finales", None)
     return resultado
 
 
-def recomponer(ruta, clave, quitar, sin_red, avisar=None):
-    """Recompone un fichero (o un zip, con su clave): recorta la zona de firma de los PE y quita los componentes que se nombren en `quitar`.
+def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False):
+    """Recompone un fichero (o un zip, con su clave): recorta la zona de firma de los PE, quita las macros de los documentos de Office y quita los componentes
+    que se nombren en `quitar`.
 
+    abrir: el fichero es un ejecutable y se recompone como el paquete de los ejecutables que lleva dentro a la vista (él mismo, el envoltorio, no se conserva).
+    solo_verificados: de lo que quedaría, se va también todo lo que no esté verificado por la firma de su fabricante.
     Devuelve un dict con todo para imprimir y para el manifiesto (es también el contenido del .json). ErrorRecomposicion si no se puede.
     avisar({"fase": ...}), si se da, cuenta el progreso; herramientas.cortar() (cerrar la ventana) para antes de escribir.
     """
-    resultado = _medir(ruta, clave, quitar, sin_red, avisar)
+    resultado = _medir(ruta, clave, quitar, sin_red, avisar, abrir, solo_verificados)
     finales = resultado.pop("_finales")
     if resultado["estado"] in ("VERIFICADO", "SIN VERIFICAR"):
         if herramientas.cortado():
@@ -294,7 +333,7 @@ def recomponer(ruta, clave, quitar, sin_red, avisar=None):
         else:
             if avisar:
                 avisar({"fase": "escribiendo"})
-            _escribir(Path(ruta).absolute(), clave, clave is None, resultado["estado"] == "VERIFICADO", finales, resultado)
+            _escribir(Path(ruta).absolute(), clave, clave is None and not abrir, resultado["estado"] == "VERIFICADO", finales, resultado)
     if avisar:
         avisar({"fase": "fin"})
     return resultado

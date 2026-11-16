@@ -1,0 +1,218 @@
+# Se lanza con: python tests/test_documentos.py (documentos inofensivos generados aquí, en memoria; no usa la red ni tu remany-datos ni necesita Office:
+# las «macros» son bytes de relleno, porque remAny quita la parte entera sin leer lo que lleva)
+import io
+import sys
+import warnings
+import zipfile
+from pathlib import Path
+
+import pyzipper
+
+from remany import documentos
+
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+M = "http://schemas.microsoft.com/office/2006/relationships/"
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+DOCM = "application/vnd.ms-word.document.macroEnabled.main+xml"
+VBA = "application/vnd.ms-office.vbaProject"
+CABECERA = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+TEXTO = CABECERA.encode() + b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hola</w:t></w:r></w:p></w:body></w:document>'
+MACROS = b"\xd0\xcf\x11\xe0" + b"relleno que hace de proyecto VBA" * 40
+
+
+def tipos(principal, *mas, parte="/word/document.xml"):
+    return (CABECERA + f'<Types xmlns="{documentos.NS_TIPOS}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            f'<Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>'
+            f'<Override PartName="{parte}" ContentType="{principal}"/>' + "".join(mas) + "</Types>").encode()
+
+
+def rels(*relaciones):
+    """relaciones: (Id, Type, Target) o (Id, Type, Target, "External")"""
+    return (CABECERA + f'<Relationships xmlns="{documentos.NS_RELS}">' + "".join(
+        f'<Relationship Id="{r[0]}" Type="{r[1]}" Target="{r[2]}"' + (f' TargetMode="{r[3]}"' if len(r) > 3 else "") + "/>" for r in relaciones) + "</Relationships>").encode()
+
+
+def empaquetar(partes):
+    """El zip de un documento a partir de [(nombre, bytes)] (lista: se pueden repetir nombres)."""
+    memoria = io.BytesIO()
+    with warnings.catch_warnings(), zipfile.ZipFile(memoria, "w", zipfile.ZIP_DEFLATED) as z:
+        warnings.simplefilter("ignore")  # zipfile avisa de los nombres repetidos, que aquí son a propósito
+        for nombre, datos in partes:
+            z.writestr(nombre, datos)
+    return memoria.getvalue()
+
+
+def abrir(datos):
+    with zipfile.ZipFile(io.BytesIO(datos)) as z:
+        return {nombre: z.read(nombre) for nombre in z.namelist()}
+
+
+RAIZ = ("_rels/.rels", rels(("rId1", R + "officeDocument", "word/document.xml")))
+IMAGEN = ("word/media/image1.png", b"\x89PNG de mentira")
+ENLACES = [("rId1", R + "image", "media/image1.png"), ("rId2", R + "hyperlink", "https://example.com/", "External")]
+# El mismo documento sin macros y con ellas, como los escribe Word: la parte, su tipo, su relación desde el documento, y vbaData.xml colgando del proyecto
+docx = empaquetar([("[Content_Types].xml", tipos(DOCX)), RAIZ, ("word/document.xml", TEXTO), ("word/_rels/document.xml.rels", rels(*ENLACES)), IMAGEN])
+docm = empaquetar([
+    ("[Content_Types].xml", tipos(DOCM, f'<Override PartName="/word/vbaProject.bin" ContentType="{VBA}"/>',
+                                  '<Override PartName="/word/vbaData.xml" ContentType="application/vnd.ms-word.vbaData+xml"/>')),
+    RAIZ, ("word/document.xml", TEXTO),
+    ("word/_rels/document.xml.rels", rels(*ENLACES, ("rId3", M + "vbaProject", "vbaProject.bin"))),
+    IMAGEN, ("word/vbaProject.bin", MACROS),
+    ("word/_rels/vbaProject.bin.rels", rels(("rId1", M + "wordVbaData", "vbaData.xml"))),
+    ("word/vbaData.xml", b"<wne:vbaSuppData xmlns:wne='http://schemas.microsoft.com/office/word/2006/wordml'/>"),
+])
+
+# 1. Lo que no es un documento de Office moderno no es asunto de este módulo: None
+for nombre, datos in (("texto", b"esto no es nada"), ("ejecutable", Path(sys.executable).read_bytes()),
+                      ("zip corriente", empaquetar([("a.txt", b"a")])),
+                      ("otro paquete con la misma forma (.nupkg)", empaquetar([("[Content_Types].xml", tipos("application/xml")), ("_rels/.rels", rels(("r", "http://x/manifest", "a.nuspec")))]))):
+    assert documentos.desarmar(datos, "x") is None, nombre
+cifrado = io.BytesIO()
+with pyzipper.AESZipFile(cifrado, "w", encryption=pyzipper.WZ_AES) as z:  # un zip con contraseña que lleva dentro los nombres de un documento: es un zip con contraseña
+    z.setpassword(b"clave")
+    for nombre, datos in abrir(docm).items():
+        z.writestr(nombre, datos)
+assert documentos.desarmar(cifrado.getvalue(), "x.docm") is None
+
+# ...salvo el contenedor de antes (.doc, .xls, un documento con contraseña, un .msi): se reconoce por sus primeros bytes y se dice que no se mira dentro
+antiguo = documentos.desarmar(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 504, "informe.doc")
+assert antiguo[:2] == (None, "informe.doc") and "todavía no sabe mirar dentro" in antiguo[2], antiguo
+
+# 2. Un documento sin macros se queda como está, y lo dice
+assert documentos.desarmar(docx, "carta.docx") == (None, "carta.docx", "documento de Office sin macros; " + documentos.SIN_MIRAR)
+
+# 3. Con macros: sale el mismo documento sin ellas, con el tipo y el nombre de un .docx
+limpio, nombre, motivo = documentos.desarmar(docm, "factura.docm")
+pesan = len(MACROS) + len(abrir(docm)["word/vbaData.xml"])
+assert nombre == "factura.docx" and motivo.startswith(f"macros VBA fuera (word/vbaData.xml, word/vbaProject.bin; {pesan} bytes); "), (nombre, motivo)
+dentro = abrir(limpio)
+assert sorted(dentro) == sorted(abrir(docx)), sorted(dentro)  # ni el proyecto, ni su .rels, ni vbaData.xml; todo lo demás, sí
+assert all(dentro[parte] == datos for parte, datos in abrir(docx).items() if parte not in ("[Content_Types].xml", "word/_rels/document.xml.rels")), "las partes que no son índices no se tocan"
+assert b"vba" not in dentro["[Content_Types].xml"].lower() and b"macroEnabled" not in dentro["[Content_Types].xml"] and DOCX.encode() in dentro["[Content_Types].xml"]
+# Ida y vuelta: quitarle las macros al .docm da un paquete que dice lo mismo que el .docx de partida (mismos tipos y mismas relaciones, enlace externo incluido)
+a, b = documentos._paquete(limpio), documentos._paquete(docx)
+assert (a["tipos"], a["rels"], a["claves"]) == (b["tipos"], b["rels"], b["claves"]), (a["tipos"], a["rels"])
+# La misma entrada da siempre los mismos bytes, y sobre lo ya desarmado no queda nada que hacer
+assert documentos.desarmar(docm, "factura.docm")[0] == limpio
+assert documentos.desarmar(limpio, "factura.docx")[0] is None
+# El nombre dentro de un zip conserva su carpeta; uno sin extensión la gana; los índices generados son XML que el propio lector vuelve a leer
+assert documentos.desarmar(docm, "pedidos/2026/factura.DOCM")[1] == "pedidos/2026/factura.docx"
+assert documentos.desarmar(docm, "factura")[1] == "factura.docx"
+
+
+def variante(cambios, quitar=()):
+    """El .docm con unas partes cambiadas o añadidas ({nombre: bytes}) y otras quitadas."""
+    partes = [(n, cambios.pop(n, d)) for n, d in abrir(docm).items() if n not in quitar]
+    return empaquetar(partes + list(cambios.items()))
+
+
+def sin_rastro(datos, nombre="x.docm"):
+    """Desarma y comprueba que en lo que sale no queda el proyecto VBA por ninguna de sus señas; devuelve las partes."""
+    limpio, _, motivo = documentos.desarmar(datos, nombre)
+    assert limpio is not None, motivo
+    dentro = abrir(limpio)
+    assert not any(MACROS in d for d in dentro.values()), "los bytes de las macros siguen dentro"
+    assert b"vbaproject" not in b"".join(dentro[n] for n in dentro if n.lower().endswith((".rels", "].xml"))).lower(), "queda una mención en los índices"
+    return dentro
+
+
+# 4. Las macros se reconocen por cualquiera de sus tres señas, aunque las otras dos mientan
+# a) con otro nombre y otra extensión: la delata el tipo de la relación
+sin_rastro(variante({"word/media/logo.png": MACROS, "word/_rels/document.xml.rels": rels(*ENLACES, ("rId3", M + "vbaProject", "media/logo.png"))},
+                    quitar=("word/vbaProject.bin", "word/_rels/vbaProject.bin.rels", "word/vbaData.xml")))
+# b) sin relación de macros y con el tipo puesto por extensión (Default): la delatan el tipo de contenido y el nombre; el Default también se va
+dentro = sin_rastro(variante({"[Content_Types].xml": tipos(DOCM, f'<Default Extension="bin" ContentType="{VBA}"/>'),
+                              "word/_rels/document.xml.rels": rels(*ENLACES, ("rId3", R + "image", "vbaProject.bin"))}))
+assert b'Extension="bin"' not in dentro["[Content_Types].xml"]
+# b2) solo el tipo de contenido: otro nombre, otra extensión y una relación que dice «imagen»
+sin_rastro(variante({"[Content_Types].xml": tipos(DOCM, f'<Override PartName="/word/datos.dat" ContentType="{VBA}"/>'), "word/datos.dat": MACROS,
+                     "word/_rels/document.xml.rels": rels(*ENLACES, ("rId3", R + "image", "datos.dat"))},
+                    quitar=("word/vbaProject.bin", "word/_rels/vbaProject.bin.rels", "word/vbaData.xml")))
+# b3) solo el nombre: tipo de contenido genérico y una relación que dice «imagen»
+dentro = sin_rastro(variante({"[Content_Types].xml": tipos(DOCM, '<Default Extension="bin" ContentType="application/octet-stream"/>'),
+                              "word/_rels/document.xml.rels": rels(*ENLACES, ("rId3", R + "image", "vbaProject.bin"))},
+                             quitar=("word/_rels/vbaProject.bin.rels", "word/vbaData.xml")))
+assert b'Extension="bin"' in dentro["[Content_Types].xml"] and "word/vbaProject.bin" not in dentro
+# c) mayúsculas distintas en el zip y en la relación, destino absoluto y destino con %: los nombres de las partes no distinguen mayúsculas
+for destino in ("VBAPROJECT.BIN", "/word/vbaProject.bin", "vbaProject%2Ebin", "../word/./vbaProject.bin"):
+    sin_rastro(variante({"word/_rels/document.xml.rels": rels(*ENLACES, ("rId3", M + "vbaProject", destino))}))
+mayusculas = empaquetar([(n.upper() if n.endswith(".bin") else n, d) for n, d in abrir(docm).items()])
+sin_rastro(mayusculas)
+# d) el esquema estricto y el de siempre terminan igual: cuenta el último tramo del tipo de la relación
+sin_rastro(variante({"word/_rels/document.xml.rels": rels(*ENLACES, ("rId3", "http://purl.oclc.org/ooxml/officeDocument/relationships/vbaProject", "vbaProject.bin"))}))
+
+# 5. Excel y PowerPoint: cada uno pasa a su tipo y su extensión sin macros; el binario de Excel (.xlsb) no cambia de nombre; un complemento no se desarma
+for principal, parte, antes, despues in (
+        ("application/vnd.ms-excel.sheet.macroEnabled.main+xml", "xl/workbook.xml", "libro.xlsm", "libro.xlsx"),
+        ("application/vnd.ms-excel.template.macroEnabled.main+xml", "xl/workbook.xml", "plantilla.xltm", "plantilla.xltx"),
+        ("application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml", "ppt/presentation.xml", "charla.pptm", "charla.pptx"),
+        ("application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml", "ppt/presentation.xml", "charla.ppsm", "charla.ppsx"),
+        ("application/vnd.ms-word.template.macroEnabledTemplate.main+xml", "word/document.xml", "normal.dotm", "normal.dotx"),
+        ("application/vnd.ms-excel.sheet.binary.macroEnabled.main", "xl/workbook.bin", "libro.xlsb", "libro.xlsb")):
+    carpeta = parte.split("/")[0]
+    otro = empaquetar([("[Content_Types].xml", tipos(principal, f'<Override PartName="/{carpeta}/vbaProject.bin" ContentType="{VBA}"/>', parte="/" + parte)),
+                       ("_rels/.rels", rels(("rId1", R + "officeDocument", parte))), (parte, b"<x/>"),
+                       (f"{carpeta}/_rels/{parte.split('/')[1]}.rels", rels(("rId1", M + "vbaProject", "vbaProject.bin"))), (f"{carpeta}/vbaProject.bin", MACROS)])
+    limpio, nombre, motivo = documentos.desarmar(otro, antes)
+    assert limpio is not None and nombre == despues, (antes, nombre, motivo)
+    assert ("macroEnabled" in abrir(limpio)["[Content_Types].xml"].decode()) == antes.endswith(".xlsb"), antes
+complemento = variante({"[Content_Types].xml": tipos("application/vnd.ms-excel.addin.macroEnabled.main+xml", f'<Override PartName="/word/vbaProject.bin" ContentType="{VBA}"/>')})
+limpio, nombre, motivo = documentos.desarmar(complemento, "funciones.xlam")
+assert limpio is None and nombre == "funciones.xlam" and "no se puede desarmar" in motivo and "complemento" in motivo, motivo
+
+# 6. Ante un paquete raro no se toca nada y se dice por qué (nunca «sin macros»)
+repetido = empaquetar(list(abrir(docm).items()) + [("word/_rels/document.xml.rels", rels(*ENLACES))])  # dos índices con el mismo nombre: cada lector vería uno
+mismo_nombre = empaquetar(list(abrir(docm).items()) + [("WORD/vbaproject.BIN", b"otro")])
+con_dtd = variante({"word/_rels/document.xml.rels": b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaa">]>' + rels(*ENLACES).split(b"\n", 1)[1]})
+roto = variante({"word/_rels/document.xml.rels": b"<Relationships"})
+utf16_con_dtd = variante({"word/_rels/document.xml.rels": ('<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE r [<!ENTITY a "aaaa">]><r/>').encode("utf-16")})
+for nombre, datos, dice in (("nombres repetidos", repetido, "repetido"), ("repetido con otras mayúsculas", mismo_nombre, "repetido"), ("DTD", con_dtd, "DTD"),
+                            ("DTD en UTF-16", utf16_con_dtd, "DTD"), ("XML roto", roto, "XML"), ("datos delante del zip", b"MZ" + b"\0" * 64 + docm, "delante"),
+                            ("zip cortado", docm[:-40], "roto")):
+    resultado = documentos.desarmar(datos, "x.docm")
+    assert resultado is not None and resultado[0] is None and resultado[1] == "x.docm" and "no se puede desarmar" in resultado[2] and dice in resultado[2], (nombre, resultado)
+tope = documentos.TOPE_PARTES
+documentos.TOPE_PARTES = 5  # el .docm tiene 8 partes
+try:
+    assert "demasiado grande" in documentos.desarmar(docm, "x.docm")[2]
+finally:
+    documentos.TOPE_PARTES = tope
+
+# 7. El resto del contenido activo no se quita todavía, pero se cuenta: con macros y sin ellas. Un enlace que pulsa el usuario no cuenta
+OLE = "application/vnd.openxmlformats-officedocument.oleObject"
+activo = {
+    "word/embeddings/oleObject1.bin": b"OLE",
+    "word/activeX/activeX1.xml": b"<x/>",
+    "word/settings.xml": b"<w:settings xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'/>",
+    "word/_rels/settings.xml.rels": rels(("rId1", R + "attachedTemplate", "http://203.0.113.9/plantilla.dotm", "External")),
+    "word/_rels/document.xml.rels": rels(*ENLACES, ("rId3", M + "vbaProject", "vbaProject.bin"), ("rId4", R + "oleObject", "embeddings/oleObject1.bin"),
+                                         ("rId5", R + "control", "activeX/activeX1.xml"), ("rId6", R + "settings", "settings.xml"),
+                                         ("rId7", R + "frame", "\\\\203.0.113.9\\recurso\\marco.htm", "External")),
+}
+limpio, _, motivo = documentos.desarmar(variante(dict(activo)), "x.docm")
+assert limpio is not None, motivo
+for dicho in ("queda contenido activo que remAny aún no quita", "objetos OLE incrustados (word/embeddings/oleobject1.bin)", "controles ActiveX (word/activex/activex1.xml)",
+              "plantilla remota (http://203.0.113.9/plantilla.dotm)", "contenido de fuera que se carga solo (\\\\203.0.113.9\\recurso\\marco.htm)", documentos.SIN_MIRAR):
+    assert dicho in motivo, (dicho, motivo)
+assert "example.com" not in motivo and "macros de Excel" not in motivo, motivo
+assert {"word/embeddings/oleObject1.bin", "word/settings.xml", "word/_rels/settings.xml.rels"} <= set(abrir(limpio)), "lo que no se sabe quitar se queda entero, con sus relaciones"
+assert b"attachedTemplate" in abrir(limpio)["word/_rels/settings.xml.rels"] and b"oleObject" in abrir(limpio)["word/_rels/document.xml.rels"]
+sin_macros_con_ole = empaquetar([("[Content_Types].xml", tipos(DOCX, f'<Default Extension="bin" ContentType="{OLE}"/>')), RAIZ, ("word/document.xml", TEXTO), ("word/embeddings/a.bin", b"OLE")])
+assert documentos.desarmar(sin_macros_con_ole, "x.docx") == (None, "x.docx", "documento de Office sin macros; queda contenido activo que remAny aún no quita: objetos OLE incrustados (word/embeddings/a.bin); " + documentos.SIN_MIRAR)
+hoja_macros = empaquetar([("[Content_Types].xml", tipos("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml", parte="/xl/workbook.xml")),
+                          ("_rels/.rels", rels(("rId1", R + "officeDocument", "xl/workbook.xml"))), ("xl/workbook.xml", b"<x/>"),
+                          ("xl/_rels/workbook.xml.rels", rels(("rId1", M + "xlMacrosheet", "macrosheets/sheet1.xml"))), ("xl/macrosheets/sheet1.xml", b"<x/>")])
+assert "macros de Excel 4.0 (xl/macrosheets/sheet1.xml)" in documentos.desarmar(hoja_macros, "x.xlsx")[2]
+
+# 8. Una parte de macros se va aunque otra relación cualquiera le apunte, y esa relación se va con ella (no queda apuntando a nada);
+# lo que cuelga del proyecto pero también usa el documento (una imagen) se queda
+compartida = variante({"word/_rels/document.xml.rels": rels(*ENLACES, ("rId3", M + "vbaProject", "vbaProject.bin"), ("rId4", R + "customXml", "vbaData.xml"))})
+dentro = sin_rastro(compartida)
+assert "word/vbaData.xml" not in dentro and b"rId4" not in dentro["word/_rels/document.xml.rels"] and b"rId1" in dentro["word/_rels/document.xml.rels"]
+comun = variante({"word/_rels/vbaProject.bin.rels": rels(("rId1", M + "wordVbaData", "vbaData.xml"), ("rId2", R + "image", "media/image1.png"))})
+assert "word/media/image1.png" in sin_rastro(comun)
+# ...y lo que solo cuelga del proyecto se va con él, sea lo que sea
+solo_suya = variante({"word/_rels/vbaProject.bin.rels": rels(("rId1", R + "image", "media/oculta.png")), "word/media/oculta.png": b"solo la usan las macros"})
+assert "word/media/oculta.png" not in sin_rastro(solo_suya)
+
+print("OK")
