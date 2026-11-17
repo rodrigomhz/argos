@@ -1,6 +1,7 @@
 import contextlib
 import functools
 import io
+import threading
 import warnings
 
 from remany import DATOS
@@ -12,6 +13,7 @@ MODELO = "EMBER2024_PE.model"  # el modelo de PE (Joyce et al., KDD 2025; Apache
 # Como la URL es fija, saber si la copia está al día no necesita la red: basta comparar su SHA-256 con esta (actualiza.pendiente_modelo)
 URL = "https://huggingface.co/joyce8/EMBER2024-benchmark-models/resolve/e5b945dd90e1a1a1ec0cc07b3a17b52e9ba2d0c2/EMBER2024_PE.model"
 TAMANO = 3756042
+_CERROJO = threading.Lock()  # ver _en_silencio
 SHA256 = "4252027863492ac138785c8c18576f43dad77d00faddc14e8c0072e8db419f99"
 
 
@@ -20,9 +22,10 @@ def _en_silencio():
     """Lo que el extractor de EMBER2024 y LightGBM dicen por su cuenta no sale: el informe de remAny no debe llevar líneas que no sean suyas."""
     # El extractor (ember2024/features.py) hace print("WARN: Unknown pefile warning: ...") por stdout cuando pefile avisa de algo que su lista no trae;
     # LightGBM manda sus mensajes nativos a print y los de Python a warnings.warn: las dos vías quedan cubiertas
-    # ponytail: redirect_stdout y catch_warnings son estado global del proceso, no de un hilo: con remAny de un solo hilo basta; si la interfaz
-    # del hito 5 puntúa desde un hilo mientras otros imprimen, se les tragaría la salida. Mejorar: logging propio con lightgbm.register_logger
-    with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
+    # redirect_stdout y catch_warnings son estado global del proceso, no de un hilo: con dos hilos a la vez, uno guardaba como «original» el StringIO del
+    # otro y sys.stdout se quedaba tragándose todo para siempre (visto con evaluar_recomposicion.py --hilos 2). El cerrojo hace que nunca se crucen
+    # ponytail: mientras uno puntúa, lo que imprima otro hilo se pierde; mejorar con logging propio (lightgbm.register_logger)
+    with _CERROJO, warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
         warnings.simplefilter("ignore")
         yield
 
@@ -51,9 +54,31 @@ def _rasgos(datos):
     # identifica» y el aviso de antes de analizar no los necesitan
     import numpy as np
 
-    from remany.ember2024 import PEFeatureExtractor
+    from remany.ember2024 import PEFeatureExtractor, features
 
+    if not isinstance(features.re, _ReRapido):
+        features.re = _ReRapido(features.re)
     return np.array(PEFeatureExtractor().feature_vector(datos), dtype=np.float32)
+
+
+class _ReRapido:
+    """El módulo re para el extractor de EMBER2024, con search(patrón ya compilado, texto) llamado directamente: patrón.search(texto).
+
+    El extractor hace re.search(r, s) con cada uno de sus ~40 patrones compilados y cada cadena del fichero (12 millones de llamadas con un ejecutable de
+    7 MB), y cada una pasaba por la caché de re: un 32 % del tiempo de EMBER2024 (medido el 2026-11-17, de 20,4 s a 13,8 s con 14 ejecutables). Mismo
+    resultado por definición, y los vectores salen idénticos. Se cambia aquí y no en remany/ember2024, que es copia exacta del original (test_ember.py).
+    """
+
+    def __init__(self, modulo):
+        self._re = modulo
+
+    def __getattr__(self, nombre):
+        return getattr(self._re, nombre)
+
+    def search(self, patron, texto, flags=0):
+        if isinstance(patron, self._re.Pattern) and not flags:
+            return patron.search(texto)
+        return self._re.search(patron, texto, flags)
 
 
 def puntuar(datos):

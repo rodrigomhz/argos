@@ -1,13 +1,21 @@
-"""Los ejecutables de Windows (PE) que un ejecutable lleva dentro a la vista, sin cifrar ni comprimir: en un recurso, en una sección o pegados detrás.
+"""Los ejecutables de Windows (PE) que un ejecutable lleva dentro a la vista, sin cifrar ni comprimir: en un recurso, en una sección o pegados detrás;
+y los que lleva en base64 (codificados), como texto o como cadena de .NET (UTF-16), que es como los guardan muchos «binders» hechos en .NET.
 
 Un «lanzador» que suelta otros programas (un instalador casero, un programa legítimo al que le han pegado otro) los suele llevar así. Encontrarlos permite
 medir cada uno por separado (su firma, su huella en las listas) y quedarse solo con los que firmó su fabricante. No se ejecuta nada: es leer bytes.
 """
+import base64
+import binascii
+import re
+
 import pefile
 
 MAQUINAS = {0x14C, 0x8664, 0xAA64, 0x1C0, 0x1C4}  # x86, x64, ARM64 y los dos ARM de 32 bits
 TOPE = 500  # ejecutables de dentro que se listan: un instalador de verdad lleva decenas
 RECURSOS = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]
+# Un PE en base64 empieza por «TV» (de «MZ») y una de estas letras según el byte que sigue; 200 caracteres son 150 bytes: menos no es un PE entero
+BASE64 = re.compile(rb"TV[opqr][A-Za-z0-9+/]{200,}={0,2}")
+BASE64_UTF16 = re.compile(rb"T\x00V\x00[opqr]\x00(?:[A-Za-z0-9+/]\x00){200,}(?:=\x00){0,2}")
 
 
 def _numero(datos, pos, bytes_):
@@ -68,6 +76,12 @@ def _recursos(pe):
     return hojas
 
 
+def _extension(datos, pos):
+    cabecera = pos + _numero(datos, pos + 0x3C, 4)
+    subsistema = _numero(datos, cabecera + 24 + 68, 2)  # 1: controlador del núcleo; del 10 al 13: programa de arranque (UEFI)
+    return "dll" if _numero(datos, cabecera + 22, 2) & 0x2000 else "sys" if subsistema == 1 else "efi" if 10 <= subsistema <= 13 else "exe"
+
+
 def buscar(datos):
     """[(nombre, inicio, fin)] de los ejecutables que `datos` (un PE) lleva dentro a la vista, en el orden en que están; [] si no es un PE o no lleva ninguno.
 
@@ -93,9 +107,26 @@ def buscar(datos):
             lugar, fin = "recurso", limite
         else:
             lugar = "pegado" if pos >= detras else "seccion"
-        cabecera = pos + _numero(datos, pos + 0x3C, 4)
-        subsistema = _numero(datos, cabecera + 24 + 68, 2)  # 1: controlador del núcleo; del 10 al 13: programa de arranque (UEFI)
-        extension = "dll" if _numero(datos, cabecera + 22, 2) & 0x2000 else "sys" if subsistema == 1 else "efi" if 10 <= subsistema <= 13 else "exe"
-        encontrados.append((f"{lugar}-0x{pos:08x}.{extension}", pos, fin))
+        encontrados.append((f"{lugar}-0x{pos:08x}.{_extension(datos, pos)}", pos, fin))
         pos = fin
+    return encontrados
+
+
+def codificados(datos):
+    """[(nombre, bytes)] de los ejecutables que `datos` lleva en base64, como texto (ASCII) o como cadena UTF-16 (las cadenas de un programa .NET), en el orden
+    en que están. El nombre dice la posición del texto: «base64-0x00012345.exe». Solo cuenta lo que, ya decodificado, es un PE entero (se corta donde él acaba).
+    """
+    encontrados = []
+    for patron, paso in ((BASE64, 1), (BASE64_UTF16, 2)):
+        for trozo in patron.finditer(datos):
+            if len(encontrados) >= TOPE:
+                return encontrados
+            texto = trozo.group()[::paso]
+            try:
+                decodificado = base64.b64decode(texto + b"=" * (-len(texto) % 4))
+            except binascii.Error:
+                continue
+            fin = _fin(decodificado, 0, len(decodificado)) if decodificado[:2] == b"MZ" else None
+            if fin:
+                encontrados.append((f"base64-0x{trozo.start():08x}.{_extension(decodificado, 0)}", decodificado[:fin]))
     return encontrados

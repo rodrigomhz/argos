@@ -7,6 +7,7 @@ import io
 import json
 import struct
 import sys
+import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
@@ -500,7 +501,7 @@ with tempfile.TemporaryDirectory() as t:
     assert f"  {nombre_otro}: quitado (no está verificado: fuera por --solo-verificados)" in texto, texto
     assert "Estado: VERIFICADO (íntegro: idéntico a lo que firmó «Python Software Foundation»" in texto and "instalador-recompuesto.zip" in texto, texto
     texto, error = orden(str(tmp / "instalador.exe"))
-    assert error is None and "lleva dentro 2 ejecutables a la vista: «remany recompone --abrir» los recompone por separado" in texto and "Estado: SIN CAMBIOS" in texto, texto
+    assert error is None and "lleva dentro 2 ejecutables a la vista o en base64: «remany recompone --abrir» los recompone por separado" in texto and "Estado: SIN CAMBIOS" in texto, texto
 
 # Nombres peligrosos: absolutos, con unidad o con «..»; uno normal con subcarpetas no
 assert all(recomposicion._nombre_peligroso(n) for n in ("../x", "a/../../x", "/abs/x", "C:\\x.exe", "C:x", "..\\x"))
@@ -548,5 +549,115 @@ with tempfile.TemporaryDirectory() as t:
     texto, error = orden(str(tmp / "mezcla.zip"), "--clave", CLAVE)
     assert error is None and "sospechas (proponen, no deciden): EMBER2024: 0,90" in texto and '--quitar "lanzador.exe"' in texto, texto
 ember.puntuar = lambda datos: {"estado": "no disponible", "detalle": ""}
+
+# Instaladores (--abrir con 7-Zip): un autoextraíble de 7-Zip con el programa firmado, otro sin firma y un texto. Solo si el equipo tiene 7-Zip
+from remany import instaladores
+if instaladores.siete():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        (tmp / "carga").mkdir()
+        (tmp / "carga" / "programa.exe").write_bytes(original)
+        (tmp / "carga" / "lanzador.exe").write_bytes(solo_programa)
+        (tmp / "carga" / "leeme.txt").write_bytes(b"texto")
+        sfx = Path(instaladores.siete()).with_name("7z.sfx")
+        subprocess.run([instaladores.siete(), "a", f"-sfx{sfx}", str(tmp / "setup.exe"), str(tmp / "carga" / "*")], check=True, capture_output=True)
+        # a) Sin --abrir: un fichero suelto, como siempre
+        r = recomposicion.recomponer(tmp / "setup.exe", None, [], True)
+        assert r["estado"] == "SIN CAMBIOS" and contenido(tmp) == ["carga", "setup.exe"], r
+        # b) Con --abrir: se abre como instalador 7z, se queda con los dos ejecutables (el texto no) y el envoltorio fuera
+        p = recomposicion.propuesta(tmp / "setup.exe", None, True, abrir=True)
+        assert [(c["nombre"], c["decision"], c["verificado"]) for c in p["componentes"]] == [
+            ("setup.exe", "quitado", False), ("lanzador.exe", "conservado", False), ("programa.exe", "conservado", True)], p
+        assert "instalador 7z abierto con 7-Zip: 2 ejecutables y 1 ficheros más que no son ejecutables y no se conservan" in p["componentes"][0]["motivo"], p
+        # c) Con --solo-verificados sale solo el firmado, idéntico; y lo mismo dentro de un zip cifrado (--clave)
+        r = recomposicion.recomponer(tmp / "setup.exe", None, [], True, abrir=True, solo_verificados=True)
+        assert r["estado"] == "VERIFICADO", r
+        with zipfile.ZipFile(tmp / "setup-recompuesto.zip") as z:
+            assert z.namelist() == ["programa.exe"] and z.read("programa.exe") == original
+        crear_zip(tmp / "muestra.zip", [("setup.exe", (tmp / "setup.exe").read_bytes())])
+        r = recomposicion.recomponer(tmp / "muestra.zip", CLAVE, [], True, abrir=True, solo_verificados=True)
+        assert r["estado"] == "VERIFICADO" and [c["nombre"] for c in r["componentes"] if c["decision"] != "quitado"] == ["programa.exe"], r
+        # d) Un ejecutable que no es instalador sigue como antes (lo que lleva a la vista), y 7-Zip no se usa con lo que no es un PE
+        assert instaladores.abrir(original, "python.exe") is None and instaladores.abrir(b"PK\x03\x04 no es un PE", "x.zip") is None
+        # e) Un instalador con un programa pegado detrás (un autoextraíble de malware con el legítimo pegado): sale lo que instala Y lo pegado
+        crear_zip(tmp / "pegado.zip", [("setup.exe", (tmp / "setup.exe").read_bytes() + original)])
+        r = recomposicion.recomponer(tmp / "pegado.zip", CLAVE, [], True, abrir=True, solo_verificados=True)
+        assert r["estado"] == "VERIFICADO", r
+        conservados = [c for c in r["componentes"] if c["decision"] != "quitado"]
+        # programa.exe (dentro del 7z) y el pegado son el mismo contenido: sale una sola vez
+        assert [c["sha256_despues"] for c in conservados] == [sha256_original], conservados
+else:
+    print("aviso: sin 7-Zip en el equipo, no se prueban los instaladores")
+
+# Cargas en base64 (los «binders» .NET guardan así lo que sueltan): como texto y como cadena UTF-16, con un ejecutable sin firma detrás
+import base64
+from remany import incrustados
+texto64 = base64.b64encode(original)
+assert [d for _, d in incrustados.codificados(b"xx" + texto64 + b"yy")] == [original]
+assert [d for _, d in incrustados.codificados(b"\0" + texto64.decode().encode("utf-16-le") + b"\0")] == [original]
+assert incrustados.codificados(base64.b64encode(b"MZ no es un PE" * 40)) == []
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "binder.zip", [("binder.exe", solo_programa + b"\0" * 16 + texto64.decode().encode("utf-16-le"))])
+    r = recomposicion.recomponer(tmp / "binder.zip", CLAVE, [], True, abrir=True, solo_verificados=True)
+    assert r["estado"] == "VERIFICADO" and [c["nombre"].startswith("base64-") for c in r["componentes"] if c["decision"] != "quitado"] == [True], r
+    with zipfile.ZipFile(tmp / "binder-recompuesto.zip") as z:
+        assert [z.read(n) for n in z.namelist()] == [original]
+
+# Suplantación con firma VÁLIDA: no es evidencia (filiales, compras, empaquetadores), va a sospechas y no quita lo verificado
+suplantacion_real = estatico.suplantacion
+estatico.suplantacion = lambda pe, firma: ["dice ser «Otra Empresa» (x.exe) y firma «Python Software Foundation»"]
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "filial.zip", [("programa.exe", original), ("lanzador.exe", solo_programa)])
+    p = recomposicion.propuesta(tmp / "filial.zip", CLAVE, True)
+    por_nombre = {c["nombre"]: c for c in p["componentes"]}
+    assert por_nombre["programa.exe"]["verificado"] and por_nombre["programa.exe"]["evidencias"] == [], p
+    assert por_nombre["programa.exe"]["sospechas"][0].startswith("suplantación (con firma válida): "), p
+    assert "programa.exe" not in p["propuesta"], p  # verificado: la sospecha no lo propone
+    assert por_nombre["lanzador.exe"]["evidencias"][0].startswith("suplantación: "), p  # sin firma sí es evidencia
+estatico.suplantacion = suplantacion_real
+
+# Sin red, un VERIFICADO lleva el aviso de que lo verificado no se contrastó por su huella (malware firmado con un certificado válido); con red, no
+for sin_red in (True, False):
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        crear_zip(tmp / "mezcla.zip", [("programa.exe", original), ("leeme.txt", b"texto")])
+        consultar_real = enlinea.consultar
+        enlinea.consultar = lambda sha256: {"MalwareBazaar": {"estado": "no figura", "detalle": "no figura"}}
+        try:
+            r = recomposicion.recomponer(tmp / "mezcla.zip", CLAVE, [], sin_red, solo_verificados=True)
+        finally:
+            enlinea.consultar = consultar_real
+        assert r["estado"] == "VERIFICADO" and r["aviso"] == (recomposicion.AVISO_SIN_RED if sin_red else None), r
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "mezcla.zip", [("programa.exe", original), ("leeme.txt", b"texto")])
+    texto, error = orden(str(tmp / "mezcla.zip"), "--clave", CLAVE, "--solo-verificados")
+    assert error is None and f"Aviso: {recomposicion.AVISO_SIN_RED}" in texto, texto
+
+# CSCB: si el certificado que firma está en la lista de MalwareBazaar de certificados que firman malware, la firma válida no verifica nada (evidencia),
+# y en el análisis salta la regla CERTIFICADO-MALWARE. Lista sintética con el certificado del python.exe de prueba
+from remany import veredicto
+firma_python = verificar_firma(base)
+carpeta_antes = listas.CARPETA
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    listas.CARPETA = tmp / "listas"
+    listas.CARPETA.mkdir()
+    assert listas.en_cscb(firma_python["serie"], firma_python["emisor"]) is None  # sin la lista
+    emisor_cn = firma_python["emisor"].split(",")[0].removeprefix("CN=")
+    (listas.CARPETA / listas.CSCB).write_text(json.dumps({"fecha": "2026-11-17", "certificados": [
+        {"serial_number": "0" + firma_python["serie"].lower(), "issuer_cn": emisor_cn, "cscb_listed": True, "cscb_reason": "Prueba"}]}), encoding="utf-8")
+    assert listas.en_cscb(firma_python["serie"], firma_python["emisor"]) == ("Prueba", "2026-11-17")
+    assert listas.en_cscb(firma_python["serie"], "CN=Otro emisor") == (None, "2026-11-17")  # la serie solo vale con su emisor
+    crear_zip(tmp / "firmado.zip", [("programa.exe", original)])
+    p = recomposicion.propuesta(tmp / "firmado.zip", CLAVE, True)
+    c = p["componentes"][0]
+    assert not c["verificado"] and c["evidencias"][0].startswith("certificado de firma en la lista de MalwareBazaar") and p["propuesta"] == ["programa.exe"], p
+    prueba = veredicto._certificado_malware({"estatico": {"firma": firma_python}}, None, {})
+    assert prueba and "Prueba" in prueba and firma_python["serie"] in prueba, prueba
+    assert veredicto._certificado_malware({"estatico": {"firma": {**firma_python, "serie": "1234"}}}, None, {}) is None
+listas.CARPETA = carpeta_antes
 
 print("OK")

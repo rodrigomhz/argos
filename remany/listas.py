@@ -1,6 +1,8 @@
+import functools
 import ipaddress
 import mmap
 import re
+import json
 import struct
 import zipfile
 from datetime import datetime
@@ -11,6 +13,9 @@ from remany import DATOS
 CARPETA = DATOS / "listas"
 MALWAREBAZAAR = "malwarebazaar-sha256.zip"
 CIRCL = "circl-hashlookup-full.bloom"
+# Code Signing Certificate Blocklist de MalwareBazaar: certificados de firma que abuse.ch ha visto firmar malware (revisados a mano). La baja «remany actualiza»
+# por su API (get_cscb), con la misma clave; ~480 certificados, unos KB. Un JSON {"fecha", "certificados": [{serial_number, issuer_cn, cscb_reason...}]}
+CSCB = "malwarebazaar-cscb.json"
 # Indicadores de red (dominios, ip:puerto, URL) de abuse.ch. Cada zip lleva un TSV ordenado con las líneas «clave, coincide, tipo, amenaza, familia, fecha, cuántas»
 URLHAUS = "urlhaus-indicadores.zip"
 THREATFOX = "threatfox-indicadores.zip"
@@ -35,21 +40,82 @@ def fnv1_64(dato):
     return h
 
 
+@functools.lru_cache(maxsize=1)
+def _huellas_malwarebazaar(ruta, _cambio):
+    """(bloque con las huellas en binario, 32 bytes cada una y ordenadas, fecha de la lista). Se lee una vez por versión del fichero (_cambio: su mtime).
+
+    Antes se recorrían ~1,15 millones de líneas en CADA consulta (~3,5 s por huella; con --abrir y varios componentes, la mitad del tiempo de una
+    recomposición). Así son ~37 MB en memoria y la consulta es una búsqueda binaria.
+    """
+    huellas, fecha = [], "?"
+    with zipfile.ZipFile(ruta) as z, z.open("full_sha256.txt") as f:
+        for linea in f:
+            if linea.startswith(b"# Last updated:"):
+                fecha = linea.split()[3].decode()  # "# Last updated: 2026-10-06 13:39:18 UTC #"
+            elif not linea.startswith(b"#"):
+                try:
+                    huella = bytes.fromhex(linea.strip().decode("ascii"))
+                except (ValueError, UnicodeDecodeError):  # una línea que no es una huella: no cuenta
+                    continue
+                if len(huella) == 32:
+                    huellas.append(huella)
+    huellas.sort()
+    return b"".join(huellas), fecha
+
+
 def en_malwarebazaar(sha256):
     """(esta, fecha de la lista), o None si falta el fichero de la lista."""
     ruta = CARPETA / MALWAREBAZAAR
     if not ruta.is_file():
         return None
-    buscada = sha256.encode()
-    fecha = "?"
-    # ponytail: recorre ~1,15 millones de líneas en cada consulta (~3,5 s si no está); si molesta, ordenar la lista y buscar a saltos
-    with zipfile.ZipFile(ruta) as z, z.open("full_sha256.txt") as f:
-        for linea in f:
-            if linea.startswith(b"# Last updated:"):
-                fecha = linea.split()[3].decode()  # "# Last updated: 2026-10-06 13:39:18 UTC #"
-            elif linea.strip() == buscada:
-                return True, fecha
-    return False, fecha
+    bloque, fecha = _huellas_malwarebazaar(str(ruta), ruta.stat().st_mtime_ns)
+    try:
+        buscada = bytes.fromhex(sha256)
+    except ValueError:
+        return False, fecha
+    bajo, alto = 0, len(bloque) // 32
+    while bajo < alto:
+        medio = (bajo + alto) // 2
+        if bloque[medio * 32:medio * 32 + 32] < buscada:
+            bajo = medio + 1
+        else:
+            alto = medio
+    return bloque[bajo * 32:bajo * 32 + 32] == buscada, fecha
+
+
+def _serie(texto):
+    """Número de serie de un certificado, normalizado: hexadecimal en minúsculas y sin ceros a la izquierda ("" si no es hexadecimal)."""
+    try:
+        return format(int(str(texto or "").replace(" ", "").replace(":", ""), 16), "x")
+    except ValueError:
+        return ""
+
+
+def _cn(texto):
+    """El CN de un nombre distinguido («CN=Sectigo ..., O=...») o el texto entero si no lo lleva; en minúsculas y sin espacios de más."""
+    hallado = re.search(r'(?:^|,\s*)CN=("([^"]*)"|[^,]*)', texto or "")
+    valor = (hallado.group(2) if hallado and hallado.group(2) is not None else hallado.group(1) if hallado else texto or "")
+    return " ".join(valor.split()).lower()
+
+
+@functools.lru_cache(maxsize=1)
+def _certificados_cscb(ruta, _cambio):
+    datos = json.loads(open(ruta, encoding="utf-8").read())
+    tabla = {}
+    for c in datos.get("certificados", []):
+        if isinstance(c, dict) and c.get("cscb_listed", True) and _serie(c.get("serial_number")):
+            tabla[(_serie(c.get("serial_number")), _cn(c.get("issuer_cn")))] = c.get("cscb_reason") or "sin motivo"
+    return tabla, datos.get("fecha", "?")
+
+
+def en_cscb(serie, emisor):
+    """(motivo o None, fecha de la lista) del certificado de firma (número de serie + emisor) en la CSCB de MalwareBazaar; None si falta la lista.
+    La serie solo es única dentro de su emisor: se compara el par. El motivo es lo que dice abuse.ch (la familia: «CobaltStrike», «Amadey»...)."""
+    ruta = CARPETA / CSCB
+    if not ruta.is_file():
+        return None
+    tabla, fecha = _certificados_cscb(str(ruta), ruta.stat().st_mtime_ns)
+    return tabla.get((_serie(serie), _cn(emisor))), fecha
 
 
 def en_circl(sha1):

@@ -347,6 +347,8 @@ def mostrar_recomposicion(resultado):
     else:
         texto = TEXTO_ESTADO[estado]
     decir(f"Estado: {estado} ({texto})")
+    if resultado.get("aviso"):
+        decir(f"Aviso: {resultado['aviso']}")
     if resultado["propuesta"]:
         decir("remAny propone quitar (no quita nada por su cuenta): " + " ".join(f'--quitar "{nombre}"' for nombre in resultado["propuesta"]))
     if resultado["salidas"]:
@@ -400,7 +402,7 @@ def main():
                            help="quita del zip el fichero con ese nombre (repetible); remAny propone cuáles, pero no quita nada por su cuenta")
     recompone.add_argument("--abrir", action="store_true",
                            help="el fichero es un ejecutable (o, con --clave, un zip con un solo ejecutable, que se abre en memoria): recompone por separado los ejecutables "
-                                "que lleva dentro a la vista (él mismo, el envoltorio, no se conserva)")
+                                "que lleva dentro a la vista, o los que instala si es un instalador que abre 7-Zip (él mismo, el envoltorio, no se conserva)")
     recompone.add_argument("--solo-verificados", action="store_true",
                            help="de lo que quedaría, quita también todo lo que no esté verificado por la firma de su fabricante")
     recompone.add_argument("--sin-red", action="store_true",

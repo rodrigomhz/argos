@@ -116,6 +116,7 @@ def analizar_pe(datos):
     }
 
 
+ESPERA_FIRMA = 120  # segundos para Get-AuthenticodeSignature (lo normal: 1-2 s; arrancar PowerShell es casi todo)
 ESTADOS_FIRMA = {
     "Valid": "válida",
     "NotSigned": "sin firma",
@@ -126,22 +127,43 @@ ESTADOS_FIRMA = {
 
 def verificar_firma(ruta):
     """Pregunta a Windows (Get-AuthenticodeSignature) si el fichero está firmado, por quién y si la firma es válida."""
-    # ponytail: ni esto ni consentimiento_muestras pasan por herramientas._lanzar (tardan unos segundos): cancelar() no los corta, y el análisis cancelado se nota cuando acaba cada uno, y
-    # tampoco tienen tiempo máximo. Mejorar: lanzarlos por _lanzar como el escaneo de Defender
+    # ponytail: ni esto ni consentimiento_muestras pasan por herramientas._lanzar (tardan unos segundos): cancelar() no los corta, y el análisis cancelado se nota cuando acaba cada uno.
+    # Mejorar: lanzarlos por _lanzar como el escaneo de Defender. Tiempo máximo sí tiene (ESPERA_FIRMA): sin él, un Get-AuthenticodeSignature colgado dejó
+    # parada 10 horas la evaluación de la recomposición en la VM (2026-11-17)
     # La ruta va en una variable de entorno y no dentro de la orden, para que un nombre raro no pueda inyectar código
+    # Salida en UTF-8 en los dos lados: un firmante con letras fuera de ASCII («ü», «é») en la página de códigos de la consola rompía la lectura (stdout
+    # salía None) según el idioma de Windows; pasó en la VM de remAny con evaluar_recomposicion.py, el 2026-11-17
     orden = (
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
         "$s = Get-AuthenticodeSignature -LiteralPath $env:REMANY_RUTA; "
-        "@{estado=[string]$s.Status; tipo=[string]$s.SignatureType; firmante=$s.SignerCertificate.Subject} | ConvertTo-Json"
+        "@{estado=[string]$s.Status; tipo=[string]$s.SignatureType; firmante=$s.SignerCertificate.Subject; "
+        "serie=$s.SignerCertificate.SerialNumber; emisor=$s.SignerCertificate.Issuer} | ConvertTo-Json"
     )
-    salida = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", orden],
-        capture_output=True, text=True, env={**os.environ, "REMANY_RUTA": str(ruta)}, check=True, creationflags=SIN_VENTANA,
-    ).stdout
-    firma = json.loads(salida)
+    try:
+        salida = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", orden],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "REMANY_RUTA": str(ruta)}, check=True,
+            creationflags=SIN_VENTANA, stdin=subprocess.DEVNULL, timeout=ESPERA_FIRMA,
+        ).stdout
+    except subprocess.TimeoutExpired:
+        # Sin firma comprobada no hay nada verificado: sale como un estado más, que el informe enseña y la recomposición no da por válido
+        return {"estado": "tiempo agotado", "tipo": "", "firmante": "", "serie": "", "emisor": ""}
+    except subprocess.CalledProcessError as error:
+        # PowerShell falló (pasó 1 vez en 190 casos de la evaluación en la VM, con el equipo cargado): antes tumbaba el análisis entero del fichero
+        motivo = " ".join((error.stderr or "").strip().splitlines()[:1])[:160]
+        return {"estado": f"no se pudo comprobar (PowerShell salió con {error.returncode}{': ' + motivo if motivo else ''})", "tipo": "", "firmante": "",
+                "serie": "", "emisor": ""}
+    try:
+        firma = json.loads(salida)
+    except ValueError:
+        return {"estado": "no se pudo comprobar (respuesta inesperada de PowerShell)", "tipo": "", "firmante": "", "serie": "", "emisor": ""}
     return {
         "estado": ESTADOS_FIRMA.get(firma["estado"], firma["estado"]),
         "tipo": {"Authenticode": "incrustada en el fichero", "Catalog": "en un catálogo de Windows"}.get(firma["tipo"], ""),
         "firmante": firma["firmante"] or "",
+        # El número de serie y el emisor del certificado que firma: con ellos se busca en la CSCB de MalwareBazaar (certificados que firman malware)
+        "serie": firma.get("serie") or "",
+        "emisor": firma.get("emisor") or "",
     }
 
 

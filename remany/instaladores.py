@@ -1,0 +1,114 @@
+"""Abrir un instalador (NSIS, autoextraíble de 7-Zip, WinRAR o zip, cabinet) con el 7-Zip instalado en el equipo, para «remany recompone --abrir».
+
+7-Zip abre cualquier ejecutable como tipo «PE» (sus secciones) y, si reconoce dentro un instalador, encadena: «PE -> Nsis». Por eso se mira el ÚLTIMO
+«Type =» de la cabecera de «7z l -slt»: solo si es uno de TIPOS el ejecutable es un instalador. Inno Setup no lo abre 7-Zip (haría falta innoextract).
+"""
+import io
+import os
+import re
+import shutil
+import subprocess
+import zipfile
+from pathlib import Path
+
+import pefile
+
+from remany import estatico, herramientas
+
+TIPOS = {"Nsis", "7z", "Rar", "Rar5", "Cab", "zip"}
+# ponytail: tope a ojo para no llenar el disco con una bomba de descompresión; uno legítimo mayor saldría como error. Medirlo si estorba
+LIMITE = 2 * 1024 ** 3
+ESPERA = 600  # ponytail: margen a ojo, sin medir el peor caso
+# «-p» a secas NO es «sin contraseña»: 7-Zip la pide por la consola y, si lo de dentro va cifrado, se queda esperando. Con una contraseña que no es la de
+# nadie, uno cifrado falla en el acto (y el resto se abre igual)
+SIN_CLAVE = "-premany-sin-clave"
+
+
+class ErrorInstalador(Exception):
+    """Es un instalador pero no se pudo abrir: el mensaje sale tal cual."""
+
+
+def siete():
+    """La ruta del 7z.exe instalado, o None. remAny no lo descarga: es el de https://7-zip.org (la orden de consola 7z.exe, no 7za ni 7zr, que no abren NSIS)."""
+    instalado = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "7-Zip" / "7z.exe"
+    return str(instalado) if instalado.is_file() else shutil.which("7z")
+
+
+def _es_pe(datos):
+    try:
+        pefile.PE(data=datos, fast_load=True)
+        return True
+    except pefile.PEFormatError:
+        return False
+
+
+def _orden(*argumentos):
+    try:
+        return herramientas._lanzar([siete(), *argumentos], ESPERA)
+    except subprocess.TimeoutExpired:
+        raise ErrorInstalador(f"7-Zip tardó más de {ESPERA} s") from None
+    except OSError as error:  # ni arranca, o se canceló o se cerró la ventana
+        raise ErrorInstalador(f"no se pudo lanzar 7-Zip: {error}") from None
+
+
+def _zip_pegado(datos):
+    """El zip pegado al final de un ejecutable (un autoextraíble de zip, o un lanzador que lleva su carga en un zip), leído en memoria: ("zip", ejecutables,
+    resto) si lleva algún ejecutable; None si no hay zip, está cifrado o no lleva ninguno. zipfile lee el directorio del final, así que es el ÚLTIMO zip pegado
+    (7-Zip abriría el primero que encuentre, que puede ser el del propio lanzador)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(datos)) as z:
+            ficheros = [i for i in z.infolist() if not i.is_dir()]
+            if not ficheros or any(i.flag_bits & 1 for i in ficheros) or sum(i.file_size for i in ficheros) > LIMITE:
+                return None
+            contenido = [(i.filename, z.read(i)) for i in ficheros]
+    except (zipfile.BadZipFile, NotImplementedError, OSError, EOFError, RuntimeError):  # no es un zip, o usa un método que zipfile no sabe
+        return None
+    ejecutables = [(n, d) for n, d in contenido if _es_pe(d)]
+    return ("zip", ejecutables, [n for n, d in contenido if not _es_pe(d)]) if ejecutables else None
+
+
+def abrir(datos, nombre):
+    """(tipo, [(ruta dentro, bytes)] de los ejecutables (PE) que lleva, [rutas del resto]) si 7-Zip lo abre como instalador; None si no es un ejecutable,
+    no es un instalador o no hay 7-Zip. ErrorInstalador si lo es pero no se pudo abrir.
+
+    Necesita el instalador en el disco: va a la copia temporal del análisis (estatico.copia_temporal: la misma puerta de Defender, y su carpeta se borra
+    siempre), y lo de dentro se saca en esa misma carpeta, se lee a memoria y se borra con ella.
+    """
+    if not _es_pe(datos):
+        return None
+    pegado = _zip_pegado(datos)
+    if pegado:
+        return pegado
+    if siete() is None:
+        return None
+    try:
+        with estatico.copia_temporal(datos, nombre) as ruta:
+            codigo, salida, _ = _orden("l", "-slt", SIN_CLAVE, "--", str(ruta))  # uno cifrado falla en vez de preguntar
+            cabecera, _, lista = salida.partition("\n----------\n")
+            tipos = re.findall(r"^Type = (.+)$", cabecera, re.M)
+            if codigo != 0 or not tipos or tipos[-1] not in TIPOS:
+                return None
+            total = sum(int(n) for n in re.findall(r"^Size = (\d+)$", lista, re.M))
+            if total > LIMITE:
+                raise ErrorInstalador(f"el instalador ({tipos[-1]}) diría que lleva {total} bytes, más del tope de {LIMITE}: no se abre")
+            destino = ruta.parent / "dentro"
+            # -aou: dos ficheros con el mismo nombre (NSIS los repite) no se pisan; 7-Zip ya quita «..» y unidades de las rutas al sacarlos
+            codigo, salida, errores = _orden("x", "-y", "-aou", SIN_CLAVE, f"-o{destino}", "--", str(ruta))
+            if codigo != 0:
+                ultima = " ".join((errores or salida).strip().splitlines()[-1:])
+                raise ErrorInstalador(f"7-Zip no pudo sacar lo que lleva el instalador ({tipos[-1]}): código {codigo}: {ultima}")
+            ejecutables, resto = [], []
+            for fichero in sorted(p for p in destino.rglob("*") if p.is_file()):
+                dentro = fichero.relative_to(destino).as_posix()
+                try:
+                    contenido = fichero.read_bytes()
+                except OSError:  # Defender lo borró nada más sacarlo: no se conserva
+                    resto.append(f"{dentro} (Defender lo bloqueó al sacarlo)")
+                    continue
+                if _es_pe(contenido):
+                    ejecutables.append((dentro, contenido))
+                else:
+                    resto.append(dentro)
+            return tipos[-1], ejecutables, resto
+    except estatico.SinCopia as error:
+        raise ErrorInstalador(f"no se puede comprobar si es un instalador: {error.motivo}") from None

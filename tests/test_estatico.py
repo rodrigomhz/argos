@@ -20,6 +20,20 @@ import sys
 firma = verificar_firma(r"C:\Windows\System32\notepad.exe")
 assert firma["estado"] == "válida" and "Microsoft" in firma["firmante"]
 assert verificar_firma(Path(sys.executable).with_name("remany.exe"))["estado"] == "sin firma"
+# Si PowerShell falla, se pasa de tiempo o responde otra cosa, la firma sale «no se pudo comprobar» / «tiempo agotado» y el análisis sigue (antes la excepción
+# tumbaba el análisis del fichero: visto en la VM, 2026-11-17)
+import subprocess
+from unittest import mock
+
+from remany import estatico
+
+for efecto, esperado in ((subprocess.CalledProcessError(1, "powershell", "", "Get-AuthenticodeSignature : algo falló"), "no se pudo comprobar (PowerShell salió con 1: Get-AuthenticodeSignature : algo falló)"),
+                         (subprocess.TimeoutExpired("powershell", 120), "tiempo agotado")):
+    with mock.patch.object(estatico.subprocess, "run", side_effect=efecto):
+        f = verificar_firma(r"C:\Windows\System32\notepad.exe")
+    assert f == {"estado": esperado, "tipo": "", "firmante": "", "serie": "", "emisor": ""}, f
+with mock.patch.object(estatico.subprocess, "run", return_value=subprocess.CompletedProcess("powershell", 0, "no es json", "")):
+    assert verificar_firma(r"C:\Windows\System32\notepad.exe")["estado"].startswith("no se pudo comprobar")
 
 # Suplantación: un notepad de verdad no da indicios; su firma va en catálogo, así que no hay zona incrustada que revisar
 assert suplantacion(datos, firma) == []

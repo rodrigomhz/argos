@@ -16,10 +16,14 @@ from pathlib import Path, PureWindowsPath
 import pefile
 import pyzipper
 
-from remany import analisis, documentos, estatico, herramientas, incrustados, veredicto
+from remany import analisis, documentos, estatico, herramientas, incrustados, instaladores, listas, veredicto
 
 SEGURIDAD = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
 NOTA = "la reconstrucción no cambia el veredicto del análisis"
+# Sin red, lo verificado no se contrasta por su huella: medido el 2026-11-17 con evaluar_recomposicion.py, un Amadey firmado con un certificado válido
+# («Global Microtrading PTE. LTD», de GoGetSSL) salió VERIFICADO en la VM sin red; conectado, MalwareBazaar y VirusTotal (41 de 71) lo habrían parado
+AVISO_SIN_RED = ("sin red no se ha consultado la huella de lo verificado: un programa malicioso firmado con un certificado válido (comprado o robado) "
+                 "saldría igual de verificado; repite sin --sin-red para contrastarlo con MalwareBazaar, CIRCL y VirusTotal")
 PARTES = ("pe", "firma", "defender", "yara", "ember")  # lo único que _evidencias y _ficha leen del estático del motor: capa y DIE no se usan, EMBER2024 solo propone (_sospechas) y la suplantación se recalcula allí
 ENVOLTORIO = "el envoltorio no se conserva: queda fuera"  # con --abrir, el fichero de entrada; _ficha le añade «sin evidencias» si no las tiene
 CLAVE_POR_DEFECTO = "infected"  # la de siempre para muestras de malware; se usa si la entrada no era un zip con contraseña
@@ -64,8 +68,10 @@ def recortar_firma(datos):
         relleno = estatico._relleno_certificado(certificado)
         if relleno > 7:
             der = certificado[:len(certificado) - relleno]
-            nueva = struct.pack("<I", 8 + len(der)) + datos[pos + 4:pos + 8] + der  # conserva revisión y tipo
-            tabla += nueva + b"\0" * (-len(nueva) % 8)
+            alineado = der + b"\0" * (-(8 + len(der)) % 8)
+            # La alineación a 8 va DENTRO del certificado (dwLength múltiplo de 8), como firma signtool: así sale idéntico al original (medido el 2026-11-17:
+            # los 40 firmados del banco de evaluar_recomposicion.py lo llevan así). Se conservan la revisión y el tipo
+            tabla += struct.pack("<I", 8 + len(alineado)) + datos[pos + 4:pos + 8] + alineado
         else:
             # Hasta 7 bytes es relleno de alineación del fabricante: se deja tal cual para que el resultado sea idéntico al original
             tabla += datos[pos:min(siguiente, fin)]
@@ -122,8 +128,18 @@ def _evidencias(nombre, informe):
         evidencias.append(f"Defender: {antivirus['detalle']}")
     elif antivirus["estado"] != "sin amenazas":
         sin_comprobar.append(f"Defender ({antivirus['estado']})")
-    if e["pe"] is not None:
-        # Sin zona de firma: esos avisos son los que disparan el recorte, no la propuesta de quitar el componente
+    firma = e["firma"]
+    if firma is not None and firma.get("serie"):
+        # Una firma válida de un certificado que firma malware no verifica nada: es justo el caso del malware firmado (visto con evaluar_recomposicion.py)
+        hallado = listas.en_cscb(firma["serie"], firma.get("emisor", ""))
+        if hallado is None:
+            sin_comprobar.append("lista de certificados que firman malware (CSCB)")
+        elif hallado[0]:
+            evidencias.append(f"certificado de firma en la lista de MalwareBazaar de certificados que firman malware (CSCB): {hallado[0]}; lista del {hallado[1]}")
+    if e["pe"] is not None and not _firma_valida(e["firma"]):
+        # Sin zona de firma: esos avisos son los que disparan el recorte, no la propuesta de quitar el componente.
+        # Con una firma VÁLIDA no cuentan como evidencia (van a _sospechas): que la empresa de los datos de versión no sea quien firma es lo normal en
+        # filiales, compras y empaquetadores (Android Studio dice «JetBrains» y firma Google; ovftool dice «VMware» y firma Broadcom), y quitaba lo verificado
         evidencias += [f"suplantación: {aviso}" for aviso in estatico.suplantacion({**e["pe"], "zona_firma": None}, e["firma"])]
     if _nombre_peligroso(nombre):
         evidencias.append("nombre peligroso dentro del zip (ruta absoluta, con unidad o con «..»)")
@@ -138,14 +154,23 @@ def _evidencias(nombre, informe):
     return evidencias, sin_comprobar
 
 
+def _firma_valida(firma):
+    return firma is not None and firma["estado"] == "válida"
+
+
 def _sospechas(informe):
-    """([sospechas], [lo que no se pudo comprobar]). Una sospecha (EMBER2024 por encima de su umbral) entra en la propuesta de quitar pero no es una
-    evidencia: no decide nada por su cuenta, no cambia el estado de un fichero suelto ni quita lo verificado por su firma."""
+    """([sospechas], [lo que no se pudo comprobar]). Una sospecha (EMBER2024 por encima de su umbral, o un aviso de suplantación en un fichero con firma
+    válida) entra en la propuesta de quitar pero no es una evidencia: no decide nada por su cuenta, no cambia el estado de un fichero suelto ni quita lo
+    verificado por su firma."""
+    e = informe["estatico"]
+    sospechas = []
+    if e["pe"] is not None and _firma_valida(e["firma"]):
+        sospechas += [f"suplantación (con firma válida): {aviso}" for aviso in estatico.suplantacion({**e["pe"], "zona_firma": None}, e["firma"])]
     alto = veredicto._ember_alto(informe, None, None)
     if alto:
-        return [alto], []
-    estado = (informe["estatico"].get("ember") or {}).get("estado")
-    return [], ([] if estado in (None, "ok", "no aplica", "no pedido") else [f"EMBER2024 ({estado})"])
+        return sospechas + [alto], []
+    estado = (e.get("ember") or {}).get("estado")
+    return sospechas, ([] if estado in (None, "ok", "no aplica", "no pedido") else [f"EMBER2024 ({estado})"])
 
 
 def _decidir(nombre, antes, quitado):
@@ -158,9 +183,9 @@ def _decidir(nombre, antes, quitado):
         sin_macros, final, motivo = documento
         return ("conservado", antes, motivo, nombre) if sin_macros is None else ("desarmado", sin_macros, motivo, final)
     recortado, motivo = recortar_firma(antes)
-    dentro = len(incrustados.buscar(antes))
+    dentro = len(incrustados.buscar(antes)) + len(incrustados.codificados(antes))
     if dentro:
-        motivo += f"; lleva dentro {dentro} ejecutable{'s' if dentro > 1 else ''} a la vista: «remany recompone --abrir» los recompone por separado"
+        motivo += f"; lleva dentro {dentro} ejecutable{'s' if dentro > 1 else ''} a la vista o en base64: «remany recompone --abrir» los recompone por separado"
     return ("conservado", antes, motivo, nombre) if recortado is None else ("recortado", recortado, motivo, nombre)
 
 
@@ -177,11 +202,12 @@ def _ficha(nombre, antes, decision, final, motivo, queda_como, informe):
     sin_comprobar += sin_ember
     if quitado and not evidencias:
         motivo += " sin evidencias"
-    # ponytail: se verifica solo por la firma incrustada. Mejorar (v2): CIRCL como referencia, excluyendo lo marcado KnownMalicious; conocido no es seguro
-    verificado = (
-        not quitado and pe is not None and firma is not None and firma["estado"] == "válida" and firma["tipo"] == "incrustada en el fichero"
-        and pe["zona_firma"] is not None and _limpia(pe["zona_firma"]) and not evidencias
-    )
+    # Verificado: idéntico a lo que firmó su fabricante. Con la firma incrustada (y la zona de firma limpia) o con su huella en un catálogo de Windows de
+    # este equipo (lo que firma Microsoft para System32 y los controladores): el hash del catálogo cubre el fichero entero, así que un byte de más no pasa
+    # ponytail: CIRCL como referencia (v2), excluyendo lo marcado KnownMalicious; conocido no es seguro
+    valida = not quitado and pe is not None and firma is not None and firma["estado"] == "válida" and not evidencias
+    incrustada = valida and firma["tipo"] == "incrustada en el fichero" and pe["zona_firma"] is not None and _limpia(pe["zona_firma"])
+    verificado = incrustada or (valida and firma["tipo"] == "en un catálogo de Windows")
     return {
         "nombre": nombre,
         "nombre_despues": None if quitado else queda_como,
@@ -242,6 +268,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
     """El informe de recomposición de una entrada, sin escribir nada. avisar({"fase": ...}), si se da, cuenta el progreso. abrir y solo_verificados: ver recomponer."""
     ruta = Path(ruta).absolute()  # para que las rutas que se imprimen y van al manifiesto no dependan de la carpeta de trabajo
     suelto = clave is None and not abrir
+    nota_envoltorio = ""
     if abrir:
         if clave is None:
             nombre_entrada, entero = ruta.name, ruta.read_bytes()
@@ -254,12 +281,34 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
             if len(contenido) != 1:
                 raise ErrorRecomposicion(f"con --clave, --abrir necesita un zip con un solo fichero (el ejecutable); este lleva {len(contenido)}")
             nombre_entrada, entero = contenido[0]
-        dentro = incrustados.buscar(entero)
-        if not dentro:
+        dentro, codificados = incrustados.buscar(entero), incrustados.codificados(entero)
+        # Un instalador (NSIS, autoextraíble de 7-Zip o WinRAR, cabinet) se abre con 7-Zip: lo que instala va comprimido y no se ve a la vista.
+        # Si 7-Zip lo reconoce pero no puede abrirlo, se sigue con lo que se vea a la vista, y el motivo del envoltorio lo cuenta
+        try:
+            instalador = instaladores.abrir(entero, nombre_entrada)
+        except instaladores.ErrorInstalador as error:
+            instalador, nota_envoltorio = None, f"; no se pudo abrir como instalador: {error}"
+            if not dentro and not codificados:
+                raise ErrorRecomposicion(str(error)) from None
+        if instalador and instalador[1]:  # sin ejecutables no cuenta como instalador: p. ej. un lanzador con un zip de scripts pegado (el remany.exe de pip)
+            tipo, ejecutables, resto = instalador
+            nota_envoltorio = f"; instalador {tipo} abierto{' con 7-Zip' if tipo != 'zip' else ''}: {len(ejecutables)} ejecutables" + (
+                f" y {len(resto)} ficheros más que no son ejecutables y no se conservan" if resto else "")
+            # El primero es el propio fichero, el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
+        a_la_vista = [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro] + codificados
+        if instalador and instalador[1] or a_la_vista:
+            # Lo que instala y lo que va a la vista o en base64, juntos: un instalador puede llevar algo pegado detrás (un autoextraíble de malware con el
+            # programa legítimo pegado: visto con evaluar_recomposicion.py). El mismo contenido por dos caminos sale una sola vez
+            vistos, unicos = set(), []
+            for nombre, contenido in (instalador[1] if instalador and instalador[1] else []) + a_la_vista:
+                huella = hashlib.sha256(contenido).digest()
+                if huella not in vistos:
+                    vistos.add(huella)
+                    unicos.append((nombre, contenido))
+            piezas = [(nombre_entrada, entero)] + unicos
+        else:
             raise ErrorRecomposicion("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
-                                     "(los instaladores NSIS, Inno y los autoextraíbles aún no se abren)")
-        # El primero es el propio fichero, el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
-        piezas = [(nombre_entrada, entero)] + [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro]
+                                     "(los instaladores Inno Setup aún no se abren, y los demás necesitan 7-Zip instalado)")
     elif suelto:
         # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de remAny (--clave es obligatoria para abrir paquetes).
         # Tampoco se abren los instaladores autoextraíbles (NSIS, Inno): en v1 son un solo componente. Y el fichero entero va a memoria, como en «estatico»
@@ -278,7 +327,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
 
     # (nombre, antes, decisión, bytes que se quedan, motivo, nombre con el que se quedan); todo se mide sobre los bytes finales, ya recortados o desarmados,
     # en una sola pasada del motor
-    decididos = [(nombre, antes, *(("quitado", antes, ENVOLTORIO, nombre) if abrir and i == 0 else _decidir(nombre, antes, nombre in quitar)))
+    decididos = [(nombre, antes, *(("quitado", antes, ENVOLTORIO + nota_envoltorio, nombre) if abrir and i == 0 else _decidir(nombre, antes, nombre in quitar)))
                  for i, (nombre, antes) in enumerate(piezas)]
     # Un documento sin macros cambia de extensión: si en el zip ya había otro fichero con ese nombre, el desarmado lleva «-sin-macros» para no taparlo
     ocupados = set(nombres)
@@ -313,6 +362,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
         "salidas": [],
         "no_escrito": no_escrito,
         "nota": NOTA,
+        "aviso": AVISO_SIN_RED if sin_red and estado == "VERIFICADO" else None,
     }
     if avisar:
         avisar({"fase": "medido", "estado": estado})
@@ -330,6 +380,7 @@ def propuesta(ruta, clave, sin_red, abrir=False):
                 ficha["decision"] = "quitado"
                 ficha["sha256_despues"] = ficha["bytes_despues"] = None
         resultado["estado"], resultado["no_escrito"] = _estado(resultado["componentes"], clave is None and not abrir)
+        resultado["aviso"] = AVISO_SIN_RED if sin_red and resultado["estado"] == "VERIFICADO" else None
     resultado.pop("_finales", None)
     return resultado
 

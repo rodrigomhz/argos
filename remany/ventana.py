@@ -390,12 +390,15 @@ class Puente:
         self._hilo.start()
         return {"ok": True}
 
-    def recomponer(self, clave="", sin_red=False, quitar=None):
-        """Propone (quitar=None) o escribe (quitar=[nombres]) una copia recompuesta, en un hilo aparte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}."""
+    def recomponer(self, clave="", sin_red=False, quitar=None, abrir=False, solo_verificados=False):
+        """Propone (quitar=None) o escribe (quitar=[nombres]) una copia recompuesta, en un hilo aparte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}.
+        abrir y solo_verificados: los de «remany recompone --abrir --solo-verificados» (casillas de la pestaña)."""
         if not isinstance(clave, str) or len(clave) > LIMITE_CLAVE:
             return rechazo(f"La contraseña tiene que ser un texto de {LIMITE_CLAVE} caracteres como máximo")
         if not isinstance(sin_red, bool):
             return rechazo("El interruptor «Sin red» no es válido")
+        if not isinstance(abrir, bool) or not isinstance(solo_verificados, bool):
+            return rechazo("Las casillas de la recomposición no son válidas")
         if quitar is not None and (
             not isinstance(quitar, list) or len(quitar) > LIMITE_QUITAR
             or not all(isinstance(nombre, str) and 0 < len(nombre) <= LIMITE_NOMBRE for nombre in quitar)
@@ -408,7 +411,7 @@ class Puente:
                 return rechazo("No hay ningún fichero elegido")
             self._ocupado = True
             ruta = self._elegido
-        self._hilo = threading.Thread(target=self._hacer_recomposicion, args=(ruta, clave or None, sin_red, quitar), daemon=True)
+        self._hilo = threading.Thread(target=self._hacer_recomposicion, args=(ruta, clave or None, sin_red, quitar, abrir, solo_verificados), daemon=True)
         self._hilo.start()
         return {"ok": True}
 
@@ -693,14 +696,14 @@ class Puente:
     def _aviso_actualiza(self, evento):
         self._enviar({"tipo": "actualiza", **evento})
 
-    def _hacer_recomposicion(self, ruta, clave, sin_red, quitar):
+    def _hacer_recomposicion(self, ruta, clave, sin_red, quitar, abrir=False, solo_verificados=False):
         """El hilo de la recomposición: propone (quitar None) o escribe (lista), sin bloquear la ventana."""
         try:
             self._enviar({"tipo": "recompone", "fase": "inicio", "propuesta": quitar is None})
             if quitar is None:
-                resultado = recomposicion.propuesta(ruta, clave, sin_red)
+                resultado = recomposicion.propuesta(ruta, clave, sin_red, abrir=abrir)
             else:
-                resultado = recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone)
+                resultado = recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone, abrir=abrir, solo_verificados=solo_verificados)
             final = {"tipo": "recompone", "fase": "fin", "resultado": resultado}
         except recomposicion.ErrorRecomposicion as error:  # texto para el usuario
             final = {"tipo": "recompone", "fase": "error", "texto": str(error)}

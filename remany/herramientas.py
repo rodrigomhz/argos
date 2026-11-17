@@ -107,7 +107,8 @@ def _lanzar(orden, espera, env=None):
             raise OSError("análisis cancelado")
         proceso = subprocess.Popen(
             orden,  # lista y sin shell: la ruta del fichero va como argumento suelto y un nombre raro no puede colar órdenes
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", creationflags=SIN_VENTANA, env=env,
+            # stdin vacío: una herramienta que pregunte algo (7-Zip pide la contraseña con «-p» a secas) falla en vez de esperar una respuesta que no llega
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", creationflags=SIN_VENTANA, env=env,
         )
         _en_marcha.add(proceso)
     with proceso:

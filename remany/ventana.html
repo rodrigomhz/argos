@@ -552,6 +552,8 @@
       <fieldset id="recompone" role="tabpanel" aria-labelledby="modo-recomponer" hidden>
         <legend>Recomposición (experimental)</legend>
         <p class="ayuda">remAny no quita nada sin ti: primero propone, marcas lo que quitar y después escribe la copia. No cambia el veredicto.</p>
+        <label class="casilla"><input id="recompone-abrir" type="checkbox"><span>Abrir el ejecutable: lo que lleva dentro (a la vista, en base64 o en un zip pegado) o lo que instala (con 7-Zip); el envoltorio no se conserva</span></label>
+        <label class="casilla"><input id="recompone-verificados" type="checkbox"><span>Solo lo verificado: quitar también todo lo que no esté firmado por su fabricante</span></label>
         <p id="recompone-estado" role="status"></p>
         <div id="recompone-lista"></div>
         <div class="botones">
@@ -692,8 +694,9 @@
   const recompone = $("recompone"), recomponeEstado = $("recompone-estado"), recomponeLista = $("recompone-lista");
   const botonRecomponePropuesta = $("recompone-propuesta"), botonRecomponeConfirmar = $("recompone-confirmar");
   const recomponeProgreso = $("recompone-progreso"), recomponeResultado = $("recompone-resultado");
+  const recomponeAbrir = $("recompone-abrir"), recomponeVerificados = $("recompone-verificados");
   const botonModoAnalizar = $("modo-analizar"), botonModoRecomponer = $("modo-recomponer"), opcionesAnalisis = $("opciones-analisis"), panelAnalizar = $("panel-analizar");
-  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, botonModoAnalizar, botonModoRecomponer];
+  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, botonModoAnalizar, botonModoRecomponer];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
   const ENTROPIA_ALTA = 7;
@@ -1181,7 +1184,7 @@
 
   function pintarPropuesta(resultado) {
     recomponeActual = resultado;
-    recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}` + (resultado.no_escrito ? ` — ${resultado.no_escrito}` : "");
+    recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}` + (resultado.no_escrito ? ` — ${resultado.no_escrito}` : "") + (resultado.aviso ? `. Aviso: ${resultado.aviso}` : "");
     recomponeLista.replaceChildren();
     const propuesta = new Set(resultado.propuesta || []);
     const conEvidencias = resultado.componentes.filter((c) => (c.evidencias && c.evidencias.length) || (c.sospechas && c.sospechas.length));
@@ -1197,7 +1200,9 @@
     // Lo que remAny cambia por su cuenta porque no se pierde nada del fichero: las macros de un documento de Office y los bytes de más en la zona de firma
     const solos = resultado.componentes.filter((c) => c.decision === "desarmado" || c.decision === "recortado");
     for (const c of solos) recomponeLista.append(el("p", "apagado", `${c.nombre}: ${c.decision} — ${c.motivo}`));
-    if (!conEvidencias.length && !solos.length) recomponeLista.append(el("p", "apagado", "No hay componentes con evidencias que quitar, ni macros ni zona de firma que recortar."));
+    const verificados = resultado.componentes.filter((c) => c.verificado);
+    for (const c of verificados) recomponeLista.append(el("p", "apagado", `${c.nombre}: verificado — firmado por ${(c.firma && c.firma.firmante || "").split(",")[0].replace(/^CN=/, "")}`));
+    if (!conEvidencias.length && !solos.length && !verificados.length) recomponeLista.append(el("p", "apagado", "No hay componentes con evidencias que quitar, ni macros ni zona de firma que recortar."));
     recomponeResultado.hidden = true;
     botonRecomponePropuesta.hidden = false;
     botonRecomponeConfirmar.hidden = false;
@@ -1210,7 +1215,7 @@
     recomponeLista.replaceChildren();
     botonRecomponeConfirmar.hidden = true;
     botonRecomponePropuesta.hidden = false;
-    recomponeEstado.textContent = `${estadoRecompone(resultado.estado)}${resultado.no_escrito ? ` — ${resultado.no_escrito}` : ""}`;
+    recomponeEstado.textContent = `${estadoRecompone(resultado.estado)}${resultado.no_escrito ? ` — ${resultado.no_escrito}` : ""}${resultado.aviso ? `. Aviso: ${resultado.aviso}` : ""}`;
     const lineas = [];
     if (resultado.salidas && resultado.salidas.length) {
       lineas.push(el("p", null, "Escrito:"));
@@ -1795,7 +1800,7 @@
     recomponeProgreso.textContent = "Analizando los componentes…";
     bloquear(true);
     document.body.classList.add("ocupado");
-    const r = await llamar("recomponer", clave.value, sinRed.checked);
+    const r = await llamar("recomponer", clave.value, sinRed.checked, null, recomponeAbrir.checked, recomponeVerificados.checked);
     if (!r || !r.ok) {
       bloquear(false);
       document.body.classList.remove("ocupado");
@@ -1814,7 +1819,7 @@
     recomponeProgreso.textContent = "Recomponiendo…";
     recomponeEstado.textContent = "Recomponiendo…";
     botonRecomponeConfirmar.hidden = true;
-    const r = await llamar("recomponer", clave.value, sinRed.checked, quitar);
+    const r = await llamar("recomponer", clave.value, sinRed.checked, quitar, recomponeAbrir.checked, recomponeVerificados.checked);
     if (!r || !r.ok) {
       bloquear(false);
       document.body.classList.remove("ocupado");

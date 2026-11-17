@@ -978,7 +978,7 @@ try:
         dentro_u.set()
         assert seguir_u.wait(20)
 
-    def propuesta_u(ruta, clave, sin_red):
+    def propuesta_u(ruta, clave, sin_red, abrir=False):
         dentro_u.set()
         assert seguir_u.wait(20)
         return {"estado": "SIN CAMBIOS", "componentes": [], "propuesta": [], "salidas": [], "no_escrito": None, "nota": "x"}
@@ -1581,7 +1581,8 @@ try:
     w6 = VentanaFalsa()
     p6 = ventana.Puente(w6)
     p6._elegido = otro
-    for args in (("x" * 257, False, None), ("", "si", None), ("", False, "no"), ("", False, ["a", 5]), ("", False, ["a"] * 201), ("", False, [""])):
+    for args in (("x" * 257, False, None), ("", "si", None), ("", False, "no"), ("", False, ["a", 5]), ("", False, ["a"] * 201), ("", False, [""]),
+                 ("", False, None, "si"), ("", False, None, False, 1)):
         r = p6.recomponer(*args)
         assert r["ok"] is False and p6._hilo is None and not p6._ocupado, (args, r)
     sin_elegido = ventana.Puente(VentanaFalsa())
@@ -1589,23 +1590,27 @@ try:
     assert r["ok"] is False and "elegido" in r["motivo"] and sin_elegido._hilo is None, r
     propuesta = {"estado": "VERIFICADO", "componentes": [], "propuesta": [], "salidas": [], "no_escrito": None, "nota": "x"}
     pedidos = []
-    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red: pedidos.append(("propuesta", ruta, clave, sin_red)) or propuesta):
+    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False: pedidos.append(("propuesta", ruta, clave, sin_red, abrir)) or propuesta):
         assert p6.recomponer("infected", True) == {"ok": True}
         p6._hilo.join(10)
-    assert pedidos == [("propuesta", otro, "infected", True)], pedidos
+        w6.mensajes()
+        assert p6.recomponer("infected", True, None, True) == {"ok": True}  # la casilla «Abrir el ejecutable»
+        p6._hilo.join(10)
+    assert pedidos == [("propuesta", otro, "infected", True, False), ("propuesta", otro, "infected", True, True)], pedidos
     mensajes = w6.mensajes()
     assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is True and mensajes[1]["resultado"] == propuesta, mensajes
     escrito = {**propuesta, "estado": "SIN VERIFICAR", "salidas": [r"C:\salida.exe"]}
-    with mock.patch.object(recomposicion, "recomponer", lambda ruta, clave, quitar, sin_red, avisar=None: pedidos.append(("recomponer", ruta, clave, quitar, sin_red)) or escrito):
-        assert p6.recomponer("", False, ["malo.exe"]) == {"ok": True}
+    with mock.patch.object(recomposicion, "recomponer", lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False:
+                           pedidos.append(("recomponer", ruta, clave, quitar, sin_red, abrir, solo_verificados)) or escrito):
+        assert p6.recomponer("", False, ["malo.exe"], True, True) == {"ok": True}
         p6._hilo.join(10)
-    assert pedidos[-1] == ("recomponer", otro, None, ["malo.exe"], False), pedidos
+    assert pedidos[-1] == ("recomponer", otro, None, ["malo.exe"], False, True, True), pedidos
     mensajes = w6.mensajes()
     assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is False and mensajes[1]["resultado"] == escrito, mensajes
     # mientras dura, el puente queda ocupado; un error de la recomposición sale como fase «error» y lo libera
     dentro_rec, seguir_rec = threading.Event(), threading.Event()
 
-    def propuesta_lenta(ruta, clave, sin_red):
+    def propuesta_lenta(ruta, clave, sin_red, abrir=False):
         dentro_rec.set()
         assert seguir_rec.wait(20)
         return propuesta
@@ -1987,7 +1992,7 @@ try:
             rec_pedidos = []
             rec_dentro, rec_seguir = threading.Event(), threading.Event()
 
-            def propuesta_lenta(ruta, clave, sin_red):  # se queda a medias hasta que el test la suelta: así se ve la página en plena tarea
+            def propuesta_lenta(ruta, clave, sin_red, abrir=False):  # se queda a medias hasta que el test la suelta: así se ve la página en plena tarea
                 rec_dentro.set()
                 assert rec_seguir.wait(30), "el test no soltó la recomposición"
                 return propuesta_hostil
@@ -1997,7 +2002,8 @@ try:
             resultado["disposicion_recomponer"] = w.evaluate_js(DISPOSICION)
             with mock.patch.object(recomposicion, "propuesta", propuesta_lenta), \
                     mock.patch.object(recomposicion, "recomponer",
-                                      lambda ruta, clave, quitar, sin_red, avisar=None: rec_pedidos.append((ruta, clave, quitar, sin_red)) or escrito_hostil):
+                                      lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False:
+                                      rec_pedidos.append((ruta, clave, quitar, sin_red)) or escrito_hostil):
                 w.evaluate_js("document.getElementById('recompone-propuesta').click(); null")
                 assert rec_dentro.wait(30)
                 resultado["rec_en_curso"] = w.evaluate_js(ESTADO_MODOS)

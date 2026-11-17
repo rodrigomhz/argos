@@ -77,6 +77,9 @@ URL_MALWAREBAZAAR = "https://mb-api.abuse.ch/v2/files/exports/{}/full.csv.zip"
 URL_URLHAUS = "https://urlhaus-api.abuse.ch/v2/files/exports/{}/full.csv.zip"
 URL_THREATFOX = "https://threatfox-api.abuse.ch/v2/files/exports/{}/full.csv.zip"
 URL_CIRCL = "https://cra.circl.lu/hashlookup/hashlookup-full.bloom"
+# La CSCB (certificados que firman malware) no tiene export con fecha: se pide por la API de MalwareBazaar (get_cscb), con la Auth-Key en la cabecera
+API_MALWAREBAZAAR = "https://mb-api.abuse.ch/api/v1/"
+VIGENCIA_CSCB = 24 * 3600  # segundos: se renueva una vez al día (abuse.ch la regenera cada 5 minutos, pero cambia poco)
 ESPERA = 30  # segundos sin recibir nada antes de rendirse (no es el tiempo total de la descarga)
 # ponytail: ESPERA_AVISO también es por operación, no total (4 peticiones: con un servidor lento podrían sumar más). Mejorar: un plazo total con un hilo
 ESPERA_AVISO = 5  # lo mismo para el aviso de antes de analizar: no debe hacer esperar al análisis
@@ -284,6 +287,45 @@ def pendiente_lista(nombre, fichero, url, espera, instalador=None):
     return Pendiente(nombre, motivo, tamano, url, destino, instalador=instalador)
 
 
+def pendiente_cscb():
+    """Pendiente con la CSCB si falta o tiene más de un día; None si está al día. No pregunta al servidor: solo mira la fecha de la copia."""
+    destino = listas.CARPETA / listas.CSCB
+    if not destino.is_file():
+        motivo = "no hay copia"
+    elif time.time() - destino.stat().st_mtime > VIGENCIA_CSCB:
+        motivo = f"tu copia es del {momento(destino.stat().st_mtime)} y se renueva cada día"
+    else:
+        return None
+    return Pendiente("Certificados que firman malware (CSCB de MalwareBazaar)", motivo, None, API_MALWAREBAZAAR, destino, instalador=instalar_cscb)
+
+
+def instalar_cscb(p, progreso=None):
+    """Pide la CSCB a la API de MalwareBazaar y la deja en su sitio solo si llegó entera (un JSON con la lista); si no, la copia de antes sigue intacta."""
+    datos = urllib.parse.urlencode({"query": "get_cscb"}).encode()
+    try:
+        with abrir(p.url, "POST", ESPERA, {"Auth-Key": clave_abusech()}, datos) as r:
+            respuesta = json.loads(r.read())
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise OSError(f"MalwareBazaar no acepta la clave de REMANY_ABUSECH_KEY (HTTP {error.code}): revísala en https://auth.abuse.ch/") from None
+        raise
+    except ValueError:
+        raise OSError("la CSCB de MalwareBazaar no devolvió JSON") from None
+    if not isinstance(respuesta, dict) or respuesta.get("query_status") != "ok" or not isinstance(respuesta.get("data"), list):
+        raise OSError(f"la CSCB de MalwareBazaar no devolvió la lista (query_status {respuesta.get('query_status') if isinstance(respuesta, dict) else '?'!r})")
+    campos = ("serial_number", "issuer_cn", "subject_cn", "thumbprint", "cscb_listed", "cscb_reason", "valid_from", "valid_to")
+    certificados = [{k: c.get(k) for k in campos} for c in respuesta["data"] if isinstance(c, dict)]
+    p.destino.parent.mkdir(parents=True, exist_ok=True)
+    temporal = p.destino.with_name(p.destino.name + ".parte")
+    try:
+        temporal.write_text(json.dumps({"fecha": datetime.now(timezone.utc).date().isoformat(), "certificados": certificados}, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporal, p.destino)
+    finally:
+        temporal.unlink(missing_ok=True)
+    if progreso:
+        progreso(p.destino.stat().st_size, None)
+
+
 def capesolo_aceptado():
     """Si el usuario ha aceptado bajar CAPEsolo, que no declara licencia: REMANY_CAPESOLO=acepto (con setx, como las claves)."""
     return os.environ.get("REMANY_CAPESOLO", "").strip().lower() == "acepto"
@@ -354,6 +396,7 @@ def comprobar(sin_circl, espera=ESPERA):
                     raise
                 # sin url ni clave en el texto, y sin encadenar el error (que lleva la url)
                 raise OSError(f"{nombre} no acepta la clave de REMANY_ABUSECH_KEY (HTTP {error.code}): revísala en https://auth.abuse.ch/") from None
+        pendientes.append(pendiente_cscb())
     if not sin_circl:
         pendientes.append(pendiente_lista("CIRCL", listas.CIRCL, URL_CIRCL, espera))
     # Las herramientas, al final: si una falla (p. ej. Defender bloquea la descarga), lo demás ya está al día

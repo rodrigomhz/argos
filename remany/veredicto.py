@@ -144,6 +144,17 @@ def _puntuacion_ember(informe):
     return p if isinstance(p, (int, float)) and not isinstance(p, bool) else None
 
 
+def _certificado_malware(informe, dinamico, indicadores):
+    firma = _dict(_parte(informe, "firma"))
+    if not isinstance(firma.get("serie"), str) or not firma["serie"]:
+        return None
+    hallado = listas.en_cscb(firma["serie"], firma.get("emisor") if isinstance(firma.get("emisor"), str) else "")
+    if not hallado or not hallado[0]:
+        return None
+    firmante = estatico.nombre_firmante({"firmante": firma.get("firmante") if isinstance(firma.get("firmante"), str) else ""})
+    return f"el certificado que lo firma («{firmante}», serie {firma['serie']}) está en la lista de MalwareBazaar de certificados que firman malware ({hallado[0]}; lista del {hallado[1]})"
+
+
 def _coma(numero):
     return f"{numero:.2f}".replace(".", ",")  # como la terminal y la ventana
 
@@ -355,6 +366,7 @@ def _red_listas(informe, dinamico, indicadores):
 REGLAS = (
     ("MB", "malicioso", "MalwareBazaar lo tiene como malware", _malwarebazaar),
     ("DEFENDER", "malicioso", "Microsoft Defender lo detecta", _defender),
+    ("CERTIFICADO-MALWARE", "malicioso", "Lo firma un certificado que MalwareBazaar tiene fichado por firmar malware (CSCB)", _certificado_malware),
     ("VT-MALICIOSO", "malicioso", f"VirusTotal: {VT_MALICIOSO} o más motores lo detectan", lambda i, d, ind: _virustotal(i, VT_MALICIOSO)),
     ("RED-MALWARE", "malicioso", "La muestra intentó contactar con un host que URLhaus o ThreatFox dan como malware", _red_malware),
     ("CAPE-FAMILIA", "malicioso", "CAPEsolo reconoce la familia de malware y saca su configuración", lambda i, d, ind: _firmas_cape(d, FIRMAS_CAPE_FAMILIA)),
