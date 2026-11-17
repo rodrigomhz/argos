@@ -1621,6 +1621,27 @@ try:
     # el resultado lleva además la carpeta donde se escribió (el Escritorio, salvo que se elija otra), y «Abrir la carpeta» ya tiene qué enseñar
     assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is False and mensajes[1]["resultado"] == {**escrito, "carpeta": str(p6._destino)}, mensajes
     assert p6._ultima_salida == r"C:\salida.exe"
+    # «Abrir el ejecutable» va marcada por defecto: si no aplica (AbrirNoAplica: un zip con varios ficheros...), se repite sin abrir y el resultado lo dice;
+    # cualquier otro error (la contraseña mala) sale como error, sin reintentar
+    abiertas = []
+
+    def propuesta_sin_abrir(ruta, clave, sin_red, abrir=False):
+        abiertas.append(abrir)
+        if abrir:
+            raise recomposicion.AbrirNoAplica("necesita un zip con un solo fichero")
+        return propuesta
+
+    with mock.patch.object(recomposicion, "propuesta", propuesta_sin_abrir):
+        assert p6.recomponer("", True, None, True, True) == {"ok": True}
+        p6._hilo.join(10)
+    final = w6.mensajes()[-1]
+    assert abiertas == [True, False] and final["fase"] == "fin" and "no aplica aquí (necesita un zip con un solo fichero)" in final["resultado"]["sin_abrir"], final
+    abiertas.clear()
+    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False: abiertas.append(abrir) or (_ for _ in ()).throw(recomposicion.ErrorRecomposicion("contraseña incorrecta"))):
+        assert p6.recomponer("", True, None, True, True) == {"ok": True}
+        p6._hilo.join(10)
+    final = w6.mensajes()[-1]
+    assert abiertas == [True] and final["fase"] == "error" and final["texto"] == "contraseña incorrecta", final
     # mientras dura, el puente queda ocupado; un error de la recomposición sale como fase «error» y lo libera
     dentro_rec, seguir_rec = threading.Event(), threading.Event()
 

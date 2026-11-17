@@ -569,8 +569,8 @@
       <fieldset id="recompone" role="tabpanel" aria-labelledby="modo-recomponer" hidden>
         <legend>Recomposición (experimental)</legend>
         <p class="ayuda">remAny no quita nada sin ti: primero propone, marcas lo que quitar y después escribe la copia. No cambia el veredicto.</p>
-        <label class="casilla"><input id="recompone-abrir" type="checkbox"><span>Abrir el ejecutable: lo que lleva dentro (a la vista, en base64 o en un zip pegado) o lo que instala (con 7-Zip); el envoltorio no se conserva</span></label>
-        <label class="casilla"><input id="recompone-verificados" type="checkbox"><span>Solo lo verificado: quitar también todo lo que no esté firmado por su fabricante</span></label>
+        <label class="casilla"><input id="recompone-abrir" type="checkbox" checked><span>Abrir el ejecutable: lo que lleva dentro (a la vista, en base64 o en un zip pegado) o lo que instala (con 7-Zip); el envoltorio no se conserva</span></label>
+        <label class="casilla"><input id="recompone-verificados" type="checkbox" checked><span>Solo lo verificado: quitar también todo lo que no esté firmado por su fabricante</span></label>
         <p class="recompone-destino">Guardar en: <span id="recompone-destino" class="huella">el Escritorio</span>
           <button id="recompone-cambiar" type="button">Cambiar…</button></p>
         <p id="recompone-estado" role="status"></p>
@@ -1204,7 +1204,8 @@
 
   function pintarPropuesta(resultado) {
     recomponeActual = resultado;
-    recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}` + (resultado.no_escrito ? ` — ${resultado.no_escrito}` : "") + (resultado.aviso ? `. Aviso: ${resultado.aviso}` : "");
+    recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}` + (resultado.no_escrito ? ` — ${resultado.no_escrito}` : "") + (resultado.aviso ? `. Aviso: ${resultado.aviso}` : "")
+      + (resultado.sin_abrir ? `. ${resultado.sin_abrir}` : "");
     recomponeLista.replaceChildren();
     const propuesta = new Set(resultado.propuesta || []);
     const conEvidencias = resultado.componentes.filter((c) => (c.evidencias && c.evidencias.length) || (c.sospechas && c.sospechas.length));
@@ -1283,6 +1284,7 @@
         ? "El zip va sin contraseña: dentro solo hay lo verificado. Al lado, el .json dice qué se quitó y por qué."
         : "El zip va cifrado (con la contraseña del original, o «infected») para que nadie lo abra por accidente. Al lado, el .json dice qué se quitó y por qué.") : null,
       abrir,
+      resultado.sin_abrir ? el("p", "nota", resultado.sin_abrir) : null,
       resultado.aviso ? el("p", "nota", `Aviso: ${resultado.aviso}`) : null,
       el("p", "nota", resultado.nota))));
     recomponeResultado.hidden = false;

@@ -743,11 +743,22 @@ class Puente:
         """El hilo de la recomposición: propone (quitar None) o escribe (lista), sin bloquear la ventana."""
         try:
             self._enviar({"tipo": "recompone", "fase": "inicio", "propuesta": quitar is None})
-            if quitar is None:
-                resultado = recomposicion.propuesta(ruta, clave, sin_red, abrir=abrir)
-            else:
-                resultado = recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone, abrir=abrir, solo_verificados=solo_verificados,
-                                                     carpeta=self._destino)
+
+            def hacer(abrir):
+                if quitar is None:
+                    return recomposicion.propuesta(ruta, clave, sin_red, abrir=abrir)
+                return recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone, abrir=abrir, solo_verificados=solo_verificados,
+                                                carpeta=self._destino)
+
+            # «Abrir el ejecutable» va marcada por defecto (sin ella, de un binder no sale nada, y en la demo de Calvo nadie la marcó): si con esta entrada no
+            # tiene sentido (un zip con varios ficheros, algo sin ejecutables dentro), se recompone tal cual y la página lo dice; los demás errores salen como siempre
+            try:
+                resultado = hacer(abrir)
+            except recomposicion.AbrirNoAplica as error:
+                if not abrir:
+                    raise
+                resultado = {**hacer(False), "sin_abrir": f"«Abrir el ejecutable» no aplica aquí ({error}): se ha tratado el fichero tal cual"}
+            if quitar is not None:
                 if resultado.get("salidas"):
                     self._ultima_salida = resultado["salidas"][0]
                 resultado = {**resultado, "carpeta": str(self._destino)}
