@@ -2084,6 +2084,10 @@ try:
             # la recomposición; Analizar lo devuelve todo tal como estaba
             resultado["modos_tras_analisis"] = w.evaluate_js(ESTADO_MODOS)
             resultado["disposicion_informe"] = w.evaluate_js(DISPOSICION)
+            # Una sola barra para bajar: el informe no tiene la suya ni se estira para llenar el hueco de abajo (antes se leía apretado ahí)
+            resultado["scroll_informe"] = w.evaluate_js(
+                "[getComputedStyle(document.getElementById('paneles')).overflowY, getComputedStyle(document.getElementById('informe')).flexGrow, "
+                "getComputedStyle(document.querySelector('.cuerpo')).overflowY]")
             w.evaluate_js("document.getElementById('modo-recomponer').click(); null")
             resultado["modos_recomponer_tras_analisis"] = w.evaluate_js(ESTADO_MODOS)
             w.evaluate_js("document.getElementById('modo-analizar').click(); null")
@@ -2826,6 +2830,7 @@ try:
     assert resultado["modos_zip"] == modos(False, a_la_vista=CON_FICHERO | {"campo-clave", "informe"}), resultado  # un zip elegido desde Analizar: se queda en Analizar...
     assert resultado["modos_zip_recomponer"] == modos(True, a_la_vista=SOLO_RECOMPONER | {"campo-clave"}), resultado  # ...y la contraseña y «Sin red» se ven en las dos
     assert [resultado["disposicion_analizar"], resultado["disposicion_recomponer"], resultado["disposicion_informe"]] == [[True, "190px"], [False, "82px"], [False, "82px"]], resultado  # ver DISPOSICION
+    assert resultado["scroll_informe"] == ["visible", "0", "auto"], resultado  # una sola barra, la del cuerpo
     assert resultado["ventana_baja"] == [True, True], resultado  # en la ventana más baja, con más contenido que alto, las pestañas siguen al alcance (arriba del cuerpo, que se desplaza)
     assert resultado["modos_estilo"] == ["rgb(59, 59, 59)", "rgb(170, 170, 170)", "4px", "solid"], resultado  # la abierta (#3b3b3b), la deshabilitada en gris (#aaa), el hueco de las del informe y la línea de abajo
     # El análisis dinámico de punta a punta

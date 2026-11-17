@@ -157,7 +157,9 @@
   #actividad, #actividad-actualiza { overflow-wrap: anywhere; }
 
   /* El informe: pestañas (una por fichero de un zip) y, debajo, la página */
-  #informe { flex: 1 0 14em; min-height: 0; display: flex; flex-direction: column; }
+  /* Con su altura natural: se baja por el informe con la barra de la página (.cuerpo), una sola. Antes el informe tenía su propia barra y solo ocupaba el
+     hueco de abajo, apretado bajo los recuadros (pedido por Calvo, 2026-11-17) */
+  #informe { flex: 0 0 auto; display: flex; flex-direction: column; }
   #pestanas, #modos { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 2px; padding: 0 4px; }
   #modos { border-bottom: 1px solid var(--borde-pestana); } /* #modos son las pestañas Analizar y Recomponer (#pestanas es la de los ficheros de un zip): se apoyan en esta línea y la abierta la tapa (margin-bottom: -1px) */
   button.pestana {
@@ -178,7 +180,7 @@
   button.pestana:active:not(:disabled):not([aria-selected="true"]) { padding: 3px 12px 2px; background: linear-gradient(#fff, #f2f1ea 80%, #e6e3d6); box-shadow: inset 0 2px 0 var(--resalte); }
   button.pestana[aria-selected="true"] { margin: 0 0 -1px; padding: 5px 12px 4px; background: #fcfcfe; box-shadow: inset 0 3px 0 var(--resalte); }
   button.pestana:focus-visible { outline-offset: -4px; }
-  #paneles { flex: 1; min-height: 0; overflow: auto; padding: 10px; border: 1px solid var(--borde-pestana); border-radius: 0 3px 3px 3px; background: linear-gradient(#fcfcfe, #f4f3ee); }
+  #paneles { flex: none; padding: 10px; border: 1px solid var(--borde-pestana); border-radius: 0 3px 3px 3px; background: linear-gradient(#fcfcfe, #f4f3ee); }
   .vacio { padding: 4px; }
   #paneles > .dinamico { margin-top: 10px; } /* la sección del análisis dinámico va tras los paneles de los ficheros, sea cual sea la pestaña abierta */
   .informe-fichero { display: flex; flex-direction: column; gap: 10px; }
