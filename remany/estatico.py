@@ -47,6 +47,10 @@ def _version(pe):
     return {
         "empresa": campos.get("CompanyName", "") or campos.get("ProductName", ""),
         "nombre_original": campos.get("OriginalFilename", ""),
+        # Para que la recomposición diga QUÉ programa ha salvado («CutePDF Writer 4.0.1.2») y no solo dónde estaba («base64-0x00000f91.exe»)
+        "producto": campos.get("ProductName", "").strip(),
+        "descripcion": campos.get("FileDescription", "").strip(),
+        "version_fichero": (campos.get("FileVersion", "") or campos.get("ProductVersion", "")).strip(),
     }
 
 

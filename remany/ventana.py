@@ -11,6 +11,7 @@ import logging
 import logging.handlers
 import os
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -120,6 +121,17 @@ def formato_zip(ruta):
     except Exception:  # un zip roto, con una compresión que no se conoce...: no se sabe qué es, y se elige igual
         pass
     return None
+
+
+def escritorio():
+    """La carpeta del Escritorio del usuario (la de verdad: con OneDrive puede estar en otro sitio), o ~\\Desktop si Windows no la da."""
+    try:
+        buffer = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buffer) == 0 and Path(buffer.value).is_dir():  # 0x10: CSIDL_DESKTOPDIRECTORY
+            return Path(buffer.value)
+    except (AttributeError, OSError):
+        pass
+    return Path.home() / "Desktop"
 
 
 def elegir_maquina():
@@ -290,9 +302,40 @@ class Puente:
         self._dialogo = threading.Lock()  # un solo diálogo abierto a la vez
         self._hilo = None
         self._motor = "noriben"  # el motor del dinámico que pidió la página en el último «Analizar» (ver analizar)
+        # Dónde deja la recomposición la copia sin malware: el Escritorio, salvo que el usuario elija otra carpeta con el diálogo de Windows. La fija Python,
+        # nunca la página (lo que manda la página no es de fiar), y la última salida escrita es la única carpeta que abrir_salida() enseña
+        self._destino = escritorio()
+        self._ultima_salida = None
 
     def version(self):
         return __version__
+
+    def destino(self):
+        """La carpeta donde se escribirá la copia recompuesta (para enseñarla en la página)."""
+        return {"ok": True, "carpeta": str(self._destino)}
+
+    def elegir_destino(self):
+        """Abre el diálogo de carpetas de Windows y, si el usuario elige una, la fija como destino de la recomposición. Devuelve la carpeta que queda."""
+        if not self._dialogo.acquire(blocking=False):
+            return {"ok": True, "carpeta": str(self._destino)}
+        try:
+            elegidas = self._ventana.create_file_dialog(webview.FileDialog.FOLDER, directory=str(self._destino))
+        except Exception:
+            registro.exception("no se pudo abrir el diálogo de carpetas")
+            return rechazo("No se pudo abrir el diálogo de carpetas")
+        finally:
+            self._dialogo.release()
+        if elegidas and Path(elegidas[0]).is_dir():
+            self._destino = Path(elegidas[0])
+        return {"ok": True, "carpeta": str(self._destino)}
+
+    def abrir_salida(self):
+        """Abre el Explorador de Windows con la última copia recompuesta seleccionada. Solo esa: la ruta no la manda la página."""
+        salida = self._ultima_salida
+        if salida is None or not Path(salida).exists():
+            return rechazo("No hay ninguna copia recompuesta que enseñar")
+        subprocess.Popen(["explorer", f"/select,{salida}"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return {"ok": True}
 
     def estado_dinamico(self):
         """Lo que la página necesita para avisar antes de analizar dónde irá el dinámico ("maquina": "vm", "sandbox" o None) y, si no hay ninguna, por qué (los dos motivos)."""
@@ -703,7 +746,11 @@ class Puente:
             if quitar is None:
                 resultado = recomposicion.propuesta(ruta, clave, sin_red, abrir=abrir)
             else:
-                resultado = recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone, abrir=abrir, solo_verificados=solo_verificados)
+                resultado = recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone, abrir=abrir, solo_verificados=solo_verificados,
+                                                     carpeta=self._destino)
+                if resultado.get("salidas"):
+                    self._ultima_salida = resultado["salidas"][0]
+                resultado = {**resultado, "carpeta": str(self._destino)}
             final = {"tipo": "recompone", "fase": "fin", "resultado": resultado}
         except recomposicion.ErrorRecomposicion as error:  # texto para el usuario
             final = {"tipo": "recompone", "fase": "error", "texto": str(error)}
@@ -836,7 +883,8 @@ def main(func=None, **opciones):
     # expose() y no js_api=Puente(): con js_api pywebview solo oculta a la página los nombres con «_», pero cuando le llega un mensaje busca el nombre con getattr
     # sin filtrar (webview/util.py, js_bridge_call). Medido en 6.2.1: una página que manda el mensaje en bruto (chrome.webview.postMessage) llama a un método «_privado»
     # y hasta a «version.__globals__.update(...)», que le cambia las variables del módulo. Con expose() el nombre se busca exacto entre los expuestos y ahí acaba.
-    ventana.expose(*map(sin_trazas, (puente.actualizar, puente.analizar, puente.cancelar, puente.elegir, puente.estado_dinamico, puente.recomponer, puente.requisitos, puente.version)))
+    expuestas = (puente.abrir_salida, puente.actualizar, puente.analizar, puente.cancelar, puente.destino, puente.elegir, puente.elegir_destino, puente.estado_dinamico)
+    ventana.expose(*map(sin_trazas, expuestas + (puente.recomponer, puente.requisitos, puente.version)))
     # ponytail: parche de webview.util.js_bridge_call, que es interno de pywebview 6.x (pyproject lo limita a <7). Tiene que hacerse antes de webview.start(): edgechromium.py:25
     # lo importa por su nombre al cargarse, dentro de start(). Si pywebview cambia, el test de la ventana real (parámetros «null» y «5») lo canta. Mejorar: arreglarlo en pywebview
     if not hasattr(webview.util.js_bridge_call, "__wrapped__"):

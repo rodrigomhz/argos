@@ -305,8 +305,20 @@ try:
     precalentados = []
     ventana.precalentar = lambda: precalentados.append(threading.current_thread().name)
     # 1. El puente: la versión, y de público solo lo que la página puede llamar (un método «_privado» o nuevo sin pensar sería una puerta más desde la página)
-    assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["actualizar", "analizar", "cancelar", "elegir", "estado_dinamico", "recomponer", "requisitos", "version"]
+    assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["abrir_salida", "actualizar", "analizar", "cancelar", "destino", "elegir", "elegir_destino",
+                                                                                         "estado_dinamico", "recomponer", "requisitos", "version"]
     assert ventana.Puente(VentanaFalsa()).version() == __version__
+    # 1b. Dónde deja la recomposición la copia: el Escritorio, salvo que se elija otra carpeta con el diálogo de Windows (la fija Python, no la página); «Abrir la carpeta»
+    # solo enseña la última copia escrita, y sin ninguna se niega
+    pd = ventana.Puente(VentanaFalsa())
+    assert pd.destino() == {"ok": True, "carpeta": str(ventana.escritorio())} and ventana.escritorio().is_dir()
+    pedidos_dialogo = []
+    pd._ventana.create_file_dialog = lambda tipo, **kwargs: pedidos_dialogo.append(tipo) or respuesta_dialogo[0]  # VentanaFalsa solo acepta OPEN: aquí se pide FOLDER
+    respuesta_dialogo = [(str(tmp),)]
+    assert pd.elegir_destino() == {"ok": True, "carpeta": str(tmp)} and pd._destino == tmp and pedidos_dialogo == [webview.FileDialog.FOLDER]
+    respuesta_dialogo = [None]  # cancelado: el destino no cambia
+    assert pd.elegir_destino() == {"ok": True, "carpeta": str(tmp)}
+    assert pd.abrir_salida()["ok"] is False
 
     # 2. La página: CSP cerrada y nada externo ni montado con HTML
     html = files("remany").joinpath("ventana.html").read_text(encoding="utf-8")
@@ -1600,13 +1612,15 @@ try:
     mensajes = w6.mensajes()
     assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is True and mensajes[1]["resultado"] == propuesta, mensajes
     escrito = {**propuesta, "estado": "SIN VERIFICAR", "salidas": [r"C:\salida.exe"]}
-    with mock.patch.object(recomposicion, "recomponer", lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False:
+    with mock.patch.object(recomposicion, "recomponer", lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None:
                            pedidos.append(("recomponer", ruta, clave, quitar, sin_red, abrir, solo_verificados)) or escrito):
         assert p6.recomponer("", False, ["malo.exe"], True, True) == {"ok": True}
         p6._hilo.join(10)
     assert pedidos[-1] == ("recomponer", otro, None, ["malo.exe"], False, True, True), pedidos
     mensajes = w6.mensajes()
-    assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is False and mensajes[1]["resultado"] == escrito, mensajes
+    # el resultado lleva además la carpeta donde se escribió (el Escritorio, salvo que se elija otra), y «Abrir la carpeta» ya tiene qué enseñar
+    assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is False and mensajes[1]["resultado"] == {**escrito, "carpeta": str(p6._destino)}, mensajes
+    assert p6._ultima_salida == r"C:\salida.exe"
     # mientras dura, el puente queda ocupado; un error de la recomposición sale como fase «error» y lo libera
     dentro_rec, seguir_rec = threading.Event(), threading.Event()
 
@@ -1764,9 +1778,12 @@ try:
     assert hilo_closed is not None and hilo_closed.daemon, cortar_din.hilos
     assert len(cortar_din.hilos) == 6 and set(cortar_din.hilos) == {(q, h) for q in ("herramientas", "dinamico", "vm") for h in (hilo_closed, principal)}, cortar_din.hilos  # el mismo hilo daemon corre los tres
     assert ("dinamico", principal) in cortar_din.al_volver and ("vm", principal) in cortar_din.al_volver, cortar_din.al_volver  # y cuando main() vuelve, la VM ya acabó en el hilo principal
-    assert [f.__name__ for f in v.expuestas] == ["actualizar", "analizar", "cancelar", "elegir", "estado_dinamico", "recomponer", "requisitos", "version"]  # sin_trazas conserva los nombres
-    assert v.expuestas[7]() == __version__ and v.expuestas[1](1, 2, 3, 4, 5, 6) == sobra and v.expuestas[7](1) == sobra and v.expuestas[1]("x" * 300, True)["ok"] is False
-    assert v.expuestas[2]() == {"ok": False, "motivo": "No hay ningún análisis en marcha"} and v.expuestas[2](1) == sobra  # cancelar: sin análisis, un rechazo; y sin argumentos de más
+    assert [f.__name__ for f in v.expuestas] == ["abrir_salida", "actualizar", "analizar", "cancelar", "destino", "elegir", "elegir_destino", "estado_dinamico", "recomponer",
+                                                 "requisitos", "version"]  # sin_trazas conserva los nombres
+    expuesta = {f.__name__: f for f in v.expuestas}  # por nombre: la lista crece (destino, elegir_destino, abrir_salida) y los índices cambiarían
+    assert expuesta["version"]() == __version__ and expuesta["analizar"](1, 2, 3, 4, 5, 6) == sobra and expuesta["version"](1) == sobra and expuesta["analizar"]("x" * 300, True)["ok"] is False
+    assert expuesta["cancelar"]() == {"ok": False, "motivo": "No hay ningún análisis en marcha"} and expuesta["cancelar"](1) == sobra  # cancelar: sin análisis, un rechazo; y sin argumentos de más
+    assert expuesta["abrir_salida"](1) == sobra and expuesta["destino"](1) == sobra  # los nuevos tampoco aceptan argumentos de más
     assert hasattr(webview.util.js_bridge_call, "__wrapped__")  # main() parchea js_bridge_call (solo_listas) antes de start()
     errores.lineas.clear()
 
@@ -2002,7 +2019,7 @@ try:
             resultado["disposicion_recomponer"] = w.evaluate_js(DISPOSICION)
             with mock.patch.object(recomposicion, "propuesta", propuesta_lenta), \
                     mock.patch.object(recomposicion, "recomponer",
-                                      lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False:
+                                      lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None:
                                       rec_pedidos.append((ruta, clave, quitar, sin_red)) or escrito_hostil):
                 w.evaluate_js("document.getElementById('recompone-propuesta').click(); null")
                 assert rec_dentro.wait(30)
@@ -2016,7 +2033,7 @@ try:
                 w.evaluate_js("document.getElementById('recompone-confirmar').click(); null")
                 esperar(w, "!document.getElementById('recompone-resultado').hidden")
                 resultado["rec_resultado"] = w.evaluate_js("""[
-                    document.getElementById('recompone-estado').textContent,
+                    document.querySelector('#recompone-resultado .titular').textContent,
                     [...document.querySelectorAll('#recompone-resultado .huella')].map(e => e.textContent),
                     document.querySelectorAll('#recompone a, #recompone img, #recompone script').length]""")
                 resultado["rec_botones"] = w.evaluate_js("['recompone-propuesta', 'recompone-confirmar'].map(id => document.getElementById(id).hidden)")
@@ -2696,7 +2713,8 @@ try:
 
     assert "error" not in resultado, resultado["error"]
     assert resultado["pie"] == f"Versión {__version__}", resultado  # el puente contestó desde dentro de la CSP
-    assert resultado["api"] == ["actualizar", "analizar", "cancelar", "elegir", "estado_dinamico", "recomponer", "requisitos", "version"], resultado  # lo único que la página ve del puente
+    assert resultado["api"] == ["abrir_salida", "actualizar", "analizar", "cancelar", "destino", "elegir", "elegir_destino", "estado_dinamico", "recomponer", "requisitos",
+                                "version"], resultado  # lo único que la página ve del puente
     assert privado == [] and ventana.__version__ == __version__, (privado, ventana.__version__)  # la página no llegó a nada más que a lo expuesto
     assert resultado["falso_elegido"] is None and resultado["falso_visible"] is False, resultado  # el drop de mentira no fijó nada
     assert resultado["falso_aviso"] is False and "No se pudo leer la ruta" in resultado["falso_texto"], resultado  # el aviso sale en el cuadro de mensaje de la página, no en un popup
@@ -2796,7 +2814,8 @@ try:
     assert resultado["inyecciones"] == [None, 1, 0], resultado  # ni el script ni la imagen del nombre hostil existen: solo el script de la página
     assert resultado["motor"] == [en_disco, None, True], resultado  # la ruta elegida por Python; sin clave (vacía) y con el interruptor de la página
     assert resultado["rec_propuesta"] == [[[True, HOSTIL]], "Propuesta: SIN VERIFICAR", 0], resultado["rec_propuesta"]  # una casilla, marcada, solo del componente con evidencias; sin HTML
-    assert resultado["rec_resultado"] == ["SIN VERIFICAR", [str(tmp / "salida.zip"), str(tmp / "salida.json")], 0], resultado["rec_resultado"]  # las rutas, como texto
+    # el resultado es una caja como la del veredicto: su titular dice qué ha pasado, y la ruta de la copia va como texto (el .json, al lado, lo dice el texto)
+    assert resultado["rec_resultado"] == ["Recompuesto, pero sin verificar: se ha quitado lo marcado y lo que queda no lleva una firma que lo garantice", [str(tmp / "salida.zip")], 0],         resultado["rec_resultado"]
     assert resultado["rec_botones"] == [False, True] and resultado["rec_pedidos"] == [(en_disco, None, [HOSTIL], True)], resultado  # se confirmó con lo marcado; el botón de confirmar se esconde
     # Las pestañas «Analizar» y «Recomponer» (ESTADO_MODOS: cuál está abierta, cuáles deshabilitadas y qué tiene caja en pantalla, no solo qué lleva el atributo hidden)
     CON_FICHERO ={"dinamico", "campo-segundos", "analizar", "nota-dinamico", "sinred"}  # Analizar con un fichero elegido y sin informe todavía
@@ -2901,8 +2920,11 @@ try:
     # cada nodo: su clase de tipo y de riesgo, su <title> (el nombre completo y el detalle, literales), la caja donde la puso Python y sus dos textos (la etiqueta recortada y el detalle)
     for (clase, titulo_tag, titulo, x, y, ancho, alto, textos), n in zip(mapa_dom["nodos"], nodos):
         assert clase == f"nodo {n['tipo']} riesgo-{n['riesgo'].replace(' ', '-')}" and titulo_tag == "title", (clase, n)
-        assert titulo == "\n".join(t for t in (n["completo"], n["detalle"]) if t) and [x, y, ancho, alto] == [n["x"], n["y"], n["ancho"], n["alto"]], (titulo, n)
-        assert textos == [[None, n["etiqueta"]], ["det", n["detalle"]]] and len(n["etiqueta"]) < len(n["completo"]), (textos, n)
+        # el tooltip: su papel (lo que lee quien no conoce la leyenda), el nombre entero y el detalle
+        assert titulo == "\n".join(t for t in (n.get("rol", ""), n["completo"], n["detalle"]) if t) and [x, y, ancho, alto] == [n["x"], n["y"], n["ancho"], n["alto"]], (titulo, n)
+        # tres líneas (nombre, su papel y el detalle) y, si tiene riesgo, el «!» de la insignia
+        insignia = [[None, "!"]] if n["riesgo"] in ("malicioso", "sospechoso") else []
+        assert textos == [[None, n["etiqueta"]], ["rol", n["rol"]], ["det", n["detalle"]]] + insignia and len(n["etiqueta"]) < len(n["completo"]), (textos, n)
     assert any("window.__xss=1" in n[2] and "</script>" in n[2] for n in mapa_dom["nodos"])  # el texto hostil, tal cual, en el título
     # cada flecha: sus clases (tipo y riesgo), su <title> (de qué a qué y con qué protocolos) y un trazo con los mismos números que la ruta de Python
     verbos = {"lanza": "lanza a", "inyecta": "inyecta en", "indicio": "abre con permiso para inyectar en", "conecta": "contacta con"}
@@ -2913,7 +2935,8 @@ try:
         assert [float(c) for c in re.findall(r"-?\d+(?:\.\d+)?", trazo)] == [c for punto in a["ruta"] for c in punto] and trazo.startswith("M") and punta.startswith("M") and punta.endswith("Z"), (trazo, a)
     assert sorted((a["tipo"], a["riesgo"]) for a in aristas) == [("conecta", "malicioso"), ("conecta", "sin datos"), ("conecta", "sospechoso"), ("indicio", "sospechoso"), ("inyecta", "malicioso"),
                                                                  ("lanza", "sin datos")], aristas
-    assert mapa_dom["leyenda"] == ["malicioso", "sospechoso", "sin datos", "lanza", "inyección", "indicio (apertura sospechosa)", "conexión, del color del host"], mapa_dom["leyenda"]
+    assert mapa_dom["leyenda"] == ["la muestra (proceso principal)", "otro proceso", "servidor", "malicioso", "sospechoso", "sin datos", "lanza", "inyección", "indicio (apertura sospechosa)",
+                                   "conexión, del color del host"], mapa_dom["leyenda"]  # primero los iconos
     # nada que se ejecute ni se cargue, ni nada en línea: ni enlaces, imágenes, scripts, foreignObject, estilos o manejadores
     assert mapa_dom["prohibidos"] == 0 and mapa_dom["en_linea"] == 0, mapa_dom
     assert resultado["mapa_csp"] == [[], None, 0, 1], resultado["mapa_csp"]  # ni una violación de la CSP, ni el script ni la imagen de los nombres hostiles, y solo el script de la página

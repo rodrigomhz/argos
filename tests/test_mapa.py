@@ -111,10 +111,13 @@ def solapes(m):
 def comprobar(m, sin_cruces=True):
     """Lo que tiene que cumplir cualquier mapa: JSON, ids únicos y flechas entre nodos que existen, nada solapado ni fuera del lienzo, las etiquetas recortadas a lo que cabe en su
     caja, ninguna flecha por detrás de una caja y, si se pide, ni un cruce de flechas."""
-    assert json.loads(json.dumps(m)) == m and set(m) == {"nodos", "aristas", "ancho", "alto", "recortado", "resumen"}, set(m)
+    assert json.loads(json.dumps(m)) == m and set(m) == {"nodos", "aristas", "columnas", "ancho", "alto", "recortado", "resumen"}, set(m)
+    # Los títulos de columna caben en la franja de arriba: ninguna caja empieza antes de MARGEN + CABECERA
+    assert m["columnas"][0] == {"x": mapa.MARGEN, "titulo": "Procesos de la muestra"} and all(n["y"] >= mapa.MARGEN + mapa.CABECERA for n in m["nodos"]), m["columnas"]
     ids = [n["id"] for n in m["nodos"]]
     assert len(set(ids)) == len(ids) and all(a["de"] in ids and a["a"] in ids and a["de"] != a["a"] for a in m["aristas"])
-    assert all(set(n) == {"id", "tipo", "etiqueta", "completo", "detalle", "riesgo", "x", "y", "ancho", "alto"} and n["tipo"] in ("proceso", "host")
+    assert all(set(n) == {"id", "tipo", "etiqueta", "completo", "detalle", "rol", "principal", "riesgo", "x", "y", "ancho", "alto"} and n["tipo"] in ("proceso", "host")
+               and type(n["principal"]) is bool and len(n["rol"]) <= max((n["ancho"] - 16 - mapa.ICONO) // mapa.LETRA_DETALLE, 4)
                and n["riesgo"] in mapa.RIESGOS and all(type(n[c]) is int for c in ("x", "y", "ancho", "alto")) for n in m["nodos"])
     assert all(set(a) == {"de", "a", "tipo", "riesgo", "protocolos", "ruta"} and a["tipo"] in ("lanza", "inyecta", "indicio", "conecta") and a["riesgo"] in mapa.RIESGOS
                and len(a["ruta"]) % 3 == 1 for a in m["aristas"])
@@ -143,7 +146,7 @@ def riesgos(m):
 
 # --- 0. Los comprobadores de arriba detectan lo que buscan (si no, lo demás no probaría nada): un mapa hecho a mano, con dos flechas rectas que se cruzan ---
 def caja(id_, x, y):
-    return {"id": id_, "tipo": "host", "etiqueta": id_, "completo": id_, "detalle": "", "riesgo": "sin datos", "x": x, "y": y, "ancho": 100, "alto": 40}
+    return {"id": id_, "tipo": "host", "etiqueta": id_, "completo": id_, "detalle": "", "rol": "", "principal": False, "riesgo": "sin datos", "x": x, "y": y, "ancho": 100, "alto": 40}
 
 
 def recta(de, a):
@@ -151,17 +154,18 @@ def recta(de, a):
     return {"de": de["id"], "a": a["id"], "tipo": "conecta", "riesgo": "sin datos", "protocolos": [], "ruta": [[x0, y0], [x0, y0], [x1, y1], [x1, y1]]}
 
 
-a, b, c, d = caja("a", 0, 0), caja("b", 0, 100), caja("c", 300, 0), caja("d", 300, 100)
-sano = {"nodos": [a, b, c, d], "aristas": [recta(a, c), recta(b, d)], "ancho": 400, "alto": 140, "recortado": False, "resumen": ""}
+a, b, c, d = caja("a", 0, 40), caja("b", 0, 140), caja("c", 300, 40), caja("d", 300, 140)  # bajo la franja de los títulos de columna
+sano = {"nodos": [a, b, c, d], "aristas": [recta(a, c), recta(b, d)], "columnas": [{"x": mapa.MARGEN, "titulo": "Procesos de la muestra"}], "ancho": 400, "alto": 180,
+        "recortado": False, "resumen": ""}
 comprobar(sano)
 cruzado = {**sano, "aristas": [recta(a, d), recta(b, c)]}  # las mismas cajas, con las flechas cruzadas
 assert cruces(cruzado) == [(("a", "d", "conecta"), ("b", "c", "conecta"))] and cruces(sano) == [] and por_detras(sano) == [] and solapes(sano) == []
-assert por_detras({**sano, "nodos": [*sano["nodos"], caja("g", 150, 0)]}) == [("a", "c", "g")]  # una caja en medio de una flecha
-assert solapes({**sano, "nodos": [*sano["nodos"], caja("f", 50, 20)]}) == [("a", "f")]
+assert por_detras({**sano, "nodos": [*sano["nodos"], caja("g", 150, 40)]}) == [("a", "c", "g")]  # una caja en medio de una flecha
+assert solapes({**sano, "nodos": [*sano["nodos"], caja("f", 50, 60)]}) == [("a", "f")]
 assert se_cruzan((0, 0), (10, 10), (0, 10), (10, 0)) and se_cruzan((0, 0), (10, 0), (10, 0), (20, 5)) and se_cruzan((0, 0), (10, 0), (5, 0), (20, 0))  # cortarse, tocarse y ir por encima
 assert not se_cruzan((0, 0), (10, 0), (11, 0), (20, 5)) and not se_cruzan((0, 0), (10, 0), (0, 1), (10, 5)) and not se_cruzan((0, 0), (10, 10), (0, 10), (4, 6))
-for roto in (cruzado, {**sano, "ancho": 300}, {**sano, "alto": 20}, {**sano, "nodos": [a, a, c, d]}, {**sano, "nodos": [*sano["nodos"], caja("g", 150, 0)]},
-             {**sano, "nodos": [*sano["nodos"], caja("f", 50, 20)]}, {**sano, "aristas": [{**recta(a, c), "ruta": [[0, 0], [0, 0], [500, 0], [500, 0]]}]}):
+for roto in (cruzado, {**sano, "ancho": 300}, {**sano, "alto": 20}, {**sano, "nodos": [a, a, c, d]}, {**sano, "nodos": [*sano["nodos"], caja("g", 150, 40)]},
+             {**sano, "nodos": [*sano["nodos"], caja("f", 50, 60)]}, {**sano, "aristas": [{**recta(a, c), "ruta": [[0, 0], [0, 0], [500, 0], [500, 0]]}]}):
     try:
         comprobar(roto)
     except AssertionError:
@@ -220,6 +224,13 @@ assert sorted((a["a"], a["protocolos"]) for a in m["aristas"] if a["tipo"] == "c
     [(ids["198.51.100.7"], ["TCP"]), (ids["c2.example"], ["DNS"]), (ids["203.0.113.5"], ["TCP", "UDP"])])
 # Los detalles: pid y lo que hizo; protocolos y quién lo dice
 assert nodo(m, "malo.exe")["detalle"] == "pid 5460 · la muestra, inyecta" and nodo(m, "explorer.exe")["detalle"] == "pid 7100 · inyectado"
+# El papel de cada caja, para leer el mapa sin leyenda; solo la muestra es «principal» (lleva la diana)
+assert nodo(m, "malo.exe")["rol"] == "Proceso principal: la muestra" and nodo(m, "malo.exe")["principal"] is True and nodo(m, "explorer.exe")["principal"] is False
+assert nodo(m, "explorer.exe")["rol"] == "Inyectado por la muestra" and nodo(m, "winlogon.exe")["rol"] == "Abierto para inyectar"
+assert nodo(m, "cmd.exe")["rol"] == "Lanzado por malo.exe" and nodo(m, "192.0.2.9")["rol"] == "Servidor contactado"
+assert [c["titulo"] for c in m["columnas"]] == ["Procesos de la muestra", "Procesos de Windows tocados", "Servidores contactados"]
+assert mapa._carpeta_soltado("%LocalAppData%\\Temp\\PMN3CD5.tmp\\x.exe") == "%Temp%" and mapa._carpeta_soltado("%AllUsersProfile%\\USOShared\\x.exe") == "%ProgramData%"
+assert mapa._carpeta_soltado("C:\\Windows\\System32\\cmd.exe") is None
 assert nodo(m, "ayuda.exe")["detalle"] == "pid 6960 · abrió con permiso" and nodo(m, "winlogon.exe")["detalle"] == "pid 3300 · abierto" and nodo(m, "cmd.exe")["detalle"] == "pid 7000"
 assert nodo(m, "192.0.2.9")["detalle"] == "TCP · URLhaus, ThreatFox" and nodo(m, "c2.example")["detalle"] == "DNS · URLhaus" and nodo(m, "visto.example")["detalle"] == "DNS" and nodo(m, "vt.example")["detalle"] == "DNS · VirusTotal"
 assert nodo(m, "198.51.100.7")["detalle"] == "TCP · ThreatFox" and nodo(m, "neutro.example")["detalle"] == "DNS" and nodo(m, "203.0.113.5")["detalle"] == "TCP y UDP"

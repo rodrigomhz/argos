@@ -208,8 +208,11 @@ def _ficha(nombre, antes, decision, final, motivo, queda_como, informe):
     valida = not quitado and pe is not None and firma is not None and firma["estado"] == "válida" and not evidencias
     incrustada = valida and firma["tipo"] == "incrustada en el fichero" and pe["zona_firma"] is not None and _limpia(pe["zona_firma"])
     verificado = incrustada or (valida and firma["tipo"] == "en un catálogo de Windows")
+    version = (pe or {}).get("version") or {}
+    programa = " ".join(p for p in (version.get("descripcion") or version.get("producto") or "", version.get("version_fichero") or "") if p)
     return {
         "nombre": nombre,
+        "programa": programa,  # «CutePDF Writer Setup 4.0.1.2» (de su bloque de versión), o "" si no lo dice
         "nombre_despues": None if quitado else queda_como,
         "sha256_antes": sha_antes,
         "sha256_despues": None if quitado else sha_final,
@@ -225,12 +228,15 @@ def _ficha(nombre, antes, decision, final, motivo, queda_como, informe):
     }
 
 
-def _escribir(ruta, clave, suelto, verificado, finales, resultado):
-    """Escribe el manifiesto y la salida junto a la entrada. Nunca sobrescribe: si alguna ya existe, error antes de escribir nada."""
+def _escribir(ruta, clave, suelto, verificado, finales, resultado, carpeta=None):
+    """Escribe el manifiesto y la salida en `carpeta` (None: junto a la entrada). Nunca sobrescribe: si alguna ya existe, error antes de escribir nada."""
     base = f"{ruta.stem}-recompuesto"
-    manifiesto = ruta.with_name(base + ".json")
+    carpeta = Path(carpeta).absolute() if carpeta else ruta.parent  # absoluta: es la ruta que se enseña
+    if not carpeta.is_dir():
+        raise ErrorRecomposicion(f"la carpeta de salida no existe: {carpeta}")
+    manifiesto = carpeta / (base + ".json")
     # Un fichero suelto solo sale en claro si está verificado; lo demás va cifrado para que nadie lo ejecute por accidente
-    salida = ruta.with_name(base + (ruta.suffix if suelto and verificado else ".zip"))
+    salida = carpeta / (base + (ruta.suffix if suelto and verificado else ".zip"))
     ya = [s.name for s in (salida, manifiesto) if s.exists()]
     if ya:
         raise ErrorRecomposicion(f"ya existe {', '.join(ya)}: remAny no sobrescribe; bórralo o muévelo y repite")
@@ -385,12 +391,13 @@ def propuesta(ruta, clave, sin_red, abrir=False):
     return resultado
 
 
-def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False):
+def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None):
     """Recompone un fichero (o un zip, con su clave): recorta la zona de firma de los PE, quita las macros de los documentos de Office y quita los componentes
     que se nombren en `quitar`.
 
     abrir: el fichero es un ejecutable y se recompone como el paquete de los ejecutables que lleva dentro a la vista (él mismo, el envoltorio, no se conserva).
     solo_verificados: de lo que quedaría, se va también todo lo que no esté verificado por la firma de su fabricante.
+    carpeta: dónde se escribe la copia y su manifiesto (None: junto a la entrada; la ventana propone el Escritorio).
     Devuelve un dict con todo para imprimir y para el manifiesto (es también el contenido del .json). ErrorRecomposicion si no se puede.
     avisar({"fase": ...}), si se da, cuenta el progreso; herramientas.cortar() (cerrar la ventana) para antes de escribir.
     """
@@ -405,7 +412,7 @@ def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_veri
         else:
             if avisar:
                 avisar({"fase": "escribiendo"})
-            _escribir(Path(ruta).absolute(), clave, clave is None and not abrir, resultado["estado"] == "VERIFICADO", finales, resultado)
+            _escribir(Path(ruta).absolute(), clave, clave is None and not abrir, resultado["estado"] == "VERIFICADO", finales, resultado, carpeta)
     if avisar:
         avisar({"fase": "fin"})
     return resultado

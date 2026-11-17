@@ -198,10 +198,18 @@
   .mapa-svg { display: block; max-width: 100%; min-width: 600px; height: auto; } /* ancho propio, o el de la ventana si es menor, y con menos de 600 se desplaza */
   .mapa-svg text { font: 12px var(--fuente); fill: #1c1c1c; pointer-events: none; }
   .mapa-svg text.det { font-size: 10.5px; fill: #555; }
-  .mapa .nodo rect { stroke-width: 1.5; rx: 4px; }
-  .mapa .nodo.riesgo-malicioso rect { fill: var(--mapa-malicioso-fondo); stroke: var(--mapa-malicioso); }
-  .mapa .nodo.riesgo-sospechoso rect { fill: var(--mapa-sospechoso-fondo); stroke: var(--mapa-sospechoso); }
-  .mapa .nodo.riesgo-sin-datos rect { fill: var(--mapa-sin-datos-fondo); stroke: var(--mapa-sin-datos); }
+  .mapa-svg text.rol { font-size: 10.5px; font-weight: 700; fill: #3b3b3b; }
+  .mapa-svg text.columna { font-size: 11px; font-weight: 700; fill: #6a6a6a; letter-spacing: .02em; }
+  .mapa .icono .linea { fill: none; stroke: #4a4a4a; stroke-width: 1.3; }
+  .mapa .icono .relleno { fill: #4a4a4a; stroke: none; }
+  .mapa .icono.principal .linea { stroke: var(--mapa-malicioso); } .mapa .icono.principal .relleno { fill: var(--mapa-malicioso); }
+  .mapa .insignia circle { stroke: none; }
+  .mapa .insignia.riesgo-malicioso circle { fill: var(--mapa-malicioso); } .mapa .insignia.riesgo-sospechoso circle { fill: var(--mapa-sospechoso); }
+  .mapa .insignia text { font: 700 11px var(--fuente); fill: #fff; }
+  .mapa .nodo > rect { stroke-width: 1.5; rx: 4px; }
+  .mapa .nodo.riesgo-malicioso > rect { fill: var(--mapa-malicioso-fondo); stroke: var(--mapa-malicioso); }
+  .mapa .nodo.riesgo-sospechoso > rect { fill: var(--mapa-sospechoso-fondo); stroke: var(--mapa-sospechoso); }
+  .mapa .nodo.riesgo-sin-datos > rect { fill: var(--mapa-sin-datos-fondo); stroke: var(--mapa-sin-datos); }
   .mapa .flecha .trazo { fill: none; stroke-width: 1.6; }
   .mapa .flecha .punta { stroke: none; }
   .mapa .flecha.riesgo-malicioso .trazo { stroke: var(--mapa-malicioso); } .mapa .flecha.riesgo-malicioso .punta { fill: var(--mapa-malicioso); }
@@ -210,7 +218,7 @@
   .mapa .flecha.tipo-lanza .trazo { stroke: var(--mapa-lanza); } .mapa .flecha.tipo-lanza .punta { fill: var(--mapa-lanza); }
   .mapa .flecha.tipo-inyecta .trazo { stroke-width: 2; stroke-dasharray: 7 4; } /* inyección: discontinua, en rojo */
   .mapa .flecha.tipo-indicio .trazo { stroke-width: 2.2; stroke-dasharray: 1.5 4.5; stroke-linecap: round; } /* indicio (una apertura sospechosa): punteada */
-  html:root .mapa .nodo rect { rx: 9px; }
+  html:root .mapa .nodo > rect { rx: 9px; }
   html:root .mapa-caja { border-radius: 10px; }
   .mapa-leyenda { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 16px; margin-top: 4px; color: #333; }
   .mapa-leyenda > span { display: inline-flex; align-items: center; gap: 5px; }
@@ -218,6 +226,13 @@
   #recompone-lista { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; max-height: 12em; overflow: auto; }
   .recompone-componente .apagado { margin-left: 19px; }
   #recompone-resultado { margin-top: 6px; }
+  .recompone-destino { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .recompone-piezas { margin: 4px 0; padding: 0; list-style: none; }
+  .recompone-piezas li { margin: 3px 0; overflow-wrap: anywhere; }
+  .recompone-piezas .marca { display: inline-block; width: 1.4em; font-weight: 700; }
+  .recompone-piezas .se-queda .marca { color: var(--limpio); }
+  .recompone-piezas .se-va .marca { color: var(--alarma); }
+  .recompone-pista { margin: 6px 0; padding: 6px 8px; border: 1px solid #e5c365; border-radius: 4px; background: #fff7d6; }
   #recompone-resultado p { overflow-wrap: anywhere; }
   .huella { font: 11px/1.4 var(--fija); user-select: all; } /* un clic selecciona la huella entera: navigator.clipboard no existe en esta página (ver el script) */
 
@@ -556,6 +571,8 @@
         <p class="ayuda">remAny no quita nada sin ti: primero propone, marcas lo que quitar y después escribe la copia. No cambia el veredicto.</p>
         <label class="casilla"><input id="recompone-abrir" type="checkbox"><span>Abrir el ejecutable: lo que lleva dentro (a la vista, en base64 o en un zip pegado) o lo que instala (con 7-Zip); el envoltorio no se conserva</span></label>
         <label class="casilla"><input id="recompone-verificados" type="checkbox"><span>Solo lo verificado: quitar también todo lo que no esté firmado por su fabricante</span></label>
+        <p class="recompone-destino">Guardar en: <span id="recompone-destino" class="huella">el Escritorio</span>
+          <button id="recompone-cambiar" type="button">Cambiar…</button></p>
         <p id="recompone-estado" role="status"></p>
         <div id="recompone-lista"></div>
         <div class="botones">
@@ -697,8 +714,9 @@
   const botonRecomponePropuesta = $("recompone-propuesta"), botonRecomponeConfirmar = $("recompone-confirmar");
   const recomponeProgreso = $("recompone-progreso"), recomponeResultado = $("recompone-resultado");
   const recomponeAbrir = $("recompone-abrir"), recomponeVerificados = $("recompone-verificados");
+  const recomponeDestino = $("recompone-destino"), botonRecomponeCambiar = $("recompone-cambiar");
   const botonModoAnalizar = $("modo-analizar"), botonModoRecomponer = $("modo-recomponer"), opcionesAnalisis = $("opciones-analisis"), panelAnalizar = $("panel-analizar");
-  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, botonModoAnalizar, botonModoRecomponer];
+  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, botonRecomponeCambiar, botonModoAnalizar, botonModoRecomponer];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
   const ENTROPIA_ALTA = 7;
@@ -1204,6 +1222,14 @@
     for (const c of solos) recomponeLista.append(el("p", "apagado", `${c.nombre}: ${c.decision} — ${c.motivo}`));
     const verificados = resultado.componentes.filter((c) => c.verificado);
     for (const c of verificados) recomponeLista.append(el("p", "apagado", `${c.nombre}: verificado — firmado por ${(c.firma && c.firma.firmante || "").split(",")[0].replace(/^CN=/, "")}`));
+    if (!recomponeAbrir.checked && resultado.componentes.length === 1 && resultado.estado !== "VERIFICADO" && resultado.estado !== "SIN VERIFICAR") {
+      const probar = el("button", null, "Probar abriendo el ejecutable");
+      probar.type = "button";
+      probar.addEventListener("click", () => { recomponeAbrir.checked = true; recomponeVerificados.checked = true; botonRecomponePropuesta.click(); });
+      recomponeLista.append(el("div", "recompone-pista",
+        el("p", null, "Así, el fichero es una sola pieza: si es malware, quitarlo no deja nada. Si es un instalador o un «binder», puede llevar dentro un programa legítimo: marca «Abrir el ejecutable» y «Solo lo verificado» para buscarlo."),
+        probar));
+    }
     if (!conEvidencias.length && !solos.length && !verificados.length) recomponeLista.append(el("p", "apagado", "No hay componentes con evidencias que quitar, ni macros ni zona de firma que recortar."));
     recomponeResultado.hidden = true;
     botonRecomponePropuesta.hidden = false;
@@ -1212,22 +1238,53 @@
     estadoBarra.textContent = "Propuesta de recomposición preparada";
   }
 
+  // El resultado de recomponer, como el de un análisis: una caja con su círculo y su color (verde: sin malware y verificado; ámbar: sin verificar; rojo: nada
+  // que salvar), lo que se queda y lo que se va con su porqué, y dónde ha quedado la copia
+  const TITULARES_RECOMPONE = {
+    "VERIFICADO": ["limpio", "Recompuesto sin malware: lo que queda es idéntico a lo que firmó su fabricante"],
+    "SIN VERIFICAR": ["sospecha", "Recompuesto, pero sin verificar: se ha quitado lo marcado y lo que queda no lleva una firma que lo garantice"],
+    "SIN CAMBIOS": ["apagado", "Sin cambios: no había nada que quitar ni recortar"],
+    "NO RECUPERABLE": ["alarma", "No hay nada que salvar: todo lo que lleva es malware (o no queda nada que se pueda verificar)"],
+  };
+
+  function piezaRecompuesta(c) {
+    const queda = c.decision !== "quitado";
+    const firmante = c.firma && c.firma.firmante ? c.firma.firmante.split(",")[0].replace(/^CN=/, "").replace(/"/g, "") : "";
+    const quien = c.programa ? `${c.programa} (${c.nombre})` : c.nombre;
+    const porque = queda
+      ? (c.verificado ? `firmado por ${firmante}` : c.decision === "recortado" || c.decision === "desarmado" ? c.motivo : "sin firma que lo garantice")
+      : (c.evidencias && c.evidencias.length ? c.evidencias.join("; ") : c.motivo);
+    return el("li", queda ? "se-queda" : "se-va", el("span", "marca", queda ? "✓" : "✕"), el("strong", null, quien), ` — ${porque}`);
+  }
+
   function pintarResultado(resultado) {
     recomponeActual = null;
     recomponeLista.replaceChildren();
     botonRecomponeConfirmar.hidden = true;
     botonRecomponePropuesta.hidden = false;
-    recomponeEstado.textContent = `${estadoRecompone(resultado.estado)}${resultado.no_escrito ? ` — ${resultado.no_escrito}` : ""}${resultado.aviso ? `. Aviso: ${resultado.aviso}` : ""}`;
-    const lineas = [];
-    if (resultado.salidas && resultado.salidas.length) {
-      lineas.push(el("p", null, "Escrito:"));
-      for (const ruta of resultado.salidas) lineas.push(el("p", "huella", ruta));
-    } else {
-      lineas.push(el("p", "apagado", `No se ha escrito nada${resultado.no_escrito ? `: ${resultado.no_escrito}` : ""}.`));
+    recomponeEstado.textContent = "";
+    const [clase, titular] = TITULARES_RECOMPONE[resultado.estado] || ["apagado", resultado.estado];
+    const quedan = resultado.componentes.filter((c) => c.decision !== "quitado"), van = resultado.componentes.filter((c) => c.decision === "quitado");
+    const escrito = resultado.salidas && resultado.salidas.length;
+    let abrir = null;
+    if (escrito) {
+      abrir = el("button", null, "Abrir la carpeta");
+      abrir.type = "button";
+      abrir.addEventListener("click", () => llamar("abrir_salida"));
     }
-    for (const c of resultado.componentes) lineas.push(el("p", null, `${c.nombre}: ${c.decision}${c.motivo ? ` — ${c.motivo}` : ""}`));
-    lineas.push(el("p", "nota", resultado.nota));
-    recomponeResultado.replaceChildren(...lineas);
+    recomponeResultado.replaceChildren(el("div", "resumen-fichero", el("div", "resumen-texto",
+      el("p", `titular ${clase}`, titular),
+      quedan.length ? el("p", null, `Se queda (${quedan.length}):`) : null,
+      quedan.length ? el("ul", "recompone-piezas", ...quedan.map(piezaRecompuesta)) : null,
+      van.length ? el("p", null, `Se quita (${van.length}):`) : null,
+      van.length ? el("ul", "recompone-piezas", ...van.map(piezaRecompuesta)) : null,
+      escrito ? el("p", null, "Guardado en: ", el("span", "huella", resultado.salidas[0])) : el("p", "apagado", `No se ha escrito nada${resultado.no_escrito ? `: ${resultado.no_escrito}` : ""}.`),
+      escrito ? el("p", "apagado", resultado.estado === "VERIFICADO"
+        ? "El zip va sin contraseña: dentro solo hay lo verificado. Al lado, el .json dice qué se quitó y por qué."
+        : "El zip va cifrado (con la contraseña del original, o «infected») para que nadie lo abra por accidente. Al lado, el .json dice qué se quitó y por qué.") : null,
+      abrir,
+      resultado.aviso ? el("p", "nota", `Aviso: ${resultado.aviso}`) : null,
+      el("p", "nota", resultado.nota))));
     recomponeResultado.hidden = false;
     recomponeProgreso.hidden = true;
     estadoBarra.textContent = "Recomposición terminada";
@@ -1400,7 +1457,10 @@
   function svg(etiqueta, atributos, ...contenido) {
     const nodo = document.createElementNS(SVG_NS, etiqueta);
     for (const [nombre, valor] of Object.entries(atributos)) nodo.setAttribute(nombre, valor);
-    for (const c of contenido) nodo.append(c instanceof Node ? c : limpiar(c));
+    for (const c of contenido) {
+      if (c === null || c === undefined || c === false) continue;  // como el(): lo que no se dibuja (la insignia de una caja sin riesgo)
+      nodo.append(c instanceof Node ? c : limpiar(c));
+    }
     return nodo;
   }
 
@@ -1432,12 +1492,31 @@
       svg("path", { class: "trazo", d: trazo }), svg("path", { class: "punta", d: punta }));
   }
 
+  // Los iconos, en un cuadro de 16x16: una ventana de programa (proceso), una diana (la muestra, el proceso principal) y un globo (un servidor de la red)
+  function iconoDelMapa(n, x, y) {
+    const t = `translate(${x} ${y})`;
+    if (n.tipo === "host") {
+      return svg("g", { class: "icono", transform: t }, svg("circle", { class: "linea", cx: 8, cy: 8, r: 7 }), svg("ellipse", { class: "linea", cx: 8, cy: 8, rx: 3, ry: 7 }),
+        svg("path", { class: "linea", d: "M1 8H15M2.5 4.5H13.5M2.5 11.5H13.5" }));
+    }
+    if (n.principal === true) {
+      return svg("g", { class: "icono principal", transform: t }, svg("circle", { class: "linea", cx: 8, cy: 8, r: 7 }), svg("circle", { class: "linea", cx: 8, cy: 8, r: 3.8 }),
+        svg("circle", { class: "relleno", cx: 8, cy: 8, r: 1.6 }));
+    }
+    return svg("g", { class: "icono", transform: t }, svg("rect", { class: "linea", x: 1, y: 2, width: 14, height: 12, rx: 1.5 }), svg("rect", { class: "relleno", x: 1, y: 2, width: 14, height: 3.4 }),
+      svg("path", { class: "linea", d: "M4 8.5H10M4 11H8" }));
+  }
+
   function cajaDelMapa(n) {
     const [x, y, ancho, alto] = [numero(n.x), numero(n.y), numero(n.ancho), numero(n.alto)];
+    const rol = typeof n.rol === "string" ? n.rol : "";
+    const riesgo = n.riesgo === "malicioso" || n.riesgo === "sospechoso";
     // un <svg> dentro del <svg> recorta lo que se salga de la caja (un nombre con letras muy anchas)
-    return svg("g", { class: `nodo ${n.tipo === "host" ? "host" : "proceso"} ${claseRiesgo(n.riesgo)}` }, svg("title", {}, [n.completo, n.detalle].filter(Boolean).join("\n")),
+    return svg("g", { class: `nodo ${n.tipo === "host" ? "host" : "proceso"} ${claseRiesgo(n.riesgo)}` }, svg("title", {}, [rol, n.completo, n.detalle].filter(Boolean).join("\n")),
       svg("rect", { x, y, width: ancho, height: alto }),
-      svg("svg", { x, y, width: ancho, height: alto }, svg("text", { x: 8, y: 17 }, n.etiqueta), svg("text", { x: 8, y: 32, class: "det" }, n.detalle)));
+      svg("svg", { x, y, width: ancho, height: alto }, iconoDelMapa(n, 7, 7),
+        svg("text", { x: 30, y: 18 }, n.etiqueta), svg("text", { x: 30, y: 33, class: "rol" }, rol), svg("text", { x: 30, y: 47, class: "det" }, n.detalle),
+        riesgo ? svg("g", { class: `insignia ${claseRiesgo(n.riesgo)}` }, svg("circle", { cx: ancho - 11, cy: 11, r: 7 }), svg("text", { x: ancho - 13.5, y: 15 }, "!")) : null));
   }
 
   function dibujoDelMapa(mapa) {
@@ -1447,6 +1526,7 @@
     const resumen = typeof mapa.resumen === "string" ? mapa.resumen : plural(mapa.nodos.length, "nodo", "nodos");
     // las flechas debajo de las cajas, para que acaben en su borde
     return el("div", "mapa-caja", svg("svg", { class: "mapa-svg", viewBox: `0 0 ${ancho} ${alto}`, width: ancho, height: alto, role: "img", "aria-label": `Mapa de conexiones: ${resumen}` },
+      ...(Array.isArray(mapa.columnas) ? mapa.columnas : []).map((c) => svg("text", { x: numero(c.x), y: 22, class: "columna" }, String(c.titulo).toUpperCase())),
       ...mapa.aristas.map((a) => flechaDelMapa(a, etiquetas)), ...mapa.nodos.map(cajaDelMapa)));
   }
 
@@ -1455,7 +1535,9 @@
     const flecha = (tipo, riesgo) => svg("svg", { width: 34, height: 14, "aria-hidden": "true" }, svg("g", { class: `flecha tipo-${tipo} ${claseRiesgo(riesgo)}` },
       svg("path", { class: "trazo", d: "M1 7H27" }), svg("path", { class: "punta", d: "M33 7L26 3.5L26 10.5Z" })));
     const item = (dibujo, texto) => el("span", null, dibujo, texto);
-    return el("div", "mapa-leyenda", item(caja("malicioso"), "malicioso"), item(caja("sospechoso"), "sospechoso"), item(caja("sin datos"), "sin datos"), item(flecha("lanza", "sin datos"), "lanza"),
+    const icono = (n) => svg("svg", { width: 16, height: 16, "aria-hidden": "true" }, iconoDelMapa(n, 0, 0));
+    return el("div", "mapa-leyenda", item(icono({ tipo: "proceso", principal: true }), "la muestra (proceso principal)"), item(icono({ tipo: "proceso" }), "otro proceso"),
+      item(icono({ tipo: "host" }), "servidor"), item(caja("malicioso"), "malicioso"), item(caja("sospechoso"), "sospechoso"), item(caja("sin datos"), "sin datos"), item(flecha("lanza", "sin datos"), "lanza"),
       item(flecha("inyecta", "malicioso"), "inyección"), item(flecha("indicio", "sospechoso"), "indicio (apertura sospechosa)"), item(flecha("conecta", "sin datos"), "conexión, del color del host"));
   }
 
@@ -1812,6 +1894,11 @@
     }
   });
 
+  botonRecomponeCambiar.addEventListener("click", async () => {
+    const r = await llamar("elegir_destino");
+    if (r && r.ok) recomponeDestino.textContent = r.carpeta;
+  });
+
   botonRecomponeConfirmar.addEventListener("click", async () => {
     if (!recomponeActual) return;
     const quitar = [...recomponeLista.querySelectorAll("input[type=checkbox]:checked")].map((i) => i.value);
@@ -1856,6 +1943,8 @@
     $("comprobacion").disabled = false;
     try {
       pie.textContent = "Versión " + await window.pywebview.api.version();
+      const destino = await window.pywebview.api.destino();
+      if (destino && destino.ok) recomponeDestino.textContent = destino.carpeta;
     } catch (error) {
       pie.textContent = "Versión: no se pudo leer";
     }

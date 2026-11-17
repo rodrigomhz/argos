@@ -17,7 +17,8 @@ RIESGOS = ("sin datos", "sospechoso", "malicioso")  # de menos a más
 TOPE_ARBOL, TOPE_FUERA, TOPE_HOSTS = 12, 6, 12  # nodos que se dibujan por columna; los demás se juntan en un «y N más»
 PROFUNDIDAD = 8  # niveles de sangrado del árbol que se dibujan; lo más hondo también cae en el «y N más»
 # Medidas del dibujo, en unidades del SVG. El PASO deja 12 entre cajas y el HUECO es por donde se doblan las flechas. Las cajas del árbol acaban todas en el mismo borde derecho
-ALTO, PASO, MARGEN, HUECO = 40, 52, 12, 70
+# Tres líneas por caja (nombre, su papel y el detalle) y, arriba, una franja de CABECERA para el título de cada columna; ICONO es lo que ocupa el dibujo de la izquierda
+ALTO, PASO, MARGEN, HUECO, CABECERA, ICONO = 56, 68, 12, 70, 22, 22
 ANCHO_ARBOL, SANGRIA, ANCHO_FUERA, ANCHO_HOST = 250, 14, 200, 210
 CODO, RADIO, ARCO = 6, 4, 24  # lo que se separa del borde de la caja el trazo vertical de «lanza», su esquina redondeada y cuánto se abomba un arco entre dos cajas de una columna
 LETRA, LETRA_DETALLE = 7, 6  # ancho medio, en unidades, de un carácter de la etiqueta y del detalle: con él se calcula cuánto cabe en una caja
@@ -197,12 +198,26 @@ def _enumerar(textos):
     return textos[0] if len(textos) == 1 else ", ".join(textos[:-1]) + " y " + textos[-1] if textos else ""
 
 
+# Carpetas desde las que un proceso hijo se ejecuta y que delatan que la muestra lo soltó ahí: el papel de la caja lo dice («ejecutado desde %Temp%»)
+CARPETAS_SOLTADO = (("%temp%", "%Temp%"), ("\\temp\\", "%Temp%"), ("\\appdata\\local\\", "%LocalAppData%"), ("%localappdata%", "%LocalAppData%"),
+                    ("\\appdata\\roaming\\", "%AppData%"), ("%appdata%", "%AppData%"), ("%programdata%", "%ProgramData%"), ("%allusersprofile%", "%ProgramData%"),
+                    ("\\programdata\\", "%ProgramData%"), ("\\users\\public\\", "Public"), ("\\downloads\\", "Descargas"))
+
+
+def _carpeta_soltado(completo):
+    texto = str(completo or "").lower()
+    return next((etiqueta for marca, etiqueta in CARPETAS_SOLTADO if marca in texto), None)
+
+
 def construir(dinamico, indicadores, veredicto_fichero=None):
     """El mapa de conexiones de dinamico.informe() ({"procesos", "red", "hosts_muestra"}) con los indicadores de analisis.indicadores() (None: sin consultar), o None si no hay
     ni conexiones ni inyecciones ni indicios (no hay mapa que dibujar). veredicto_fichero: el de veredicto.decidir(); la muestra tiene como mínimo su nivel.
 
-    {"nodos": [{"id", "tipo": "proceso" | "host", "etiqueta" (recortada), "completo", "detalle", "riesgo": "malicioso" | "sospechoso" | "sin datos", "x", "y", "ancho", "alto"}],
-     "aristas": [{"de", "a", "tipo": "lanza" | "inyecta" | "indicio" | "conecta", "riesgo", "protocolos": [...], "ruta": [[x, y]...]}], "ancho", "alto", "recortado": bool, "resumen": str}.
+    {"nodos": [{"id", "tipo": "proceso" | "host", "etiqueta" (recortada), "completo", "detalle", "rol" (su papel, para leer el mapa sin leyenda: «Proceso principal: la muestra»,
+                «Lanzado por X» o «Soltado en %Temp%», «Inyectado por la muestra», «Servidor contactado»), "principal": bool, "riesgo": "malicioso" | "sospechoso" | "sin datos",
+                "x", "y", "ancho", "alto"}],
+     "aristas": [{"de", "a", "tipo": "lanza" | "inyecta" | "indicio" | "conecta", "riesgo", "protocolos": [...], "ruta": [[x, y]...]}], "columnas": [{"x", "titulo"}], "ancho", "alto",
+     "recortado": bool, "resumen": str}.
 
     Riesgo de un host: veredicto.riesgo_host, lo mismo que deciden las reglas RED-*. De un proceso: malicioso si inyectó o recibió una inyección o contactó un host malicioso;
     sospechoso si abrió o fue abierto con permiso para inyectar (INDICIO) o contactó uno sospechoso; si no, sin datos. Las flechas: lanza (padre a hijo), inyecta (malicioso),
@@ -324,12 +339,28 @@ def construir(dinamico, indicadores, veredicto_fichero=None):
     hosts = ordenar(hosts, baricentro)
     for id_, centro_y in zip(hosts, _separar([baricentro[id_] for id_ in hosts], PASO)):
         caja[id_], columna[id_] = {"x": x_host, "y": centro_y - ALTO / 2, "ancho": ANCHO_HOST, "alto": ALTO}, 2
-    bajar = max(0, math.ceil(MARGEN - min(c["y"] for c in caja.values())))  # si los hosts se reparten por encima del árbol, todo baja (un número entero de unidades) para que quepan
+    bajar = max(0, math.ceil(MARGEN + CABECERA - min(c["y"] for c in caja.values())))  # y arriba, la franja de los títulos de columna  # si los hosts se reparten por encima del árbol, todo baja (un número entero de unidades) para que quepan
     for c in caja.values():
         c["y"] = round(c["y"] + bajar)
 
     # --- Los nodos y las flechas ---
     nodos = []
+    cabe = lambda c, letra: (c["ancho"] - 16 - ICONO) // letra  # lo que cabe al lado del icono
+
+    def papel(id_):
+        if id_ in juntos:
+            return ""
+        if id_[0] == "h":
+            return "Servidor contactado"
+        if id_[0] == "f":
+            return "Inyectado por la muestra" if "inyectado" in funcion[id_] else "Abierto para inyectar" if "abierto" in funcion[id_] else "Tocado por la muestra"
+        padre = gente.arbol[int(id_[1:])]["padre"]
+        if padre is None:
+            return "Proceso principal: la muestra"
+        # Quién lo lanzó ya lo dice la línea del árbol: si se ejecutó desde donde el malware suelta lo suyo, eso explica más (y cabe en la caja)
+        desde = _carpeta_soltado(gente.proceso(id_)["completo"])
+        return f"Soltado en {desde}" if desde else f"Lanzado por {gente.proceso(f'a{padre}')['nombre']}"
+
     for id_, c in caja.items():
         if id_ in juntos:
             cuantos, nivel = juntos[id_]
@@ -337,13 +368,14 @@ def construir(dinamico, indicadores, veredicto_fichero=None):
             etiqueta, completo, detalle = f"y {cuantos} más", f"y {cuantos} {cosa} más", "ver el informe completo"
         elif id_[0] == "h":
             tipo, nivel, completo = "host", riesgo[id_], nombre_host[id_]
-            etiqueta, detalle = _recortar(completo, (c["ancho"] - 16) // LETRA), " · ".join(filter(None, (_enumerar(sorted(protocolos.get(id_, ()))), ", ".join(servicios[id_]))))
+            etiqueta, detalle = _recortar(completo, cabe(c, LETRA)), " · ".join(filter(None, (_enumerar(sorted(protocolos.get(id_, ()))), ", ".join(servicios[id_]))))
         else:
             n = gente.proceso(id_)
             tipo, nivel, completo = "proceso", riesgo[id_], n["completo"]
-            etiqueta, detalle = _recortar(n["nombre"], (c["ancho"] - 16) // LETRA), " · ".join(filter(None, (f"pid {n['pid']}", ", ".join(dict.fromkeys(funcion[id_])))))
-        nodos.append({"id": id_, "tipo": tipo, "etiqueta": etiqueta, "completo": completo, "detalle": _recortar(detalle, (c["ancho"] - 16) // LETRA_DETALLE), "riesgo": nivel,
-                      "x": c["x"], "y": c["y"], "ancho": c["ancho"], "alto": c["alto"]})
+            etiqueta, detalle = _recortar(n["nombre"], cabe(c, LETRA)), " · ".join(filter(None, (f"pid {n['pid']}", ", ".join(dict.fromkeys(funcion[id_])))))
+        principal = id_[0] == "a" and id_ not in juntos and gente.arbol[int(id_[1:])]["padre"] is None
+        nodos.append({"id": id_, "tipo": tipo, "etiqueta": etiqueta, "completo": completo, "detalle": _recortar(detalle, cabe(c, LETRA_DETALLE)),
+                      "rol": _recortar(papel(id_), cabe(c, LETRA_DETALLE)), "principal": principal, "riesgo": nivel, "x": c["x"], "y": c["y"], "ancho": c["ancho"], "alto": c["alto"]})
     riesgo_de = {n["id"]: n["riesgo"] for n in nodos}
     hijos = {(de, a) for de, a, _ in lanzas}
     aristas = []
@@ -360,5 +392,7 @@ def construir(dinamico, indicadores, veredicto_fichero=None):
     for nivel, uno, varios in (("malicioso", "malicioso", "maliciosos"), ("sospechoso", "sospechoso", "sospechosos")):
         if n := sum(riesgo[id_] == nivel for id_ in ids["a"] + ids["f"] + ids["h"]):
             resumen.append(cuenta(n, uno, varios))
-    return {"nodos": nodos, "aristas": aristas, "ancho": x_host + ANCHO_HOST + MARGEN, "alto": max(n["y"] + n["alto"] for n in nodos) + MARGEN, "recortado": bool(juntos),
-            "resumen": ", ".join(resumen)}
+    columnas = [{"x": MARGEN, "titulo": "Procesos de la muestra"}] + ([{"x": x_fuera, "titulo": "Procesos de Windows tocados"}] if fuera else []) + (
+        [{"x": x_host, "titulo": "Servidores contactados"}] if hosts else [])
+    return {"nodos": nodos, "aristas": aristas, "columnas": columnas, "ancho": x_host + ANCHO_HOST + MARGEN, "alto": max(n["y"] + n["alto"] for n in nodos) + MARGEN,
+            "recortado": bool(juntos), "resumen": ", ".join(resumen)}

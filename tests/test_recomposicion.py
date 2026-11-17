@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import struct
 import sys
 import subprocess
@@ -479,7 +480,8 @@ with tempfile.TemporaryDirectory() as t:
     texto, error = orden(str(tmp / "paquete.zip"), "--clave", CLAVE, "--quitar", "../escape.bat")
     assert error is None
     assert "Recomposición de paquete.zip:" in texto and "  ../escape.bat: quitado (lo quitaste tú)" in texto, texto
-    assert "  programa.exe: recortado (512 bytes fuera de la zona de firma (512 tras la tabla)); sin evidencias; verificado" in texto, texto
+    # tras el nombre, entre paréntesis, qué programa es (su bloque de versión: «Python 3.12.x», según el Python del equipo)
+    assert re.search(r"  programa\.exe \(Python [\d.]+\): recortado \(512 bytes fuera de la zona de firma \(512 tras la tabla\)\); sin evidencias; verificado", texto), texto
     assert "Estado: SIN VERIFICAR" in texto and "paquete-recompuesto.zip" in texto and texto.endswith("La reconstrucción no cambia el veredicto del análisis.\n")
     # Repetirla no sobrescribe: sale con un mensaje, sin traza
     texto, error = orden(str(tmp / "paquete.zip"), "--clave", CLAVE)
@@ -496,9 +498,11 @@ with tempfile.TemporaryDirectory() as t:
     tmp = Path(t)
     (tmp / "instalador.exe").write_bytes(envoltorio)
     texto, error = orden(str(tmp / "instalador.exe"), "--abrir", "--solo-verificados")
-    assert error is None and "  instalador.exe: quitado (el envoltorio no se conserva: queda fuera sin evidencias)" in texto, texto
-    assert f"  {nombre_firmado}: conservado (zona de firma limpia); sin evidencias; verificado" in texto, texto
-    assert f"  {nombre_otro}: quitado (no está verificado: fuera por --solo-verificados)" in texto, texto
+    # tras cada nombre puede ir, entre paréntesis, qué programa es (su bloque de versión)
+    programa = r"(?: \([^)]*\))?"
+    assert error is None and re.search(r"  instalador\.exe" + programa + r": quitado \(el envoltorio no se conserva: queda fuera sin evidencias\)", texto), texto
+    assert re.search(r"  " + re.escape(nombre_firmado) + programa + r": conservado \(zona de firma limpia\); sin evidencias; verificado", texto), texto
+    assert re.search(r"  " + re.escape(nombre_otro) + programa + r": quitado \(no está verificado: fuera por --solo-verificados\)", texto), texto
     assert "Estado: VERIFICADO (íntegro: idéntico a lo que firmó «Python Software Foundation»" in texto and "instalador-recompuesto.zip" in texto, texto
     texto, error = orden(str(tmp / "instalador.exe"))
     assert error is None and "lleva dentro 2 ejecutables a la vista o en base64: «remany recompone --abrir» los recompone por separado" in texto and "Estado: SIN CAMBIOS" in texto, texto
