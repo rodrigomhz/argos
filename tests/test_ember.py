@@ -49,7 +49,7 @@ destino.write_bytes(modelo_falso)
 assert actualiza.pendiente_modelo() is None
 
 # Entra en comprobar() (y por tanto en el aviso): con todo lo demás «al día», es lo único que sale cuando falta, y nada cuando está
-reales = {nombre: getattr(actualiza, nombre) for nombre in ("pendiente_reglas", "pendiente_lista", "pendiente_herramienta", "pendiente_capa", "pendiente_invitado", "pendiente_procmon")}
+reales = {nombre: getattr(actualiza, nombre) for nombre in ("pendiente_reglas", "pendiente_lista", "pendiente_herramienta", "pendiente_capa", "pendiente_invitado", "pendiente_procmon", "pendiente_cscb")}
 for nombre in reales:
     setattr(actualiza, nombre, lambda *args, **kwargs: None)
 assert actualiza.comprobar(sin_circl=True) == []

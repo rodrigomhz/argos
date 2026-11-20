@@ -2064,7 +2064,7 @@ assert actualiza.URL_PYTHON == "https://www.python.org/ftp/python/3.12.10/python
 assert actualiza.URL_NORIBEN.endswith(f"/Rurik/Noriben/archive/{actualiza.COMMIT_NORIBEN}.zip") and len(actualiza.COMMIT_NORIBEN) == 40
 assert actualiza.URL_PROCMON.startswith("https://download.sysinternals.com/")
 # Entran en comprobar() (y por tanto en el aviso y en el botón Actualizar de la ventana): con todo lo demás «al día», salen python, noriben y procmon
-reales = {n: getattr(actualiza, n) for n in ("pendiente_reglas", "pendiente_lista", "pendiente_herramienta", "pendiente_capa", "pendiente_modelo", "pendiente_procmon")}
+reales = {n: getattr(actualiza, n) for n in ("pendiente_reglas", "pendiente_lista", "pendiente_herramienta", "pendiente_capa", "pendiente_modelo", "pendiente_procmon", "pendiente_cscb")}
 for nombre in reales:
     setattr(actualiza, nombre, lambda *args, **kwargs: None)
 (herramientas.INVITADO / "python" / "version.txt").unlink()
