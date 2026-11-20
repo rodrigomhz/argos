@@ -33,6 +33,9 @@ API_YARA_FORGE = "https://api.github.com/repos/YARAHQ/yara-forge/releases/latest
 API_DIE = "https://api.github.com/repos/horsicq/DIE-engine/releases/latest"
 # El nombre del zip de Windows cambia con la versión: die_win64_portable_3.21_x64.zip (3.x) o die_win64_4.0.0.zip (4.x)
 ZIP_DIE = r"die_win64_(?:portable_)?[\d.]+(?:_x64)?\.zip"
+# innoextract abre los instaladores Inno Setup para «recompone --abrir» (7-Zip no sabe)
+API_INNOEXTRACT = "https://api.github.com/repos/dscharrer/innoextract/releases/latest"
+ZIP_INNOEXTRACT = r"innoextract-[\d.]+-windows\.zip"
 # capa (Mandiant, Apache-2.0) llega con remAny por pip (flare-capa), pero el paquete no trae sus reglas ni sus firmas FLIRT: se bajan de los repositorios
 # oficiales y SIEMPRE del tag de la librería instalada, porque unas reglas más nuevas pueden usar funciones que esta librería no entiende. {} = el tag, p. ej. v9.4.0
 URL_REGLAS_CAPA = "https://codeload.github.com/mandiant/capa-rules/zip/refs/tags/{}"
@@ -401,6 +404,7 @@ def comprobar(sin_circl, espera=ESPERA):
         pendientes.append(pendiente_lista("CIRCL", listas.CIRCL, URL_CIRCL, espera))
     # Las herramientas, al final: si una falla (p. ej. Defender bloquea la descarga), lo demás ya está al día
     pendientes.append(pendiente_herramienta("die", "Detect It Easy", API_DIE, ZIP_DIE, espera))
+    pendientes.append(pendiente_herramienta("innoextract", "innoextract", API_INNOEXTRACT, ZIP_INNOEXTRACT, espera))
     pendientes.append(pendiente_capa())
     pendientes.append(pendiente_modelo())
     # Las del análisis dinámico, las últimas: Process Monitor es la única que pregunta a un servidor más

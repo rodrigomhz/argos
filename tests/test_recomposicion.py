@@ -593,6 +593,35 @@ if instaladores.siete():
 else:
     print("aviso: sin 7-Zip en el equipo, no se prueban los instaladores")
 
+from remany import herramientas
+
+
+# Inno Setup (lo abre innoextract, de mentira aquí): se reconoce por su marca, y si saca algo y falla en un fichero vale lo sacado y el tipo lo dice
+def innoextract_de_mentira(ruta, destino, codigo=2):
+    destino.mkdir()
+    (destino / "app").mkdir()
+    (destino / "app" / "programa.exe").write_bytes(original)
+    (destino / "app" / "leeme.txt").write_bytes(b"texto")
+    return codigo, "", "Done with 1 error."
+
+
+ruta_de_verdad, innoextract_de_verdad = herramientas.ruta, instaladores._innoextract
+herramientas.ruta = lambda herramienta: "innoextract.exe" if herramienta == "innoextract" else ruta_de_verdad(herramienta)
+instaladores._innoextract = innoextract_de_mentira
+try:
+    inno = original + b"Inno Setup Setup Data (5.5.0)"
+    assert instaladores.abrir(inno, "setup.exe") == ("Inno Setup 5.5.0 (a medias: Done with 1 error.)", [("app/programa.exe", original)], ["app/leeme.txt"])
+    instaladores._innoextract = lambda ruta, destino: (3, "", "not a supported Inno Setup installer")  # no sacó nada: error, con lo que dijo
+    try:
+        instaladores.abrir(inno, "setup.exe")
+        raise AssertionError("tenía que fallar")
+    except instaladores.ErrorInstalador as error:
+        assert "(Inno Setup 5.5.0): código 3: not a supported Inno Setup installer" in str(error), error
+    herramientas.ruta = lambda herramienta: None if herramienta == "innoextract" else ruta_de_verdad(herramienta)  # sin innoextract: como antes, a 7-Zip
+    assert instaladores.abrir(inno, "setup.exe") is None
+finally:
+    herramientas.ruta, instaladores._innoextract = ruta_de_verdad, innoextract_de_verdad
+
 # Cargas en base64 (los «binders» .NET guardan así lo que sueltan): como texto y como cadena UTF-16, con un ejecutable sin firma detrás
 import base64
 from remany import incrustados

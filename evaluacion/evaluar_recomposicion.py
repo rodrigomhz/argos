@@ -6,6 +6,8 @@ temporal del propio motor (estatico.copia_temporal). Por eso se lanza en la VM d
 Técnicas (lo que de verdad se ve en droppers reales):
   binder          malware + programa legítimo + otro malware, pegados             -> --abrir --solo-verificados
   binder-base64   malware + el legítimo en base64 UTF-16 (como un binder .NET)    -> --abrir --solo-verificados
+  binder-rc4      malware + cadenas .NET con el legítimo y otro malware en RC4 o  -> --abrir --solo-verificados
+                  XOR y la clave en otra cadena (como el binder de un MarsStealer)
   instalador-zip  malware de stub + zip con el legítimo, otro malware y un texto  -> --abrir --solo-verificados (7-Zip)
   catalogo        malware + un ejecutable de System32 (firma por catálogo) + otro -> --abrir --solo-verificados
   firma-tras      el legítimo con el malware pegado tras la tabla de certificados -> recorte (sin --abrir)
@@ -40,7 +42,7 @@ import pefile
 import pyzipper
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from remany import enlinea, estatico, instaladores, recomposicion  # noqa: E402
+from remany import enlinea, estatico, incrustados, instaladores, recomposicion  # noqa: E402
 from remany.estatico import verificar_firma  # noqa: E402
 
 CLAVE = "infected"
@@ -111,6 +113,23 @@ def zip_sfx(stub, miembros):
     return stub + memoria.getvalue()
 
 
+def metadatos(*cadenas):
+    """Unos metadatos .NET de mentira: la raíz «BSJB» con un solo flujo, #US, con estas cadenas (lo que lee incrustados.cifrados)."""
+    monton = b"\x00"
+    for c in cadenas:
+        datos = c.encode("utf-16-le") + b"\x00"
+        n = len(datos)
+        monton += (bytes([n]) if n < 0x80 else (0x8000 | n).to_bytes(2, "big") if n < 0x4000 else (0xC0000000 | n).to_bytes(4, "big")) + datos
+    version = b"v4.0.30319\x00\x00"
+    cabecera = b"BSJB" + b"\x01\x00\x01\x00" + b"\x00" * 4 + len(version).to_bytes(4, "little") + version + b"\x00\x00" + (1).to_bytes(2, "little")
+    cabecera += (len(cabecera) + 12).to_bytes(4, "little") + len(monton).to_bytes(4, "little") + b"#US\x00"
+    return cabecera + monton
+
+
+# Claves como las de los binders: una cadena cualquiera del programa, a veces no ASCII
+CLAVES_RC4 = ["的毒女品您妓妓爱女和", "D495560961CCCFE0", "Gracias por instalar", "ЖЗИЙКЛ", "k3y"]
+
+
 def casos(legitimos, catalogo, muestras, por_tecnica, semilla=2026):
     azar = random.Random(semilla)
     def dos():
@@ -139,6 +158,15 @@ def casos(legitimos, catalogo, muestras, por_tecnica, semilla=2026):
         salida.append({"tecnica": "catalogo", "legitimo": legit, "malware": [sha1, sha2], "montado": m1 + legit["datos"] + m2, "abrir": True})
     for sha, m in azar.sample(muestras, min(por_tecnica, len(muestras))):
         salida.append({"tecnica": "control", "legitimo": None, "malware": [sha], "montado": m, "abrir": True})
+    # binder-rc4 (2026-11-20) con su propio azar: los casos de las demás técnicas siguen siendo los mismos que antes
+    azar = random.Random(semilla + 1)
+    for legit in azar.sample(legitimos, min(por_tecnica, len(legitimos))):
+        (sha1, m1), (sha2, m2) = azar.sample(muestras, 2)
+        clave = azar.choice(CLAVES_RC4)
+        metodo, cifrar, codificada = azar.choice([("rc4", incrustados._rc4, clave.encode()), ("xor", incrustados._xor, clave.encode("utf-16-le"))])
+        cadenas = ["%TEMP%", clave, f"{metodo}:" + base64.b64encode(cifrar(codificada, legit["datos"])).decode(),
+                   f"{metodo}:" + base64.b64encode(cifrar(codificada, m2)).decode()]
+        salida.append({"tecnica": "binder-rc4", "legitimo": legit, "malware": [sha1, sha2], "montado": m1 + metadatos(*cadenas), "abrir": True})
     return salida
 
 

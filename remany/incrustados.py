@@ -1,5 +1,6 @@
 """Los ejecutables de Windows (PE) que un ejecutable lleva dentro a la vista, sin cifrar ni comprimir: en un recurso, en una sección o pegados detrás;
-y los que lleva en base64 (codificados), como texto o como cadena de .NET (UTF-16), que es como los guardan muchos «binders» hechos en .NET.
+y los que lleva en base64 (codificados), como texto o como cadena de .NET (UTF-16), que es como los guardan muchos «binders» hechos en .NET; y, en un
+programa .NET, los que lleva en base64 cifrados con RC4 o XOR con una clave que es otra de sus cadenas (cifrados).
 
 Un «lanzador» que suelta otros programas (un instalador casero, un programa legítimo al que le han pegado otro) los suele llevar así. Encontrarlos permite
 medir cada uno por separado (su firma, su huella en las listas) y quedarse solo con los que firmó su fabricante. No se ejecuta nada: es leer bytes.
@@ -16,6 +17,10 @@ RECURSOS = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]
 # Un PE en base64 empieza por «TV» (de «MZ») y una de estas letras según el byte que sigue; 200 caracteres son 150 bytes: menos no es un PE entero
 BASE64 = re.compile(rb"TV[opqr][A-Za-z0-9+/]{200,}={0,2}")
 BASE64_UTF16 = re.compile(rb"T\x00V\x00[opqr]\x00(?:[A-Za-z0-9+/]\x00){200,}(?:=\x00){0,2}")
+# Una carga cifrada en una cadena de .NET: base64 de 200 caracteres o más, con una etiqueta corta delante o no («rc4:...», medido en un MarsStealer)
+CARGA = re.compile(r"(?:\w{1,8}[:|])?([A-Za-z0-9+/]{200,}={0,2})", re.A)
+# ponytail: claves que se prueban como mucho (las cadenas cortas del programa); un binder con más cadenas no se mira entero
+TOPE_CLAVES = 4000
 
 
 def _numero(datos, pos, bytes_):
@@ -109,6 +114,96 @@ def buscar(datos):
             lugar = "pegado" if pos >= detras else "seccion"
         encontrados.append((f"{lugar}-0x{pos:08x}.{_extension(datos, pos)}", pos, fin))
         pos = fin
+    return encontrados
+
+
+def _cadenas_net(datos):
+    """Las cadenas del monton #US de un programa .NET (las de «ldstr»), en orden; [] si no es .NET. Se lee la raíz de los metadatos («BSJB») a mano."""
+    raiz = datos.find(b"BSJB")
+    while raiz != -1:
+        try:
+            pos = raiz + 16 + _numero(datos, raiz + 12, 4)  # tras la versión: 2 bytes de marcas y 2 con cuántos flujos hay
+            cuantos, pos = _numero(datos, pos + 2, 2), pos + 4
+            for _ in range(cuantos):
+                desde, tamano = _numero(datos, pos, 4), _numero(datos, pos + 4, 4)
+                nombre = datos[pos + 8:datos.index(b"\x00", pos + 8)]
+                pos += 8 + (len(nombre) // 4 + 1) * 4
+                if nombre == b"#US":
+                    return _blobs(datos[raiz + desde:raiz + desde + tamano])
+        except ValueError:
+            pass
+        raiz = datos.find(b"BSJB", raiz + 4)
+    return []
+
+
+def _blobs(monton):
+    """Las cadenas de un monton #US: cada una es su largo (comprimido, ECMA-335 II.24.2.4), el texto en UTF-16 y un byte de marca al final."""
+    cadenas, pos = [], 1
+    while pos < len(monton):
+        b = monton[pos]
+        if b & 0x80 == 0:
+            largo, pos = b, pos + 1
+        elif b & 0xC0 == 0x80:
+            largo, pos = ((b & 0x3F) << 8) | monton[pos + 1], pos + 2
+        else:
+            largo, pos = int.from_bytes(monton[pos:pos + 4], "big") & 0x1FFFFFFF, pos + 4
+        if largo > 1:
+            cadenas.append(monton[pos:pos + largo - 1].decode("utf-16-le", "replace"))
+        pos += largo
+    return cadenas
+
+
+def _rc4(clave, datos):
+    s, j = list(range(256)), 0
+    for i in range(256):
+        j = (j + s[i] + clave[i % len(clave)]) & 255
+        s[i], s[j] = s[j], s[i]
+    salida, i, j = bytearray(len(datos)), 0, 0
+    for n, byte in enumerate(datos):
+        i = (i + 1) & 255
+        j = (j + s[i]) & 255
+        s[i], s[j] = s[j], s[i]
+        salida[n] = byte ^ s[(s[i] + s[j]) & 255]
+    return bytes(salida)
+
+
+def _xor(clave, datos):
+    return bytes(b ^ clave[n % len(clave)] for n, b in enumerate(datos))
+
+
+def cifrados(datos):
+    """[(nombre, bytes)] de los ejecutables que un programa .NET lleva en una de sus cadenas, en base64 y cifrados con RC4 o XOR, cuando la clave es otra de
+    sus cadenas (en UTF-8 o UTF-16): así los guardan binders como el de un MarsStealer (2026-11-20: «rc4:» + base64, y la clave, una cadena en chino).
+
+    No se lee el código del programa: se prueba cada cadena corta como clave contra cada carga, y solo cuenta lo que, descifrado, es un PE entero. Una
+    clave derivada (AES con PBKDF2 y una sal, p. ej.) no sale: eso es ingeniería inversa, la rama B. El nombre dice la posición de la carga entre las cadenas.
+    """
+    cadenas = _cadenas_net(datos)
+    claves = list(dict.fromkeys(c.encode(cod, "surrogatepass") for c in cadenas if 0 < len(c) <= 256 for cod in ("utf-8", "utf-16-le")))[:TOPE_CLAVES]
+    encontrados = []
+    for n, cadena in enumerate(cadenas):
+        carga = CARGA.fullmatch(cadena) if len(cadena) >= 200 else None
+        if not carga or len(encontrados) >= TOPE:
+            continue
+        texto = carga.group(1)
+        try:
+            cifrado = base64.b64decode(texto + "=" * (-len(texto) % 4))
+        except binascii.Error:
+            continue
+        if cifrado[:2] == b"MZ":  # en claro: lo cuenta codificados()
+            continue
+        for clave in claves:
+            for metodo, descifrar in (("rc4", _rc4), ("xor", _xor)):
+                if descifrar(clave, cifrado[:2]) != b"MZ":
+                    continue
+                claro = descifrar(clave, cifrado)
+                fin = _fin(claro, 0, len(claro))
+                if fin:
+                    encontrados.append((f"{metodo}-cadena{n}.{_extension(claro, 0)}", claro[:fin]))
+                    break
+            else:
+                continue
+            break
     return encontrados
 
 

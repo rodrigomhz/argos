@@ -1,7 +1,8 @@
 """Abrir un instalador (NSIS, autoextraíble de 7-Zip, WinRAR o zip, cabinet) con el 7-Zip instalado en el equipo, para «remany recompone --abrir».
 
 7-Zip abre cualquier ejecutable como tipo «PE» (sus secciones) y, si reconoce dentro un instalador, encadena: «PE -> Nsis». Por eso se mira el ÚLTIMO
-«Type =» de la cabecera de «7z l -slt»: solo si es uno de TIPOS el ejecutable es un instalador. Inno Setup no lo abre 7-Zip (haría falta innoextract).
+«Type =» de la cabecera de «7z l -slt»: solo si es uno de TIPOS el ejecutable es un instalador. Inno Setup no lo abre 7-Zip: lo abre innoextract, que baja
+«remany actualiza» (la 1.9 sabe hasta Inno Setup 6.1; uno más nuevo sale como error con lo que diga innoextract).
 """
 import io
 import os
@@ -67,36 +68,22 @@ def _zip_pegado(datos):
     return ("zip", ejecutables, [n for n, d in contenido if not _es_pe(d)]) if ejecutables else None
 
 
-def abrir(datos, nombre):
-    """(tipo, [(ruta dentro, bytes)] de los ejecutables (PE) que lleva, [rutas del resto]) si 7-Zip lo abre como instalador; None si no es un ejecutable,
-    no es un instalador o no hay 7-Zip. ErrorInstalador si lo es pero no se pudo abrir.
+# La marca que deja Inno Setup en su instalador: «Inno Setup Setup Data (6.1.0)»
+INNO = re.compile(rb"Inno Setup Setup Data \(([\d.]+)\)")
 
-    Necesita el instalador en el disco: va a la copia temporal del análisis (estatico.copia_temporal: la misma puerta de Defender, y su carpeta se borra
-    siempre), y lo de dentro se saca en esa misma carpeta, se lee a memoria y se borra con ella.
-    """
-    if not _es_pe(datos):
-        return None
-    pegado = _zip_pegado(datos)
-    if pegado:
-        return pegado
-    if siete() is None:
-        return None
+
+def _sacar(datos, nombre, tipo, orden):
+    """Saca lo que lleva el instalador con orden(ruta, destino) → (código, salida, errores) en la copia temporal del análisis, y lo lee a memoria."""
     try:
         with estatico.copia_temporal(datos, nombre) as ruta:
-            codigo, salida, _ = _orden("l", "-slt", SIN_CLAVE, "--", str(ruta))  # uno cifrado falla en vez de preguntar
-            cabecera, _, lista = salida.partition("\n----------\n")
-            tipos = re.findall(r"^Type = (.+)$", cabecera, re.M)
-            if codigo != 0 or not tipos or tipos[-1] not in TIPOS:
-                return None
-            total = sum(int(n) for n in re.findall(r"^Size = (\d+)$", lista, re.M))
-            if total > LIMITE:
-                raise ErrorInstalador(f"el instalador ({tipos[-1]}) diría que lleva {total} bytes, más del tope de {LIMITE}: no se abre")
             destino = ruta.parent / "dentro"
-            # -aou: dos ficheros con el mismo nombre (NSIS los repite) no se pisan; 7-Zip ya quita «..» y unidades de las rutas al sacarlos
-            codigo, salida, errores = _orden("x", "-y", "-aou", SIN_CLAVE, f"-o{destino}", "--", str(ruta))
+            codigo, salida, errores = orden(ruta, destino)
             if codigo != 0:
                 ultima = " ".join((errores or salida).strip().splitlines()[-1:])
-                raise ErrorInstalador(f"7-Zip no pudo sacar lo que lleva el instalador ({tipos[-1]}): código {codigo}: {ultima}")
+                if not destino.is_dir() or not any(p.is_file() for p in destino.rglob("*")):
+                    raise ErrorInstalador(f"no se pudo sacar lo que lleva el instalador ({tipo}): código {codigo}: {ultima}")
+                # Sacó algo y falló en uno (innoextract con un Inno Setup viejo, Defender que bloquea un fichero): vale lo sacado, y el tipo lo dice
+                tipo = f"{tipo} (a medias: {ultima})"
             ejecutables, resto = [], []
             for fichero in sorted(p for p in destino.rglob("*") if p.is_file()):
                 dentro = fichero.relative_to(destino).as_posix()
@@ -109,6 +96,49 @@ def abrir(datos, nombre):
                     ejecutables.append((dentro, contenido))
                 else:
                     resto.append(dentro)
-            return tipos[-1], ejecutables, resto
+            return tipo, ejecutables, resto
     except estatico.SinCopia as error:
         raise ErrorInstalador(f"no se puede comprobar si es un instalador: {error.motivo}") from None
+
+
+def _innoextract(ruta, destino):
+    # --silent: sin barra de progreso; -d: la carpeta de salida (innoextract ya quita «..» de las rutas); ESPERA como con 7-Zip
+    try:
+        return herramientas._lanzar([herramientas.ruta("innoextract"), "--silent", "--extract", "-d", str(destino), "--", str(ruta)], ESPERA)
+    except subprocess.TimeoutExpired:
+        raise ErrorInstalador(f"innoextract tardó más de {ESPERA} s") from None
+    except OSError as error:
+        raise ErrorInstalador(f"no se pudo lanzar innoextract: {error}") from None
+
+
+def abrir(datos, nombre):
+    """(tipo, [(ruta dentro, bytes)] de los ejecutables (PE) que lleva, [rutas del resto]) si 7-Zip lo abre como instalador; None si no es un ejecutable,
+    no es un instalador o falta la herramienta que lo abre (7-Zip, o innoextract para Inno Setup). ErrorInstalador si lo es pero no se pudo abrir.
+
+    Necesita el instalador en el disco: va a la copia temporal del análisis (estatico.copia_temporal: la misma puerta de Defender, y su carpeta se borra
+    siempre), y lo de dentro se saca en esa misma carpeta, se lee a memoria y se borra con ella.
+    """
+    if not _es_pe(datos):
+        return None
+    pegado = _zip_pegado(datos)
+    if pegado:
+        return pegado
+    inno = INNO.search(datos)
+    if inno and herramientas.ruta("innoextract"):
+        return _sacar(datos, nombre, f"Inno Setup {inno.group(1).decode()}", _innoextract)
+    if siete() is None:
+        return None
+    try:
+        with estatico.copia_temporal(datos, nombre) as ruta:
+            codigo, salida, _ = _orden("l", "-slt", SIN_CLAVE, "--", str(ruta))  # uno cifrado falla en vez de preguntar
+    except estatico.SinCopia as error:
+        raise ErrorInstalador(f"no se puede comprobar si es un instalador: {error.motivo}") from None
+    cabecera, _, lista = salida.partition("\n----------\n")
+    tipos = re.findall(r"^Type = (.+)$", cabecera, re.M)
+    if codigo != 0 or not tipos or tipos[-1] not in TIPOS:
+        return None
+    total = sum(int(n) for n in re.findall(r"^Size = (\d+)$", lista, re.M))
+    if total > LIMITE:
+        raise ErrorInstalador(f"el instalador ({tipos[-1]}) diría que lleva {total} bytes, más del tope de {LIMITE}: no se abre")
+    # -aou: dos ficheros con el mismo nombre (NSIS los repite) no se pisan; 7-Zip ya quita «..» y unidades de las rutas al sacarlos
+    return _sacar(datos, nombre, tipos[-1], lambda ruta, destino: _orden("x", "-y", "-aou", SIN_CLAVE, f"-o{destino}", "--", str(ruta)))

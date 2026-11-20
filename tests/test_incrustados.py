@@ -98,4 +98,31 @@ try:
 finally:
     incrustados._recursos = de_verdad
 
+# Cargas cifradas en un binder .NET: unos metadatos de mentira (raíz «BSJB» con un solo flujo, #US) detrás del lanzador, con la clave en una cadena y la
+# carga en otra («rc4:» + base64, como el MarsStealer del 2026-11-20). Con RC4 y con XOR, y la clave en UTF-8 (no ASCII) y en UTF-16
+import base64
+
+
+def metadatos(*cadenas):
+    monton = b"\x00"
+    for c in cadenas:
+        datos = c.encode("utf-16-le") + b"\x00"
+        n = len(datos)
+        monton += (bytes([n]) if n < 0x80 else (0x8000 | n).to_bytes(2, "big") if n < 0x4000 else (0xC0000000 | n).to_bytes(4, "big")) + datos
+    version = b"v4.0.30319\x00\x00"
+    cabecera = b"BSJB" + b"\x01\x00\x01\x00" + b"\x00" * 4 + len(version).to_bytes(4, "little") + version + b"\x00\x00" + (1).to_bytes(2, "little")
+    cabecera += (len(cabecera) + 12).to_bytes(4, "little") + len(monton).to_bytes(4, "little") + b"#US\x00"
+    return cabecera + monton
+
+
+clave = "的毒女品"
+for metodo, cifrar, codificada in (("rc4", incrustados._rc4, clave.encode()), ("xor", incrustados._xor, clave.encode("utf-16-le"))):
+    carga = base64.b64encode(cifrar(codificada, firmado)).decode()
+    binder = solo_programa + metadatos("%TEMP%", clave, f"{metodo}:{carga}", "otra")
+    assert incrustados._cadenas_net(binder) == ["%TEMP%", clave, f"{metodo}:{carga}", "otra"]
+    assert incrustados.cifrados(binder) == [(f"{metodo}-cadena2.exe", firmado)], metodo
+    # Sin la clave entre las cadenas no sale nada (no se adivina), y lo que no es .NET tampoco
+    assert incrustados.cifrados(solo_programa + metadatos("%TEMP%", f"{metodo}:{carga}")) == [], metodo
+assert incrustados.cifrados(lanzador) == [] and incrustados.cifrados(b"BSJB roto") == []
+
 print("OK")

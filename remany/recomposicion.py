@@ -193,7 +193,7 @@ def _decidir(nombre, antes, quitado):
         sin_macros, final, motivo = documento
         return ("conservado", antes, motivo, nombre) if sin_macros is None else ("desarmado", sin_macros, motivo, final)
     recortado, motivo = recortar_firma(antes)
-    dentro = len(incrustados.buscar(antes)) + len(incrustados.codificados(antes))
+    dentro = len(incrustados.buscar(antes)) + len(incrustados.codificados(antes)) + len(incrustados.cifrados(antes))
     if dentro:
         motivo += f"; lleva dentro {dentro} ejecutable{'s' if dentro > 1 else ''} a la vista o en base64: «remany recompone --abrir» los recompone por separado"
     return ("conservado", antes, motivo, nombre) if recortado is None else ("recortado", recortado, motivo, nombre)
@@ -298,7 +298,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
                 raise AbrirNoAplica(f"con --clave, --abrir necesita un zip con un solo fichero (el ejecutable); este lleva {len(contenido)}",
                                     f"el zip lleva {len(contenido)} ficheros, y se abre un ejecutable cada vez")
             nombre_entrada, entero = contenido[0]
-        dentro, codificados = incrustados.buscar(entero), incrustados.codificados(entero)
+        dentro, codificados = incrustados.buscar(entero), incrustados.codificados(entero) + incrustados.cifrados(entero)
         # Un instalador (NSIS, autoextraíble de 7-Zip o WinRAR, cabinet) se abre con 7-Zip: lo que instala va comprimido y no se ve a la vista.
         # Si 7-Zip lo reconoce pero no puede abrirlo, se sigue con lo que se vea a la vista, y el motivo del envoltorio lo cuenta
         try:
@@ -309,7 +309,8 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
                 raise ErrorRecomposicion(str(error)) from None
         if instalador and instalador[1]:  # sin ejecutables no cuenta como instalador: p. ej. un lanzador con un zip de scripts pegado (el remany.exe de pip)
             tipo, ejecutables, resto = instalador
-            nota_envoltorio = f"; instalador {tipo} abierto{' con 7-Zip' if tipo != 'zip' else ''}: {len(ejecutables)} ejecutables" + (
+            con = "" if tipo == "zip" else " con innoextract" if tipo.startswith("Inno Setup") else " con 7-Zip"
+            nota_envoltorio = f"; instalador {tipo} abierto{con}: {len(ejecutables)} ejecutables" + (
                 f" y {len(resto)} ficheros más que no son ejecutables y no se conservan" if resto else "")
             # El primero es el propio fichero, el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
         a_la_vista = [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro] + codificados
@@ -325,7 +326,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
             piezas = [(nombre_entrada, entero)] + unicos
         else:
             raise AbrirNoAplica("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
-                                     "(los instaladores Inno Setup aún no se abren, y los demás necesitan 7-Zip instalado)",
+                                     "(los instaladores Inno Setup necesitan innoextract, que baja «remany actualiza», y los demás 7-Zip instalado)",
                                 "no se ve ningún ejecutable dentro (o no es un ejecutable, o lo que lleva va comprimido o cifrado)")
     elif suelto:
         # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de remAny (--clave es obligatoria para abrir paquetes).
