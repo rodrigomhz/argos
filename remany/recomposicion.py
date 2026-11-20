@@ -35,7 +35,12 @@ class ErrorRecomposicion(Exception):
 
 class AbrirNoAplica(ErrorRecomposicion):
     """«abrir» no tiene sentido con esta entrada (un zip con varios ficheros, o algo sin ejecutables dentro): la ventana, que lo marca por defecto, recompone
-    entonces sin abrir y lo dice; la terminal lo enseña como error, porque ahí se pidió a propósito."""
+    entonces sin abrir y lo dice con `corto` (en palabras de la ventana, sin las opciones de la terminal); la terminal enseña el mensaje entero como error,
+    porque ahí se pidió a propósito."""
+
+    def __init__(self, mensaje, corto):
+        super().__init__(mensaje)
+        self.corto = corto
 
 
 def _limpia(zona):
@@ -290,7 +295,8 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
             except analisis.ErrorAnalisis as error:
                 raise ErrorRecomposicion(str(error)) from None
             if len(contenido) != 1:
-                raise AbrirNoAplica(f"con --clave, --abrir necesita un zip con un solo fichero (el ejecutable); este lleva {len(contenido)}")
+                raise AbrirNoAplica(f"con --clave, --abrir necesita un zip con un solo fichero (el ejecutable); este lleva {len(contenido)}",
+                                    f"el zip lleva {len(contenido)} ficheros, y se abre un ejecutable cada vez")
             nombre_entrada, entero = contenido[0]
         dentro, codificados = incrustados.buscar(entero), incrustados.codificados(entero)
         # Un instalador (NSIS, autoextraíble de 7-Zip o WinRAR, cabinet) se abre con 7-Zip: lo que instala va comprimido y no se ve a la vista.
@@ -319,7 +325,8 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
             piezas = [(nombre_entrada, entero)] + unicos
         else:
             raise AbrirNoAplica("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
-                                     "(los instaladores Inno Setup aún no se abren, y los demás necesitan 7-Zip instalado)")
+                                     "(los instaladores Inno Setup aún no se abren, y los demás necesitan 7-Zip instalado)",
+                                "no se ve ningún ejecutable dentro (o no es un ejecutable, o lo que lleva va comprimido o cifrado)")
     elif suelto:
         # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de remAny (--clave es obligatoria para abrir paquetes).
         # Tampoco se abren los instaladores autoextraíbles (NSIS, Inno): en v1 son un solo componente. Y el fichero entero va a memoria, como en «estatico»

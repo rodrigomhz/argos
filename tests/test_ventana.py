@@ -1628,14 +1628,14 @@ try:
     def propuesta_sin_abrir(ruta, clave, sin_red, abrir=False):
         abiertas.append(abrir)
         if abrir:
-            raise recomposicion.AbrirNoAplica("necesita un zip con un solo fichero")
+            raise recomposicion.AbrirNoAplica("con --clave, --abrir necesita un zip con un solo fichero", "el zip lleva 2 ficheros")
         return propuesta
 
     with mock.patch.object(recomposicion, "propuesta", propuesta_sin_abrir):
         assert p6.recomponer("", True, None, True, True) == {"ok": True}
         p6._hilo.join(10)
     final = w6.mensajes()[-1]
-    assert abiertas == [True, False] and final["fase"] == "fin" and "no aplica aquí (necesita un zip con un solo fichero)" in final["resultado"]["sin_abrir"], final
+    assert abiertas == [True, False] and final["fase"] == "fin" and final["resultado"]["sin_abrir"] == "«Abrir el ejecutable» no aplica aquí: el zip lleva 2 ficheros. Se ha tratado el fichero tal cual.", final
     abiertas.clear()
     with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False: abiertas.append(abrir) or (_ for _ in ()).throw(recomposicion.ErrorRecomposicion("contraseña incorrecta"))):
         assert p6.recomponer("", True, None, True, True) == {"ok": True}

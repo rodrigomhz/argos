@@ -757,7 +757,7 @@ class Puente:
             except recomposicion.AbrirNoAplica as error:
                 if not abrir:
                     raise
-                resultado = {**hacer(False), "sin_abrir": f"«Abrir el ejecutable» no aplica aquí ({error}): se ha tratado el fichero tal cual"}
+                resultado = {**hacer(False), "sin_abrir": f"«Abrir el ejecutable» no aplica aquí: {error.corto}. Se ha tratado el fichero tal cual."}
             if quitar is not None:
                 if resultado.get("salidas"):
                     self._ultima_salida = resultado["salidas"][0]
