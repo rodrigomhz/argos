@@ -619,6 +619,24 @@
           <legend>Veredicto</legend>
           <p>Lo dan reglas explícitas que combinan todas las capas, cada una con su prueba; nunca una IA. «Sin indicios» no es «seguro»: solo dice que ninguna regla encontró nada en lo que se pudo comprobar.</p>
         </fieldset>
+        <fieldset>
+          <legend>Mapa de conexiones</legend>
+          <ul>
+            <li><strong>Columnas</strong>: a la izquierda los procesos de la muestra (su árbol: quién lanzó a quién), en medio los procesos de Windows que tocó y a la derecha los servidores que intentó contactar.</li>
+            <li><strong>Cada caja</strong> dice su papel: «Proceso principal: la muestra», «Soltado en %Temp%» (un fichero que la muestra dejó y ejecutó), «Lanzado por X», «Inyectado por la muestra», «Servidor contactado».</li>
+            <li><strong>Iconos</strong>: la diana es la muestra; la ventana, otro proceso; el globo, un servidor. El «!» y el color dicen el riesgo: rojo malicioso, ámbar sospechoso, gris sin datos.</li>
+            <li><strong>Flechas</strong>: lanza (gris), inyección (roja discontinua), indicio (punteada) y conexión (del color del servidor).</li>
+          </ul>
+        </fieldset>
+        <fieldset>
+          <legend>Recomponer</legend>
+          <ul>
+            <li><strong>Qué hace</strong>: saca de un fichero lo que no es malware y escribe una copia sin lo demás. Sirve para instaladores y «binders» que esconden un programa legítimo; de un malware puro no hay nada que salvar.</li>
+            <li><strong>«Abrir el ejecutable»</strong>: busca dentro los programas que lleva (a la vista, en base64, en un zip pegado o en un instalador NSIS, 7z o RAR). El envoltorio nunca se conserva.</li>
+            <li><strong>«Solo lo verificado»</strong>: se queda solo con lo que firmó su fabricante, idéntico byte a byte. Verificado quiere decir íntegro, no seguro: un malware firmado con un certificado robado lo paran las consultas en línea, no la firma.</li>
+            <li><strong>Dónde queda</strong>: en el Escritorio, o en la carpeta que elijas con «Cambiar…»; al lado, un .json con lo que se quitó y por qué. No cambia el veredicto del análisis.</li>
+          </ul>
+        </fieldset>
       </div>
       <div id="panel-analizar" role="tabpanel" aria-labelledby="modo-analizar">
         <fieldset id="avance" hidden>
