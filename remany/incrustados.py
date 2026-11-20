@@ -16,7 +16,9 @@ TOPE = 500  # ejecutables de dentro que se listan: un instalador de verdad lleva
 RECURSOS = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]
 # Un PE en base64 empieza por «TV» (de «MZ») y una de estas letras según el byte que sigue; 200 caracteres son 150 bytes: menos no es un PE entero
 BASE64 = re.compile(rb"TV[opqr][A-Za-z0-9+/]{200,}={0,2}")
-BASE64_UTF16 = re.compile(rb"T\x00V\x00[opqr]\x00(?:[A-Za-z0-9+/]\x00){200,}(?:=\x00){0,2}")
+# En UTF-16 va una clase de caracteres y no «(?:[A-Za-z0-9+/]\x00){200,}»: un grupo repetido le cuesta a `re` memoria por cada vuelta (medido el
+# 2026-11-20: 76 MB de texto, 4,9 GB de pico y MemoryError en el Espacio aislado; con la clase, 160 MB y 0,2 s). codificados() corta donde deja de ser UTF-16
+BASE64_UTF16 = re.compile(rb"T\x00V\x00[opqr]\x00[A-Za-z0-9+/=\x00]{400,}")
 # Una carga cifrada en una cadena de .NET: base64 de 200 caracteres o más, con una etiqueta corta delante o no («rc4:...», medido en un MarsStealer)
 CARGA = re.compile(r"(?:\w{1,8}[:|])?([A-Za-z0-9+/]{200,}={0,2})", re.A)
 # ponytail: claves que se prueban como mucho (las cadenas cortas del programa); un binder con más cadenas no se mira entero
@@ -216,7 +218,12 @@ def codificados(datos):
         for trozo in patron.finditer(datos):
             if len(encontrados) >= TOPE:
                 return encontrados
-            texto = trozo.group()[::paso]
+            texto = trozo.group()
+            if paso == 2:  # la clase deja pasar ceros en cualquier sitio: el texto acaba donde deja de ser «letra, cero»
+                pares, impares = texto[0::2], texto[1::2]
+                fin_texto = pares.find(b"\x00")
+                texto = pares[:min(fin_texto if fin_texto != -1 else len(pares), len(impares) - len(impares.lstrip(b"\x00")))]
+                texto = re.match(rb"[A-Za-z0-9+/]*={0,2}", texto).group()
             try:
                 decodificado = base64.b64decode(texto + b"=" * (-len(texto) % 4))
             except binascii.Error:
