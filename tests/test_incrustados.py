@@ -124,5 +124,10 @@ for metodo, cifrar, codificada in (("rc4", incrustados._rc4, clave.encode()), ("
     # Sin la clave entre las cadenas no sale nada (no se adivina), y lo que no es .NET tampoco
     assert incrustados.cifrados(solo_programa + metadatos("%TEMP%", f"{metodo}:{carga}")) == [], metodo
 assert incrustados.cifrados(lanzador) == [] and incrustados.cifrados(b"BSJB roto") == []
+# Detrás de otro programa .NET (con sus propios metadatos delante): se leen las cadenas de todas las raíces, no solo las de la primera
+carga = base64.b64encode(incrustados._rc4(clave.encode(), firmado)).decode()
+binder = solo_programa + metadatos("del stub", "otra cadena") + b"\x00" * 64 + metadatos(clave, f"rc4:{carga}")
+assert incrustados._cadenas_net(binder) == ["del stub", "otra cadena", clave, f"rc4:{carga}"]
+assert incrustados.cifrados(binder) == [("rc4-cadena3.exe", firmado)]
 
 print("OK")

@@ -121,21 +121,24 @@ def buscar(datos):
 
 def _cadenas_net(datos):
     """Las cadenas del monton #US de un programa .NET (las de «ldstr»), en orden; [] si no es .NET. Se lee la raíz de los metadatos («BSJB») a mano."""
-    raiz = datos.find(b"BSJB")
+    # De TODAS las raíces, no solo la primera: un binder que va detrás de otro programa .NET (o lleva uno dentro) tiene la suya más adelante
+    # (2026-11-20: 3 casos del banco con un stub .NET daban «no se ve ningún ejecutable dentro» por leer solo los metadatos del stub)
+    cadenas, raiz = [], datos.find(b"BSJB")
     while raiz != -1:
         try:
             pos = raiz + 16 + _numero(datos, raiz + 12, 4)  # tras la versión: 2 bytes de marcas y 2 con cuántos flujos hay
             cuantos, pos = _numero(datos, pos + 2, 2), pos + 4
-            for _ in range(cuantos):
+            for _ in range(min(cuantos, 8)):  # unos metadatos de verdad llevan 5 o 6 flujos: un número mayor es basura que se parece a «BSJB»
                 desde, tamano = _numero(datos, pos, 4), _numero(datos, pos + 4, 4)
                 nombre = datos[pos + 8:datos.index(b"\x00", pos + 8)]
                 pos += 8 + (len(nombre) // 4 + 1) * 4
                 if nombre == b"#US":
-                    return _blobs(datos[raiz + desde:raiz + desde + tamano])
+                    cadenas += _blobs(datos[raiz + desde:raiz + desde + tamano])
+                    break
         except ValueError:
             pass
         raiz = datos.find(b"BSJB", raiz + 4)
-    return []
+    return cadenas
 
 
 def _blobs(monton):
