@@ -10,6 +10,7 @@ mismo script). La carpeta de entrada lleva config.json y el zip CIFRADO (solo le
 ETW (el seguimiento de eventos que trae Windows) graba lo que Process Monitor no ve con la red apagada: las consultas DNS y los intentos de conexión
 (medido: solo ETW los ve, aunque fallen al instante), y los hilos remotos y las aperturas de procesos que delatan una inyección.
 """
+import hashlib
 import io
 import json
 import os
@@ -31,12 +32,25 @@ MARGEN_NORIBEN = 240  # s por encima de esa cuenta: pararlo, convertir el PML a 
 # Lo que se hace con cada clave de config.json (si falta o no es de ese tipo, se dice antes de empezar y no a mitad de la ejecución).
 # clave puede ser null: la muestra no es un zip con contraseña y se copia tal cual en vez de descomprimirse
 CLAVES = {"muestra": str, "clave": (str, type(None)), "tiempo": int, "herramientas": str, "trabajo": str, "desechable": bool}
+# «argumentos» (opcional, rama B): lo que se pasa a la muestra al lanzarla, p. ej. el modo silencioso de un instalador. Va dentro de un .cmd, así que solo se
+# admiten opciones sencillas («/VERYSILENT», «-s»): nada que cmd pueda interpretar
+ARGUMENTO = re.compile(r"[/-][A-Za-z0-9_-]{1,40}")
 MOTORES = ("noriben", "capesolo")  # «motor» (opcional, por defecto noriben): capesolo solo en la instantánea de la VM que lo tiene instalado (vm.preparar_capesolo)
 # CAPEsolo (CAPESandbox/CAPEsolo, sin licencia declarada: lo baja el usuario si lo acepta) en su modo sin interfaz. Copia la muestra a su carpeta, la lanza y deja ahí report.json
 CAPESOLO = Path(r"C:\Python312\Scripts\CAPEsolo.exe")
 INFORME_CAPESOLO = Path(r"C:\Users\Public\CAPEsolo\analysis\report.json")
 MARGEN_CAPESOLO = 600  # s por encima del tiempo pedido: CAPEsolo procesa al acabar (medido: 98 s en total con notepad.exe y 60 s)
 TOPE_CAPESOLO = 2000  # entradas de cada lista que se guardan de su informe; sus llamadas a la API (calls) no se guardan: son la parte grande
+
+# Rama B (recomponer ejecutando): con «recoger» en config.json, al acabar se guardan los ejecutables que aparecieron desde que arrancó la muestra (lo que
+# soltó o instaló) en resultados\soltados.zip, CIFRADO con CLAVE_SOLTADOS: el anfitrión los lee en memoria y verifica cada uno por la firma de su fabricante,
+# como la recomposición estática. Bajo Windows solo se mira Windows\Temp: el resto lo escriben Process Monitor y el propio Windows, y un instalador
+# legítimo deja lo suyo en Program Files, ProgramData o el perfil del usuario
+CLAVE_SOLTADOS = b"infected"
+TOPE_SOLTADOS = 300  # ejecutables que se guardan como mucho
+TOPE_BYTES_SOLTADOS = 1024 ** 3  # entre todos
+TOPE_SOLTADO = 512 * 1024 ** 2  # cada uno
+TOPE_SEGUNDOS_RECOGER = 300  # ponytail: recorrer Program Files del Espacio aislado (el del anfitrión, en solo lectura) es lo lento; sin medir
 
 # ETW: sesión de logman con estos 4 proveedores (fichero -pf: «logman create trace» solo admite un -p) y palabra clave 0x30 en Kernel-Process (proceso e hilo)
 PROVEEDORES_ETW = (
@@ -99,6 +113,9 @@ def leer_config(entrada):
         if clave not in config or not isinstance(config[clave], tipos):  # config.get daría None a una clave que falta, y «clave» admite None
             nombres = " o ".join(t.__name__ for t in (tipos if isinstance(tipos, tuple) else (tipos,)))
             raise Fallo(f"config.json: falta «{clave}» o no es de tipo {nombres}")
+    argumentos = config.get("argumentos", [])
+    if not isinstance(argumentos, list) or len(argumentos) > 8 or not all(isinstance(a, str) and ARGUMENTO.fullmatch(a) for a in argumentos):
+        raise Fallo("config.json: «argumentos» tiene que ser una lista de opciones sencillas (/OPCION o -opcion)")
     if config.get("motor", "noriben") not in MOTORES:
         raise Fallo(f"config.json: «motor» tiene que ser {' o '.join(MOTORES)}")
     return config
@@ -147,6 +164,69 @@ def aceptar_eula():
         winreg.SetValueEx(clave, "EulaAccepted", 0, winreg.REG_DWORD, 1)
 
 
+def raices_soltados():
+    """Las carpetas donde se busca lo soltado: el perfil, Public, ProgramData, Program Files (las dos) y Windows\\Temp."""
+    entorno = os.environ
+    raices = [entorno.get(n) for n in ("USERPROFILE", "PUBLIC", "ProgramData", "ProgramFiles", "ProgramFiles(x86)")]
+    raices.append(str(Path(entorno.get("SystemRoot", r"C:\Windows")) / "Temp"))
+    return [Path(r) for r in dict.fromkeys(raices) if r]
+
+
+def copia_de_windows(nombre, contenido, sistema=None):
+    """True si `contenido` es idéntico al fichero del mismo nombre en System32 o SysWOW64: una copia de Windows que la muestra dejó junto a sí (para cargar
+    la suya en su lugar, p. ej.). Está firmada por Microsoft y saldría «verificada», pero no es ningún programa recuperado."""
+    raiz = Path(sistema or os.environ.get("SystemRoot", r"C:\Windows"))
+    for carpeta in ("System32", "SysWOW64"):
+        original = raiz / carpeta / nombre
+        try:
+            if original.stat().st_size == len(contenido) and original.read_bytes() == contenido:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def recoger_soltados(inicio, excluir, ignorar, resultados, raices=None, sistema=None):
+    """Guarda en resultados\\soltados.zip (AES, CLAVE_SOLTADOS) los ejecutables (MZ) creados o cambiados desde `inicio` (time.time()) bajo `raices`, sin
+    entrar en las carpetas de `excluir` (las de remAny y sus herramientas) y sin los de huella en `ignorar` (la muestra misma). Dentro del zip, cada uno va
+    con su ruta sin la unidad. Se escribe aparte y se renombra: el anfitrión nunca lee uno a medias. Devuelve cuántos guardó."""
+    import pyzipper  # en la carpeta de herramientas, como para el zip de la muestra
+
+    fuera = [os.path.normcase(str(e)) for e in excluir]
+    vistos, total, guardados = set(ignorar), 0, 0
+    limite = time.monotonic() + TOPE_SEGUNDOS_RECOGER
+    temporal = resultados / "soltados.zip.tmp"
+    with pyzipper.AESZipFile(temporal, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as z:
+        z.setpassword(CLAVE_SOLTADOS)
+        for raiz in raices if raices is not None else raices_soltados():
+            for carpeta, subcarpetas, ficheros in os.walk(raiz):
+                actual = os.path.normcase(carpeta)
+                if any(actual == f or actual.startswith(f + os.sep) for f in fuera) or time.monotonic() > limite or guardados >= TOPE_SOLTADOS:
+                    subcarpetas.clear()
+                    continue
+                for nombre in ficheros:
+                    ruta = Path(carpeta) / nombre
+                    try:
+                        datos = ruta.stat()
+                        if max(datos.st_ctime, datos.st_mtime) < inicio or not 64 <= datos.st_size <= TOPE_SOLTADO:
+                            continue
+                        with ruta.open("rb") as f:
+                            if f.read(2) != b"MZ":
+                                continue
+                            contenido = b"MZ" + f.read()
+                    except OSError:  # Defender lo borró, o está abierto en exclusiva
+                        continue
+                    huella = hashlib.sha256(contenido).hexdigest()
+                    if huella in vistos or total + len(contenido) > TOPE_BYTES_SOLTADOS or guardados >= TOPE_SOLTADOS or copia_de_windows(nombre, contenido, sistema):
+                        continue
+                    vistos.add(huella)
+                    total += len(contenido)
+                    guardados += 1
+                    z.writestr(ruta.as_posix().split(":", 1)[-1].lstrip("/"), contenido)
+    os.replace(temporal, resultados / "soltados.zip")
+    return guardados
+
+
 def descomprimir(zip_cifrado, clave, destino):
     """Extrae el zip de la muestra (AES o ZipCrypto) a destino y devuelve la ruta de su único fichero."""
     import pyzipper
@@ -171,28 +251,28 @@ def copiar_muestra(fichero, destino):
     return Path(shutil.copyfile(fichero, destino / fichero.name))  # con su nombre: su extensión decide cómo la abre Windows
 
 
-def escribir_lanzador(trabajo, procmon, muestra):
+def escribir_lanzador(trabajo, procmon, muestra, argumentos=()):
     """Un .cmd que espera a que Process Monitor esté grabando y solo entonces lanza la muestra; es lo que se le da a Noriben en --cmd."""
     # Noriben lanza la muestra 3 s después de arrancar Procmon, y Procmon tarda más en empezar a grabar (medido en el Espacio aislado: ~6 s): una muestra
     # corta, como un .cmd que escribe un fichero, terminaba antes de que hubiera nada grabando y el informe salía sin ella. «procmon /WaitForIdle» espera
     # a la otra instancia, la que lanzó Noriben. De paso, el .cmd entrecomilla la ruta de la muestra, que --cmd de Noriben no admite con espacios
     ruta = trabajo / "lanza-muestra.cmd"
     # chcp 65001: cmd lee el .cmd en la página de códigos OEM y un nombre con tildes (UTF-8 aquí) saldría roto; % se duplica porque cmd lo expande
-    ruta.write_bytes(f'@echo off\r\nchcp 65001 > nul\r\n"{procmon}" /WaitForIdle\r\nstart "" /wait "{str(muestra).replace("%", "%%")}"\r\n'.encode("utf-8"))
+    ruta.write_bytes(f'@echo off\r\nchcp 65001 > nul\r\n"{procmon}" /WaitForIdle\r\nstart "" /wait "{str(muestra).replace("%", "%%")}"{"".join(" " + a for a in argumentos)}\r\n'.encode("utf-8"))
     # ponytail: Noriben parte --cmd con shlex sin comillas, así que la ruta de ESTE .cmd no puede llevar espacios (en el invitado es C:\remany-trabajo\...)
     if " " in str(ruta):
         raise Fallo(f"la carpeta de trabajo lleva espacios y Noriben no los admite: {trabajo}")
     return ruta
 
 
-def ejecutar_noriben(herramientas, muestra, tiempo, trabajo, salida):
+def ejecutar_noriben(herramientas, muestra, tiempo, trabajo, salida, argumentos=()):
     """Noriben lanza la muestra y deja a Process Monitor grabando; escribe sus informes en salida. Devuelve su código de salida."""
     noriben = next((herramientas / "noriben").rglob("Noriben.py"), None)
     procmon = next((herramientas / "procmon").rglob("Procmon.exe"), None)
     if noriben is None or procmon is None:
         raise Fallo("faltan Noriben o Process Monitor en la carpeta de herramientas")
     salida.mkdir()  # Noriben solo crea una carpeta de profundidad: la padre (trabajo) ya existe
-    lanzador = escribir_lanzador(trabajo, procmon, muestra)
+    lanzador = escribir_lanzador(trabajo, procmon, muestra, argumentos)
     marca(trabajo / "consola.txt", "Noriben lanzado")
     # La cuenta de Noriben empieza antes de que Procmon grabe: se le suma ARRANQUE_PROCMON para que la muestra tenga sus `tiempo` segundos
     espera = tiempo + ARRANQUE_PROCMON
@@ -479,17 +559,26 @@ def analizar(config, entrada, resultados):
     # Como el EULA de Procmon y el apagado, la sesión ETW (de toda la máquina) solo se abre en una máquina desechable: a mano en el anfitrión no se toca
     error_etw = iniciar_etw(trabajo) if config["desechable"] else "no se graba ETW fuera de una máquina desechable"
     marca(consola, "ETW iniciado" if error_etw is None else "ETW no iniciado")
+    inicio = time.time()  # lo soltado es lo que aparezca desde aquí (recoger_soltados)
     try:
         if capesolo:  # el mismo ETW y la misma red falsa alrededor; solo cambia quién ejecuta y vigila la muestra
             codigo = ejecutar_capesolo(muestra, config["tiempo"], consola, resultados)
         else:
-            codigo = ejecutar_noriben(herramientas, muestra, config["tiempo"], trabajo, salida)  # apunta «Noriben lanzado» justo antes de lanzarlo
+            codigo = ejecutar_noriben(herramientas, muestra, config["tiempo"], trabajo, salida, config.get("argumentos", []))  # apunta «Noriben lanzado» justo antes de lanzarlo
     finally:  # también si el motor falla o se cuelga: lo que haya llegado a escribir ayuda a ver qué pasó
         ultima = ultima_linea(consola)  # antes de que ETW anote nada ahí: es el motivo si el motor falló
         marca(consola, f"{motor} terminado")
         parar_etw(trabajo, resultados, error_etw)
         if fakenet:
             marca(consola, parar_fakenet(fakenet, trabajo, resultados))
+        if config.get("recoger") is True:  # también si el motor falló: lo que soltara la muestra antes ya está en el disco
+            try:
+                with muestra.open("rb") as f:
+                    propia = hashlib.file_digest(f, "sha256").hexdigest()
+                n = recoger_soltados(inicio, (trabajo, herramientas, entrada, resultados, entrada.parent), {propia}, resultados)
+                marca(consola, f"recogidos {n} ejecutables soltados")
+            except Exception as error:  # sin lo soltado el análisis vale igual: se dice y se sigue
+                marca(consola, f"no se pudo recoger lo soltado: {type(error).__name__}: {error}")
         copiar_registros(salida, trabajo / "consola.txt", resultados)
     if codigo != 0:
         raise Fallo(f"{motor} terminó con código {codigo}: {ultima}")

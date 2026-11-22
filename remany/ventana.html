@@ -571,6 +571,7 @@
         <p class="ayuda">remAny no quita nada sin ti: primero propone, marcas lo que quitar y después escribe la copia. No cambia el veredicto.</p>
         <label class="casilla"><input id="recompone-abrir" type="checkbox" checked><span>Abrir el ejecutable: lo que lleva dentro (a la vista, en base64 o en un zip pegado) o lo que instala (con 7-Zip); el envoltorio no se conserva</span></label>
         <label class="casilla"><input id="recompone-verificados" type="checkbox" checked><span>Solo lo verificado: quitar también todo lo que no esté firmado por su fabricante</span></label>
+        <label class="casilla"><input id="recompone-ejecutar" type="checkbox"><span>Ejecutarlo en la máquina aislada (rama B): recoge lo que suelte o instale y verifica cada fichero por su firma. Para lo que no se puede abrir (un instalador nuevo, una carga cifrada). Tarda unos minutos</span></label>
         <p class="recompone-destino">Guardar en: <span id="recompone-destino" class="huella">el Escritorio</span>
           <button id="recompone-cambiar" type="button">Cambiar…</button></p>
         <p id="recompone-estado" role="status"></p>
@@ -731,10 +732,10 @@
   const recompone = $("recompone"), recomponeEstado = $("recompone-estado"), recomponeLista = $("recompone-lista");
   const botonRecomponePropuesta = $("recompone-propuesta"), botonRecomponeConfirmar = $("recompone-confirmar");
   const recomponeProgreso = $("recompone-progreso"), recomponeResultado = $("recompone-resultado");
-  const recomponeAbrir = $("recompone-abrir"), recomponeVerificados = $("recompone-verificados");
+  const recomponeAbrir = $("recompone-abrir"), recomponeVerificados = $("recompone-verificados"), recomponeEjecutar = $("recompone-ejecutar");
   const recomponeDestino = $("recompone-destino"), botonRecomponeCambiar = $("recompone-cambiar");
   const botonModoAnalizar = $("modo-analizar"), botonModoRecomponer = $("modo-recomponer"), opcionesAnalisis = $("opciones-analisis"), panelAnalizar = $("panel-analizar");
-  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, botonRecomponeCambiar, botonModoAnalizar, botonModoRecomponer];
+  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, recomponeEjecutar, botonRecomponeCambiar, botonModoAnalizar, botonModoRecomponer];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
   const ENTROPIA_ALTA = 7;
@@ -1328,6 +1329,12 @@
         recomponeProgreso.hidden = false;
         recomponeProgreso.textContent = "Escribiendo la copia…";
         break;
+      default:  // rama B: «ejecutando en la VM: arrancando», «…: ejecutando», «…: apagando»
+        if (typeof m.fase === "string" && m.fase.startsWith("ejecutando en ")) {
+          recomponeProgreso.hidden = false;
+          recomponeProgreso.textContent = `${m.fase.charAt(0).toUpperCase()}${m.fase.slice(1)}… (la muestra corre aislada; tarda unos minutos)`;
+        }
+        break;
       case "fin":
         bloquear(false);
         document.body.classList.remove("ocupado");
@@ -1904,7 +1911,7 @@
     recomponeProgreso.textContent = "Analizando los componentes…";
     bloquear(true);
     document.body.classList.add("ocupado");
-    const r = await llamar("recomponer", clave.value, sinRed.checked, null, recomponeAbrir.checked, recomponeVerificados.checked);
+    const r = await llamar("recomponer", clave.value, sinRed.checked, null, recomponeAbrir.checked, recomponeVerificados.checked, recomponeEjecutar.checked);
     if (!r || !r.ok) {
       bloquear(false);
       document.body.classList.remove("ocupado");
@@ -1928,7 +1935,7 @@
     recomponeProgreso.textContent = "Recomponiendo…";
     recomponeEstado.textContent = "Recomponiendo…";
     botonRecomponeConfirmar.hidden = true;
-    const r = await llamar("recomponer", clave.value, sinRed.checked, quitar, recomponeAbrir.checked, recomponeVerificados.checked);
+    const r = await llamar("recomponer", clave.value, sinRed.checked, quitar, recomponeAbrir.checked, recomponeVerificados.checked, recomponeEjecutar.checked);
     if (!r || !r.ok) {
       bloquear(false);
       document.body.classList.remove("ocupado");

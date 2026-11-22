@@ -234,7 +234,7 @@ def configuracion(herramientas_anfitrion, entrada, resultados):
     return ET.tostring(raiz, encoding="unicode")
 
 
-def preparar_entrada(entrada, fichero, clave, tiempo):
+def preparar_entrada(entrada, fichero, clave, tiempo, recoger=False, argumentos=()):
     """Deja en la carpeta de entrada: la muestra tal cual (copiada, no abierta: el zip CIFRADO, o con clave None el fichero suelto con su nombre), el script del invitado y config.json."""
     muestra = "muestra.zip" if clave is not None else Path(fichero).name  # el nombre de un fichero suelto ya es válido en Windows, y su extensión decide cómo se abre
     shutil.copyfile(fichero, entrada / muestra)  # primero la muestra: los ficheros de remAny se escriben después, así que nada de lo que lleve el nombre de uno los sustituye
@@ -242,6 +242,7 @@ def preparar_entrada(entrada, fichero, clave, tiempo):
     config = {
         "muestra": muestra, "clave": clave, "tiempo": tiempo, "herramientas": INVITADO_HERRAMIENTAS, "trabajo": INVITADO_TRABAJO,
         "desechable": True,  # el script solo acepta la licencia de Procmon y apaga la máquina si se le dice que es desechable
+        "recoger": recoger, "argumentos": list(argumentos),  # argumentos: rama B, el modo silencioso de un instalador (instaladores.silencioso)  # rama B: guardar lo soltado en resultados\\soltados.zip, cifrado (invitado/analiza.py, recoger_soltados)
     }
     (entrada / "config.json").write_text(json.dumps(config), encoding="utf-8")
 
@@ -367,7 +368,7 @@ def reanudar():
         _cancelado = False
 
 
-def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
+def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None, recoger=False, argumentos=()):
     """Ejecuta `fichero` en un Espacio aislado nuevo y devuelve {"resultados": carpeta, "estado": ..., "motivo": ...}.
 
     clave: la contraseña del zip cifrado `fichero`, que entra tal cual y se abre dentro; None si no es un zip con contraseña: entonces el fichero
@@ -394,7 +395,7 @@ def analizar(fichero, clave, tiempo=TIEMPO, maximo=None, aviso=None):
         raise ErrorDinamico(f"ya hay un Espacio aislado de Windows en marcha ({en_marcha[0]}) y Windows solo permite uno: ciérralo y repite")
     resultados = nueva_carpeta_resultados()
     with tempfile.TemporaryDirectory(prefix="remany-entrada-") as entrada:  # copia de la muestra (con su clave, el zip cifrado): se borra al terminar
-        preparar_entrada(Path(entrada), fichero, clave, tiempo)
+        preparar_entrada(Path(entrada), fichero, clave, tiempo, recoger, argumentos)
         if aviso:
             aviso("arrancando")
         with _cerrojo:  # «mirar _cortado y _cancelado, arrancar y apuntar el Id» sin que cortar() ni cancelar() se crucen (ver cortar)

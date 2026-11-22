@@ -433,14 +433,15 @@ class Puente:
         self._hilo.start()
         return {"ok": True}
 
-    def recomponer(self, clave="", sin_red=False, quitar=None, abrir=False, solo_verificados=False):
+    def recomponer(self, clave="", sin_red=False, quitar=None, abrir=False, solo_verificados=False, ejecutar=False):
         """Propone (quitar=None) o escribe (quitar=[nombres]) una copia recompuesta, en un hilo aparte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}.
-        abrir y solo_verificados: los de «remany recompone --abrir --solo-verificados» (casillas de la pestaña)."""
+        abrir y solo_verificados: los de «remany recompone --abrir --solo-verificados» (casillas de la pestaña). ejecutar: rama B, --ejecutar en la máquina
+        aislada que elige elegir_maquina() (la del análisis dinámico)."""
         if not isinstance(clave, str) or len(clave) > LIMITE_CLAVE:
             return rechazo(f"La contraseña tiene que ser un texto de {LIMITE_CLAVE} caracteres como máximo")
         if not isinstance(sin_red, bool):
             return rechazo("El interruptor «Sin red» no es válido")
-        if not isinstance(abrir, bool) or not isinstance(solo_verificados, bool):
+        if not isinstance(abrir, bool) or not isinstance(solo_verificados, bool) or not isinstance(ejecutar, bool):
             return rechazo("Las casillas de la recomposición no son válidas")
         if quitar is not None and (
             not isinstance(quitar, list) or len(quitar) > LIMITE_QUITAR
@@ -454,7 +455,7 @@ class Puente:
                 return rechazo("No hay ningún fichero elegido")
             self._ocupado = True
             ruta = self._elegido
-        self._hilo = threading.Thread(target=self._hacer_recomposicion, args=(ruta, clave or None, sin_red, quitar, abrir, solo_verificados), daemon=True)
+        self._hilo = threading.Thread(target=self._hacer_recomposicion, args=(ruta, clave or None, sin_red, quitar, abrir, solo_verificados, ejecutar), daemon=True)
         self._hilo.start()
         return {"ok": True}
 
@@ -739,16 +740,21 @@ class Puente:
     def _aviso_actualiza(self, evento):
         self._enviar({"tipo": "actualiza", **evento})
 
-    def _hacer_recomposicion(self, ruta, clave, sin_red, quitar, abrir=False, solo_verificados=False):
+    def _hacer_recomposicion(self, ruta, clave, sin_red, quitar, abrir=False, solo_verificados=False, ejecutar=False):
         """El hilo de la recomposición: propone (quitar None) o escribe (lista), sin bloquear la ventana."""
         try:
             self._enviar({"tipo": "recompone", "fase": "inicio", "propuesta": quitar is None})
+            maquina = None
+            if ejecutar:  # rama B: en la misma máquina aislada que el análisis dinámico; la muestra se ejecuta una vez aunque se proponga y luego se recomponga
+                maquina, _, motivo = elegir_maquina()
+                if maquina is None:
+                    raise recomposicion.ErrorRecomposicion(f"No hay ninguna máquina aislada donde ejecutarlo. {motivo}")
 
-            def hacer(abrir):
+            def hacer(abrir, maquina=maquina):
                 if quitar is None:
-                    return recomposicion.propuesta(ruta, clave, sin_red, abrir=abrir)
+                    return recomposicion.propuesta(ruta, clave, sin_red, abrir=abrir, ejecutar=maquina, avisar=self._aviso_recompone)
                 return recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone, abrir=abrir, solo_verificados=solo_verificados,
-                                                carpeta=self._destino)
+                                                carpeta=self._destino, ejecutar=maquina)
 
             # «Abrir el ejecutable» va marcada por defecto (sin ella, de un binder no sale nada, y en la demo de Calvo nadie la marcó): si con esta entrada no
             # tiene sentido (un zip con varios ficheros, algo sin ejecutables dentro), se recompone tal cual y la página lo dice; los demás errores salen como siempre
@@ -757,7 +763,7 @@ class Puente:
             except recomposicion.AbrirNoAplica as error:
                 if not abrir:
                     raise
-                resultado = {**hacer(False), "sin_abrir": f"«Abrir el ejecutable» no aplica aquí: {error.corto}. Se ha tratado el fichero tal cual."}
+                resultado = {**hacer(False, None), "sin_abrir": f"«Abrir el ejecutable» no aplica aquí: {error.corto}. Se ha tratado el fichero tal cual."}
             if quitar is not None:
                 if resultado.get("salidas"):
                     self._ultima_salida = resultado["salidas"][0]

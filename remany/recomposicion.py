@@ -26,6 +26,12 @@ AVISO_SIN_RED = ("sin red no se ha consultado la huella de lo verificado: un pro
                  "saldría igual de verificado; repite sin --sin-red para contrastarlo con MalwareBazaar, CIRCL y VirusTotal")
 PARTES = ("pe", "firma", "defender", "yara", "ember")  # lo único que _evidencias y _ficha leen del estático del motor: capa y DIE no se usan, EMBER2024 solo propone (_sospechas) y la suplantación se recalcula allí
 ENVOLTORIO = "el envoltorio no se conserva: queda fuera"  # con --abrir, el fichero de entrada; _ficha le añade «sin evidencias» si no las tiene
+# Rama B, recomponer ejecutando: la clave del zip donde el invitado deja lo soltado (invitado/analiza.py, CLAVE_SOLTADOS) y lo que se lee de él
+CLAVE_SOLTADOS = b"infected"
+TOPE_SOLTADOS = 300
+TOPE_SOLTADO = 512 * 1024 ** 2
+MAQUINAS = {"sandbox": "el Espacio aislado", "vm": "la VM"}
+_SOLTADO_ANTES = {}  # lo último que soltó una ejecución (_soltados): llave (huella, clave, máquina), piezas y nota
 CLAVE_POR_DEFECTO = "infected"  # la de siempre para muestras de malware; se usa si la entrada no era un zip con contraseña
 
 
@@ -280,7 +286,53 @@ def _estado(fichas, suelto):
     return "SIN VERIFICAR", None  # nunca se llama «limpio»: hubo cambios y algo de lo que queda no se puede verificar
 
 
-def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False):
+TIEMPO_EJECUTAR = 120  # s que se deja correr la muestra (el dinámico deja 60): un instalador en silencio tarda en copiar lo suyo. ponytail: a ojo
+
+
+def _soltados(ruta, clave, ejecutar, avisar=None, datos=b""):
+    """Rama B: ejecuta la entrada en la máquina aislada (ejecutar: «sandbox» o «vm») y devuelve ([(nombre, bytes)] de los ejecutables que soltó, nota).
+
+    Lo soltado llega en un zip cifrado (resultados\\soltados.zip), se lee en memoria y el zip se borra. Sus nombres los ha podido elegir la muestra: de cada
+    uno queda solo el nombre del fichero, con su número delante. Lo que se verifica luego es su firma, como lo de la rama A: no importa cómo salió.
+    datos: los bytes del ejecutable; si es un instalador Inno Setup o NSIS, se lanza en su modo silencioso (instaladores.silencioso).
+    """
+    from remany import dinamico, vm  # aquí: sin --ejecutar, la recomposición no los necesita
+
+    with open(ruta, "rb") as f:
+        llave = (hashlib.file_digest(f, "sha256").hexdigest(), clave, ejecutar)
+    if _SOLTADO_ANTES.get("llave") == llave:  # la ventana propone y luego recompone: la muestra se ejecuta una vez, no dos
+        return _SOLTADO_ANTES["piezas"], _SOLTADO_ANTES["nota"]
+    lanzar = dinamico.analizar if ejecutar == "sandbox" else vm.analizar
+    aviso = (lambda fase: avisar({"fase": f"ejecutando en {MAQUINAS[ejecutar]}: {fase}"})) if avisar else None
+    try:
+        tipo, argumentos = instaladores.silencioso(datos)
+        r = lanzar(str(ruta), clave, tiempo=TIEMPO_EJECUTAR, aviso=aviso, recoger=True, argumentos=argumentos)
+    except (dinamico.ErrorDinamico, vm.ErrorVM) as error:
+        raise ErrorRecomposicion(f"no se pudo ejecutar en {MAQUINAS[ejecutar]}: {error}") from None
+    cifrado = Path(r["resultados"]) / "soltados.zip"
+    if not cifrado.is_file():
+        return [], f"; ejecutado en {MAQUINAS[ejecutar]} ({r['estado']}{': ' + r['motivo'] if r.get('motivo') else ''}), sin nada soltado que recoger"
+    piezas = []
+    try:
+        with pyzipper.AESZipFile(cifrado) as z:
+            z.setpassword(CLAVE_SOLTADOS)
+            for i, info in enumerate(z.infolist()[:TOPE_SOLTADOS], 1):
+                if info.is_dir() or info.file_size > TOPE_SOLTADO:
+                    continue
+                contenido = z.read(info)
+                nombre = "".join(c for c in PureWindowsPath(info.filename.replace("/", "\\")).name if c.isprintable()) or "sin-nombre"
+                if contenido[:2] == b"MZ":
+                    piezas.append((f"soltado-{i}-{nombre}", contenido))
+    except (pyzipper.BadZipFile, RuntimeError, OSError, EOFError, ValueError) as error:
+        raise ErrorRecomposicion(f"no se pudo leer lo que soltó en {MAQUINAS[ejecutar]}: {error}") from None
+    finally:
+        cifrado.unlink(missing_ok=True)
+    nota = f"; ejecutado en {MAQUINAS[ejecutar]}{f' (instalador {tipo}, en silencio)' if tipo else ''}: {len(piezas)} ejecutables soltados"
+    _SOLTADO_ANTES.update(llave=llave, piezas=piezas, nota=nota)  # ponytail: solo el último, en memoria; basta para «proponer y luego recomponer»
+    return piezas, nota
+
+
+def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, ejecutar=None):
     """El informe de recomposición de una entrada, sin escribir nada. avisar({"fase": ...}), si se da, cuenta el progreso. abrir y solo_verificados: ver recomponer."""
     ruta = Path(ruta).absolute()  # para que las rutas que se imprimen y van al manifiesto no dependan de la carpeta de trabajo
     suelto = clave is None and not abrir
@@ -299,13 +351,14 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
                                     f"el zip lleva {len(contenido)} ficheros, y se abre un ejecutable cada vez")
             nombre_entrada, entero = contenido[0]
         dentro, codificados = incrustados.buscar(entero), incrustados.codificados(entero) + incrustados.cifrados(entero)
+        soltados, nota_soltados = _soltados(ruta, clave, ejecutar, avisar, entero) if ejecutar else ([], "")
         # Un instalador (NSIS, autoextraíble de 7-Zip o WinRAR, cabinet) se abre con 7-Zip: lo que instala va comprimido y no se ve a la vista.
         # Si 7-Zip lo reconoce pero no puede abrirlo, se sigue con lo que se vea a la vista, y el motivo del envoltorio lo cuenta
         try:
             instalador = instaladores.abrir(entero, nombre_entrada)
         except instaladores.ErrorInstalador as error:
             instalador, nota_envoltorio = None, f"; no se pudo abrir como instalador: {error}"
-            if not dentro and not codificados:
+            if not dentro and not codificados and not soltados:
                 raise ErrorRecomposicion(str(error)) from None
         if instalador and instalador[1]:  # sin ejecutables no cuenta como instalador: p. ej. un lanzador con un zip de scripts pegado (el remany.exe de pip)
             tipo, ejecutables, resto = instalador
@@ -313,7 +366,8 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
             nota_envoltorio = f"; instalador {tipo} abierto{con}: {len(ejecutables)} ejecutables" + (
                 f" y {len(resto)} ficheros más que no son ejecutables y no se conservan" if resto else "")
             # El primero es el propio fichero, el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
-        a_la_vista = [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro] + codificados
+        a_la_vista = [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro] + codificados + soltados
+        nota_envoltorio += nota_soltados
         if instalador and instalador[1] or a_la_vista:
             # Lo que instala y lo que va a la vista o en base64, juntos: un instalador puede llevar algo pegado detrás (un autoextraíble de malware con el
             # programa legítimo pegado: visto con evaluar_recomposicion.py). El mismo contenido por dos caminos sale una sola vez
@@ -389,9 +443,9 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
     return resultado
 
 
-def propuesta(ruta, clave, sin_red, abrir=False):
+def propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None):
     """El informe de recomposición de una entrada sin escribir nada: qué componentes propone quitar y en qué estado quedaría. ErrorRecomposicion si no se puede."""
-    resultado = _medir(ruta, clave, [], sin_red, abrir=abrir)
+    resultado = _medir(ruta, clave, [], sin_red, avisar, abrir=abrir or bool(ejecutar), ejecutar=ejecutar)
     propuestos = set(resultado["propuesta"])
     if propuestos:
         for ficha in resultado["componentes"]:
@@ -404,17 +458,18 @@ def propuesta(ruta, clave, sin_red, abrir=False):
     return resultado
 
 
-def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None):
+def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None):
     """Recompone un fichero (o un zip, con su clave): recorta la zona de firma de los PE, quita las macros de los documentos de Office y quita los componentes
     que se nombren en `quitar`.
 
     abrir: el fichero es un ejecutable y se recompone como el paquete de los ejecutables que lleva dentro a la vista (él mismo, el envoltorio, no se conserva).
     solo_verificados: de lo que quedaría, se va también todo lo que no esté verificado por la firma de su fabricante.
     carpeta: dónde se escribe la copia y su manifiesto (None: junto a la entrada; la ventana propone el Escritorio).
+    ejecutar: rama B, «sandbox» o «vm»: además de abrirlo, se ejecuta en esa máquina aislada y lo que suelte se mide como una pieza más (implica abrir).
     Devuelve un dict con todo para imprimir y para el manifiesto (es también el contenido del .json). ErrorRecomposicion si no se puede.
     avisar({"fase": ...}), si se da, cuenta el progreso; herramientas.cortar() (cerrar la ventana) para antes de escribir.
     """
-    resultado = _medir(ruta, clave, quitar, sin_red, avisar, abrir, solo_verificados)
+    resultado = _medir(ruta, clave, quitar, sin_red, avisar, abrir or bool(ejecutar), solo_verificados, ejecutar)
     finales = resultado.pop("_finales")
     if resultado["estado"] in ("VERIFICADO", "SIN VERIFICAR"):
         if herramientas.cortado():

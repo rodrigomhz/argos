@@ -693,4 +693,86 @@ with tempfile.TemporaryDirectory() as t:
     assert veredicto._certificado_malware({"estatico": {"firma": {**firma_python, "serie": "1234"}}}, None, {}) is None
 listas.CARPETA = carpeta_antes
 
+# Rama B, recomponer ejecutando. a) El invitado (invitado/analiza.py) guarda en soltados.zip, cifrado, los ejecutables que aparecieron desde que arrancó la
+# muestra: ni los de antes, ni lo que no es un ejecutable, ni la muestra misma, ni lo de las carpetas excluidas, y el mismo contenido una sola vez
+import shutil
+import time
+from remany import dinamico, vm
+from remany.invitado import analiza
+
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    raiz, excluida, resultados = tmp / "perfil", tmp / "perfil" / "remany", tmp / "resultados"
+    for carpeta in (raiz / "Temp" / "instalador", excluida, resultados):
+        carpeta.mkdir(parents=True)
+    (raiz / "viejo.exe").write_bytes(original)
+    inicio = time.time() + 1
+    time.sleep(1.5)  # lo de antes de `inicio` no cuenta
+    (raiz / "Temp" / "instalador" / "programa.exe").write_bytes(original)
+    (raiz / "Temp" / "copia.exe").write_bytes(original)  # el mismo contenido: una vez
+    (raiz / "Temp" / "lanzador.exe").write_bytes(solo_programa)
+    (raiz / "Temp" / "muestra.exe").write_bytes(b"MZ la muestra misma")
+    (raiz / "Temp" / "notas.txt").write_bytes(b"no es un ejecutable")
+    (excluida / "herramienta.exe").write_bytes(solo_programa + b"x")
+    # Una copia de un fichero de Windows (System32) que la muestra deja junto a sí: firmada por Microsoft, pero no es ningún programa recuperado
+    (tmp / "windows" / "System32").mkdir(parents=True)
+    (tmp / "windows" / "System32" / "dnsapi.dll").write_bytes(solo_programa + b"de Windows")
+    (raiz / "Temp" / "dnsapi.dll").write_bytes(solo_programa + b"de Windows")
+    propia = hashlib.sha256(b"MZ la muestra misma").hexdigest()
+    assert analiza.recoger_soltados(inicio, [excluida], {propia}, resultados, raices=[raiz], sistema=tmp / "windows") == 2
+    assert not (resultados / "soltados.zip.tmp").exists()
+    with pyzipper.AESZipFile(resultados / "soltados.zip") as z:
+        z.setpassword(analiza.CLAVE_SOLTADOS)
+        guardados = {n.rsplit("/", 1)[-1]: z.read(n) for n in z.namelist()}
+        assert all(i.flag_bits & 1 for i in z.infolist())  # cifrado
+    assert sorted(guardados.values()) == sorted([original, solo_programa]) and set(guardados) & {"programa.exe", "copia.exe"} and "lanzador.exe" in guardados, guardados
+
+    # b) El anfitrión: con ejecutar, lo soltado (aquí, un dinamico.analizar de mentira que deja ese zip) se mide como una pieza más y se verifica por su firma
+    ejecuciones = []
+
+    def analizar_de_mentira(fichero, clave, tiempo=None, aviso=None, recoger=False, argumentos=()):
+        ejecuciones.append((Path(fichero).name, clave, recoger))
+        carpeta = tmp / f"dinamico-{len(ejecuciones)}"
+        carpeta.mkdir()
+        shutil.copyfile(resultados / "soltados.zip", carpeta / "soltados.zip")
+        return {"resultados": carpeta, "estado": "ok", "motivo": "", "maquina": "sandbox"}
+
+    dinamico_de_verdad = dinamico.analizar
+    dinamico.analizar = analizar_de_mentira
+    try:
+        crear_zip(tmp / "dropper.zip", [("dropper.exe", solo_programa + b"carga cifrada que la rama A no ve")])
+        (tmp / "salida").mkdir()
+        r = recomposicion.recomponer(tmp / "dropper.zip", CLAVE, [], True, solo_verificados=True, ejecutar="sandbox", carpeta=tmp / "salida")
+        assert ejecuciones == [("dropper.zip", CLAVE, True)], ejecuciones
+        assert r["estado"] == "VERIFICADO", r
+        conservados = [c for c in r["componentes"] if c["decision"] != "quitado"]
+        assert [c["sha256_despues"] for c in conservados] == [sha256_original] and conservados[0]["nombre"].startswith("soltado-"), conservados
+        assert "ejecutado en el Espacio aislado: 2 ejecutables soltados" in r["componentes"][0]["motivo"], r["componentes"][0]
+        assert not (tmp / "dinamico-1" / "soltados.zip").exists()  # leído en memoria y borrado
+        with zipfile.ZipFile(tmp / "salida" / "dropper-recompuesto.zip") as z:
+            assert [z.read(n) for n in z.namelist()] == [original]
+        # Sin nada soltado: la nota lo dice y, sin nada a la vista, no hay nada que recomponer
+        # La ventana propone y luego recompone: la segunda vez se usa lo soltado la primera, sin volver a ejecutar
+        recomposicion.propuesta(tmp / "dropper.zip", CLAVE, True, ejecutar="sandbox")
+        assert len(ejecuciones) == 1, ejecuciones
+        recomposicion._SOLTADO_ANTES.clear()
+        dinamico.analizar = lambda fichero, clave, tiempo=None, aviso=None, recoger=False, argumentos=(): {"resultados": tmp, "estado": "error", "motivo": "la muestra no arrancó", "maquina": "sandbox"}
+        try:
+            recomposicion.recomponer(tmp / "dropper.zip", CLAVE, [], True, ejecutar="sandbox")
+            raise AssertionError("tenía que fallar")
+        except recomposicion.AbrirNoAplica:
+            pass
+        # Sin máquina aislada: error claro
+        def sin_sandbox(*a, **k):
+            raise dinamico.ErrorDinamico("no hay Espacio aislado")
+        dinamico.analizar = sin_sandbox
+        recomposicion._SOLTADO_ANTES.clear()
+        try:
+            recomposicion.recomponer(tmp / "dropper.zip", CLAVE, [], True, ejecutar="sandbox")
+            raise AssertionError("tenía que fallar")
+        except recomposicion.ErrorRecomposicion as error:
+            assert str(error) == "no se pudo ejecutar en el Espacio aislado: no hay Espacio aislado", error
+    finally:
+        dinamico.analizar = dinamico_de_verdad
+
 print("OK")

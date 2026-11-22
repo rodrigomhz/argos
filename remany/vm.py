@@ -534,7 +534,7 @@ def _paso(*argumentos, config=None, espera=300):
         raise ErrorVM(f"vmrun {argumentos[0]}: {salida.replace(config['clave'], '***') if config else salida}")
 
 
-def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None, motor="noriben"):
+def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None, motor="noriben", recoger=False, argumentos=()):
     """Lo mismo que dinamico.analizar, pero en la VM de VMware y con el mismo script del invitado (remany/invitado/analiza.py). Devuelve
     {"resultados": carpeta, "estado": ..., "motivo": ...}; ErrorVM si no hay VM o no se puede usar.
     motor: «noriben» o «capesolo» (vuelve a su instantánea, que preparar_capesolo hace la primera vez: unos 10 min).
@@ -564,7 +564,7 @@ def analizar(fichero, clave, tiempo=dinamico.TIEMPO, maximo=None, aviso=None, mo
     instalado = False  # True si este análisis instaló CAPEsolo en la VM (preparar_capesolo): su tiempo no vale para estimar los siguientes
     with tempfile.TemporaryDirectory(prefix="remany-entrada-") as entrada, tempfile.TemporaryDirectory(prefix="remany-herramientas-") as temporal:
         entrada = Path(entrada)
-        dinamico.preparar_entrada(entrada, fichero, clave, tiempo)
+        dinamico.preparar_entrada(entrada, fichero, clave, tiempo, recoger, argumentos)
         zip_herramientas = _zip_herramientas(Path(temporal))
         ajustes = json.loads((entrada / "config.json").read_text(encoding="utf-8"))
         # sin apagar: sus resultados salen por vmrun. red_falsa: el script arranca FakeNet-NG, si la VM tiene la tarjeta aislada y «remany actualiza» lo bajó.

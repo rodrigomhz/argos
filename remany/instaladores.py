@@ -72,6 +72,20 @@ def _zip_pegado(datos):
 INNO = re.compile(rb"Inno Setup Setup Data \(([\d.]+)\)")
 
 
+# Rama B (recompone --ejecutar): un instalador lanzado sin más se queda en su primera pantalla, esperando un «Siguiente» que nadie pulsa (2026-11-22: un
+# ArcaneStealer de Inno Setup 6.7 en la VM solo soltó su desempaquetador). Con su modo silencioso instala solo, como en un despliegue
+SILENCIOSO = {"Inno Setup": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], "NSIS": ["/S"]}
+
+
+def silencioso(datos):
+    """(tipo, argumentos) del modo silencioso si `datos` es un instalador Inno Setup o NSIS que lo admite; (None, []) si no."""
+    if INNO.search(datos):
+        return "Inno Setup", SILENCIOSO["Inno Setup"]
+    if b"Nullsoft Install System" in datos or b"NullsoftInst" in datos:
+        return "NSIS", SILENCIOSO["NSIS"]
+    return None, []
+
+
 def _sacar(datos, nombre, tipo, orden):
     """Saca lo que lleva el instalador con orden(ruta, destino) → (código, salida, errores) en la copia temporal del análisis, y lo lee a memoria."""
     try:

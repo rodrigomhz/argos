@@ -990,7 +990,7 @@ try:
         dentro_u.set()
         assert seguir_u.wait(20)
 
-    def propuesta_u(ruta, clave, sin_red, abrir=False):
+    def propuesta_u(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None):
         dentro_u.set()
         assert seguir_u.wait(20)
         return {"estado": "SIN CAMBIOS", "componentes": [], "propuesta": [], "salidas": [], "no_escrito": None, "nota": "x"}
@@ -1602,7 +1602,7 @@ try:
     assert r["ok"] is False and "elegido" in r["motivo"] and sin_elegido._hilo is None, r
     propuesta = {"estado": "VERIFICADO", "componentes": [], "propuesta": [], "salidas": [], "no_escrito": None, "nota": "x"}
     pedidos = []
-    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False: pedidos.append(("propuesta", ruta, clave, sin_red, abrir)) or propuesta):
+    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None: pedidos.append(("propuesta", ruta, clave, sin_red, abrir)) or propuesta):
         assert p6.recomponer("infected", True) == {"ok": True}
         p6._hilo.join(10)
         w6.mensajes()
@@ -1612,7 +1612,7 @@ try:
     mensajes = w6.mensajes()
     assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is True and mensajes[1]["resultado"] == propuesta, mensajes
     escrito = {**propuesta, "estado": "SIN VERIFICAR", "salidas": [r"C:\salida.exe"]}
-    with mock.patch.object(recomposicion, "recomponer", lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None:
+    with mock.patch.object(recomposicion, "recomponer", lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None:
                            pedidos.append(("recomponer", ruta, clave, quitar, sin_red, abrir, solo_verificados)) or escrito):
         assert p6.recomponer("", False, ["malo.exe"], True, True) == {"ok": True}
         p6._hilo.join(10)
@@ -1621,11 +1621,26 @@ try:
     # el resultado lleva además la carpeta donde se escribió (el Escritorio, salvo que se elija otra), y «Abrir la carpeta» ya tiene qué enseñar
     assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is False and mensajes[1]["resultado"] == {**escrito, "carpeta": str(p6._destino)}, mensajes
     assert p6._ultima_salida == r"C:\salida.exe"
+    # Rama B, la casilla «Ejecutarlo en la máquina aislada»: va a la misma máquina que el dinámico (elegir_maquina) y, si no hay ninguna, error claro sin ejecutar
+    maquinas = []
+    with mock.patch.object(ventana, "elegir_maquina", lambda: ("vm", None, "")), \
+            mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None: maquinas.append((abrir, ejecutar, avisar is not None)) or propuesta):
+        assert p6.recomponer("infected", True, None, True, True, True) == {"ok": True}
+        p6._hilo.join(10)
+    assert maquinas == [(True, "vm", True)], maquinas
+    w6.mensajes()
+    with mock.patch.object(ventana, "elegir_maquina", lambda: (None, None, "VM de VMware: no hay. Espacio aislado de Windows: no está activado")), \
+            mock.patch.object(recomposicion, "propuesta", lambda *a, **k: maquinas.append("no debía llamarse")):
+        assert p6.recomponer("infected", True, None, True, True, True) == {"ok": True}
+        p6._hilo.join(10)
+    mensajes = w6.mensajes()
+    assert maquinas == [(True, "vm", True)] and mensajes[-1]["fase"] == "error" and mensajes[-1]["texto"].startswith("No hay ninguna máquina aislada"), mensajes
+    assert p6.recomponer("infected", True, None, True, True, "sí")["ok"] is False  # la casilla, solo booleana
     # «Abrir el ejecutable» va marcada por defecto: si no aplica (AbrirNoAplica: un zip con varios ficheros...), se repite sin abrir y el resultado lo dice;
     # cualquier otro error (la contraseña mala) sale como error, sin reintentar
     abiertas = []
 
-    def propuesta_sin_abrir(ruta, clave, sin_red, abrir=False):
+    def propuesta_sin_abrir(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None):
         abiertas.append(abrir)
         if abrir:
             raise recomposicion.AbrirNoAplica("con --clave, --abrir necesita un zip con un solo fichero", "el zip lleva 2 ficheros")
@@ -1637,7 +1652,7 @@ try:
     final = w6.mensajes()[-1]
     assert abiertas == [True, False] and final["fase"] == "fin" and final["resultado"]["sin_abrir"] == "«Abrir el ejecutable» no aplica aquí: el zip lleva 2 ficheros. Se ha tratado el fichero tal cual.", final
     abiertas.clear()
-    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False: abiertas.append(abrir) or (_ for _ in ()).throw(recomposicion.ErrorRecomposicion("contraseña incorrecta"))):
+    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None: abiertas.append(abrir) or (_ for _ in ()).throw(recomposicion.ErrorRecomposicion("contraseña incorrecta"))):
         assert p6.recomponer("", True, None, True, True) == {"ok": True}
         p6._hilo.join(10)
     final = w6.mensajes()[-1]
@@ -1645,7 +1660,7 @@ try:
     # mientras dura, el puente queda ocupado; un error de la recomposición sale como fase «error» y lo libera
     dentro_rec, seguir_rec = threading.Event(), threading.Event()
 
-    def propuesta_lenta(ruta, clave, sin_red, abrir=False):
+    def propuesta_lenta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None):
         dentro_rec.set()
         assert seguir_rec.wait(20)
         return propuesta
@@ -2030,7 +2045,7 @@ try:
             rec_pedidos = []
             rec_dentro, rec_seguir = threading.Event(), threading.Event()
 
-            def propuesta_lenta(ruta, clave, sin_red, abrir=False):  # se queda a medias hasta que el test la suelta: así se ve la página en plena tarea
+            def propuesta_lenta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None):  # se queda a medias hasta que el test la suelta: así se ve la página en plena tarea
                 rec_dentro.set()
                 assert rec_seguir.wait(30), "el test no soltó la recomposición"
                 return propuesta_hostil
@@ -2040,7 +2055,7 @@ try:
             resultado["disposicion_recomponer"] = w.evaluate_js(DISPOSICION)
             with mock.patch.object(recomposicion, "propuesta", propuesta_lenta), \
                     mock.patch.object(recomposicion, "recomponer",
-                                      lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None:
+                                      lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None:
                                       rec_pedidos.append((ruta, clave, quitar, sin_red)) or escrito_hostil):
                 w.evaluate_js("document.getElementById('recompone-propuesta').click(); null")
                 assert rec_dentro.wait(30)

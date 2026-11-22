@@ -406,6 +406,9 @@ def main():
                                 "que lleva dentro a la vista, o los que instala si es un instalador que abre 7-Zip (él mismo, el envoltorio, no se conserva)")
     recompone.add_argument("--solo-verificados", action="store_true",
                            help="de lo que quedaría, quita también todo lo que no esté verificado por la firma de su fabricante")
+    recompone.add_argument("--ejecutar", choices=("sandbox", "vm"),
+                           help="(rama B) además de abrirlo, lo ejecuta en esa máquina aislada y recompone también lo que suelte (un instalador que 7-Zip no "
+                                "abre, una carga cifrada): lo soltado sale cifrado de la máquina y se verifica por su firma, igual que lo demás. Implica --abrir")
     recompone.add_argument("--salida", metavar="CARPETA", help="carpeta donde escribir la copia y su manifiesto (por defecto, junto al fichero)")
     recompone.add_argument("--sin-red", action="store_true",
                            help="no comprueba por red si hay datos nuevos ni consulta la huella de cada fichero en CIRCL, MalwareBazaar y VirusTotal")
@@ -477,7 +480,7 @@ def main():
     if args.orden == "recompone":
         try:
             mostrar_recomposicion(recomposicion.recomponer(args.fichero, args.clave, args.quitar, args.sin_red, abrir=args.abrir, solo_verificados=args.solo_verificados,
-                                                             carpeta=args.salida))
+                                                             carpeta=args.salida, ejecutar=args.ejecutar))
         except recomposicion.ErrorRecomposicion as error:
             sys.exit(f"error: {visible(str(error))}")  # el mensaje puede citar nombres del zip
         return
