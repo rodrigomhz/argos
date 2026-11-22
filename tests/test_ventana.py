@@ -1606,7 +1606,7 @@ try:
         assert p6.recomponer("infected", True) == {"ok": True}
         p6._hilo.join(10)
         w6.mensajes()
-        assert p6.recomponer("infected", True, None, True) == {"ok": True}  # la casilla «Abrir el ejecutable»
+        assert p6.recomponer("infected", True, None, True) == {"ok": True}  # la casilla «Abrir el paquete»
         p6._hilo.join(10)
     assert pedidos == [("propuesta", otro, "infected", True, False), ("propuesta", otro, "infected", True, True)], pedidos
     mensajes = w6.mensajes()
@@ -1636,7 +1636,7 @@ try:
     mensajes = w6.mensajes()
     assert maquinas == [(True, "vm", True)] and mensajes[-1]["fase"] == "error" and mensajes[-1]["texto"].startswith("No hay ninguna máquina aislada"), mensajes
     assert p6.recomponer("infected", True, None, True, True, "sí")["ok"] is False  # la casilla, solo booleana
-    # «Abrir el ejecutable» va marcada por defecto: si no aplica (AbrirNoAplica: un zip con varios ficheros...), se repite sin abrir y el resultado lo dice;
+    # «Abrir el paquete» va marcada por defecto: si no aplica (AbrirNoAplica: un zip con varios ficheros...), se repite sin abrir y el resultado lo dice;
     # cualquier otro error (la contraseña mala) sale como error, sin reintentar
     abiertas = []
 
@@ -1650,7 +1650,7 @@ try:
         assert p6.recomponer("", True, None, True, True) == {"ok": True}
         p6._hilo.join(10)
     final = w6.mensajes()[-1]
-    assert abiertas == [True, False] and final["fase"] == "fin" and final["resultado"]["sin_abrir"] == "«Abrir el ejecutable» no aplica aquí: el zip lleva 2 ficheros. Se ha tratado el fichero tal cual.", final
+    assert abiertas == [True, False] and final["fase"] == "fin" and final["resultado"]["sin_abrir"] == "«Abrir el paquete» no aplica aquí: el zip lleva 2 ficheros. Se ha tratado el fichero tal cual.", final
     abiertas.clear()
     with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None: abiertas.append(abrir) or (_ for _ in ()).throw(recomposicion.ErrorRecomposicion("contraseña incorrecta"))):
         assert p6.recomponer("", True, None, True, True) == {"ok": True}
@@ -2063,7 +2063,7 @@ try:
                 rec_seguir.set()
                 esperar(w, "!document.getElementById('recompone-confirmar').hidden")
                 resultado["rec_propuesta"] = w.evaluate_js("""[
-                    [...document.querySelectorAll('#recompone-lista .casilla')].map(e => [e.querySelector('input').checked, e.querySelector('span').textContent]),
+                    [...document.querySelectorAll('#recompone-lista .recompone-componente')].map(e => [e.querySelector('input').checked, e.querySelector('.nombre-pieza').textContent]),
                     document.getElementById('recompone-estado').textContent,
                     document.querySelectorAll('#recompone a, #recompone img, #recompone script').length]""")
                 w.evaluate_js("document.getElementById('recompone-confirmar').click(); null")

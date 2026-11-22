@@ -756,14 +756,14 @@ class Puente:
                 return recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone, abrir=abrir, solo_verificados=solo_verificados,
                                                 carpeta=self._destino, ejecutar=maquina)
 
-            # «Abrir el ejecutable» va marcada por defecto (sin ella, de un binder no sale nada, y en la demo de Calvo nadie la marcó): si con esta entrada no
+            # «Abrir el paquete» va marcada por defecto (sin ella, de un binder no sale nada, y en la demo de Calvo nadie la marcó): si con esta entrada no
             # tiene sentido (un zip con varios ficheros, algo sin ejecutables dentro), se recompone tal cual y la página lo dice; los demás errores salen como siempre
             try:
                 resultado = hacer(abrir)
             except recomposicion.AbrirNoAplica as error:
                 if not abrir:
                     raise
-                resultado = {**hacer(False, None), "sin_abrir": f"«Abrir el ejecutable» no aplica aquí: {error.corto}. Se ha tratado el fichero tal cual."}
+                resultado = {**hacer(False, None), "sin_abrir": f"«Abrir el paquete» no aplica aquí: {error.corto}. Se ha tratado el fichero tal cual."}
             if quitar is not None:
                 if resultado.get("salidas"):
                     self._ultima_salida = resultado["salidas"][0]

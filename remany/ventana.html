@@ -223,8 +223,14 @@
   .mapa-leyenda { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 16px; margin-top: 4px; color: #333; }
   .mapa-leyenda > span { display: inline-flex; align-items: center; gap: 5px; }
   .mapa-leyenda svg { flex: none; }
-  #recompone-lista { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; max-height: 12em; overflow: auto; }
-  .recompone-componente .apagado { margin-left: 19px; }
+  /* Sin scroll propio: la propuesta se lee bajando la página, como el resto (Calvo lo pidió el 2026-11-17) */
+  #recompone-lista { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+  #recompone-lista h4 { margin: 8px 0 0; font-size: 1em; }
+  .recompone-componente { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: baseline; }
+  .recompone-componente .casilla { grid-row: span 2; white-space: nowrap; }
+  .recompone-componente .apagado { grid-column: 2; }
+  .nombre-pieza { font-size: 0.85em; color: var(--apagado, #777); word-break: break-all; }
+  .se-queda-propuesta::before { content: "✓ "; color: #2e8540; font-weight: bold; }
   #recompone-resultado { margin-top: 6px; }
   .recompone-destino { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
   .recompone-piezas { margin: 4px 0; padding: 0; list-style: none; }
@@ -530,7 +536,7 @@
           <div class="acciones">
             <div id="campo-clave" hidden>
               <label for="clave">Contraseña del zip:</label>
-              <input id="clave" type="password" maxlength="256" autocomplete="off" spellcheck="false">
+              <input id="clave" type="password" maxlength="256" autocomplete="off" spellcheck="false"> <button id="clave-infected" type="button" title="La contraseña de los zips de MalwareBazaar y de casi todas las muestras">Usar «infected»</button>
             </div>
             <label class="casilla"><input id="sinred" type="checkbox" role="switch"><span>Sin red (no consultar en línea la huella ni los hosts de la muestra)</span></label>
             <div id="opciones-analisis">
@@ -569,7 +575,7 @@
       <fieldset id="recompone" role="tabpanel" aria-labelledby="modo-recomponer" hidden>
         <legend>Recomposición (experimental)</legend>
         <p class="ayuda">remAny no quita nada sin ti: primero propone, marcas lo que quitar y después escribe la copia. No cambia el veredicto.</p>
-        <label class="casilla"><input id="recompone-abrir" type="checkbox" checked><span>Abrir el ejecutable: lo que lleva dentro (a la vista, en base64 o en un zip pegado) o lo que instala (con 7-Zip); el envoltorio no se conserva</span></label>
+        <label class="casilla"><input id="recompone-abrir" type="checkbox" checked><span>Abrir el paquete: de un ejecutable, lo que lleva dentro (a la vista, en base64, cifrado o lo que instala); de una ISO, IMG, 7z o RAR, todos sus ficheros. El envoltorio no se conserva</span></label>
         <label class="casilla"><input id="recompone-verificados" type="checkbox" checked><span>Solo lo verificado: quitar también todo lo que no esté firmado por su fabricante</span></label>
         <label class="casilla"><input id="recompone-ejecutar" type="checkbox"><span>Ejecutarlo en la máquina aislada (rama B): recoge lo que suelte o instale y verifica cada fichero por su firma. Para lo que no se puede abrir (un instalador nuevo, una carga cifrada). Tarda unos minutos</span></label>
         <p class="recompone-destino">Guardar en: <span id="recompone-destino" class="huella">el Escritorio</span>
@@ -632,8 +638,8 @@
         <fieldset>
           <legend>Recomponer</legend>
           <ul>
-            <li><strong>Qué hace</strong>: saca de un fichero lo que no es malware y escribe una copia sin lo demás. Sirve para instaladores y «binders» que esconden un programa legítimo; de un malware puro no hay nada que salvar.</li>
-            <li><strong>«Abrir el ejecutable»</strong>: busca dentro los programas que lleva (a la vista, en base64, en un zip pegado o en un instalador NSIS, 7z o RAR). El envoltorio nunca se conserva.</li>
+            <li><strong>Qué hace</strong>: saca de un fichero lo que no es malware y escribe una copia sin lo demás. Sirve para instaladores, «binders» e imágenes de disco que esconden un programa legítimo, y para documentos: a un Word, Excel o PowerPoint (también de los antiguos) le quita las macros y le vacía los objetos y lo que se carga solo, y a un PDF le desactiva el JavaScript, las acciones y los enlaces. De un malware puro no hay nada que salvar.</li>
+            <li><strong>«Abrir el paquete»</strong>: busca dentro los programas que lleva un ejecutable (a la vista, en base64, cifrados o en un instalador NSIS, Inno Setup, 7z o RAR) y abre las ISO, IMG, 7z y RAR enteras: cada fichero de dentro se recompone por separado. El envoltorio nunca se conserva.</li>
             <li><strong>«Solo lo verificado»</strong>: se queda solo con lo que firmó su fabricante, idéntico byte a byte. Verificado quiere decir íntegro, no seguro: un malware firmado con un certificado robado lo paran las consultas en línea, no la firma.</li>
             <li><strong>Dónde queda</strong>: en el Escritorio, o en la carpeta que elijas con «Cambiar…»; al lado, un .json con lo que se quitó y por qué. No cambia el veredicto del análisis.</li>
           </ul>
@@ -732,10 +738,11 @@
   const recompone = $("recompone"), recomponeEstado = $("recompone-estado"), recomponeLista = $("recompone-lista");
   const botonRecomponePropuesta = $("recompone-propuesta"), botonRecomponeConfirmar = $("recompone-confirmar");
   const recomponeProgreso = $("recompone-progreso"), recomponeResultado = $("recompone-resultado");
+  $("clave-infected").addEventListener("click", () => { clave.value = "infected"; clave.dispatchEvent(new Event("input")); });
   const recomponeAbrir = $("recompone-abrir"), recomponeVerificados = $("recompone-verificados"), recomponeEjecutar = $("recompone-ejecutar");
   const recomponeDestino = $("recompone-destino"), botonRecomponeCambiar = $("recompone-cambiar");
   const botonModoAnalizar = $("modo-analizar"), botonModoRecomponer = $("modo-recomponer"), opcionesAnalisis = $("opciones-analisis"), panelAnalizar = $("panel-analizar");
-  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, recomponeEjecutar, botonRecomponeCambiar, botonModoAnalizar, botonModoRecomponer];
+  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, recomponeEjecutar, botonRecomponeCambiar, $("clave-infected"), botonModoAnalizar, botonModoRecomponer];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
   const ENTROPIA_ALTA = 7;
@@ -1221,33 +1228,59 @@
     }[estado] || estado;
   }
 
+  // Qué es una pieza, en pocas palabras: su programa, o la familia o la detección que la delata (de sus evidencias); si no, que lleva evidencias
+  function queEs(c) {
+    if (c.programa) return c.programa;
+    const texto = (c.evidencias || []).join("; ");
+    const familia = texto.match(/familia ([\w.-]+)/);
+    if (familia) return `Malware: ${familia[1]}`;
+    const defender = texto.match(/Defender: ([^;]+)/);
+    if (defender) return `Malware: ${defender[1].trim()}`;
+    const yara = texto.match(/YARA: ([^;(]+)/);
+    if (yara) return `Sospechoso: ${yara[1].trim()}`;
+    return (c.evidencias || []).length ? "Con evidencias" : "Sospechoso";
+  }
+
   function pintarPropuesta(resultado) {
     recomponeActual = resultado;
     recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}` + (resultado.no_escrito ? ` — ${resultado.no_escrito}` : "") + (resultado.aviso ? `. Aviso: ${resultado.aviso}` : "")
       + (resultado.sin_abrir ? `. ${resultado.sin_abrir}` : "");
     recomponeLista.replaceChildren();
     const propuesta = new Set(resultado.propuesta || []);
+    // Primero lo bueno: lo que se queda, verificado por su fabricante (lo que el usuario quería salvar)
+    const verificados = resultado.componentes.filter((c) => c.verificado);
+    if (verificados.length) recomponeLista.append(el("h4", null, `Se queda: verificado por su fabricante (${verificados.length})`));
+    for (const c of verificados) {
+      const firmante = (c.firma && c.firma.firmante || "").split(",")[0].replace(/^CN=/, "").replace(/"/g, "");
+      recomponeLista.append(el("p", "se-queda-propuesta", el("strong", null, c.programa || c.nombre), ` — firmado por ${firmante}`,
+                               c.programa ? el("span", "nombre-pieza", ` (${c.nombre})`) : null));
+    }
+    // Lo que remAny propone quitar: qué es (programa, familia o detección), con la casilla «Quitar» ya marcada si lo propone; el nombre del fichero, pequeño
     const conEvidencias = resultado.componentes.filter((c) => (c.evidencias && c.evidencias.length) || (c.sospechas && c.sospechas.length));
+    if (conEvidencias.length) recomponeLista.append(el("h4", null, `Propuesto para quitar (${conEvidencias.length})`));
     for (const c of conEvidencias) {
       const casilla = el("input");
       casilla.type = "checkbox";
       casilla.checked = propuesta.has(c.nombre);
       casilla.value = c.nombre;
       recomponeLista.append(el("div", "recompone-componente",
-        el("label", "casilla", casilla, el("span", null, c.nombre)),
-        el("div", "apagado", c.evidencias.length ? `Evidencias: ${c.evidencias.join("; ")}` : `Sospecha (propone, no decide): ${c.sospechas.join("; ")}`)));
+        el("label", "casilla", casilla, el("span", null, "Quitar")),
+        el("div", null, el("strong", null, queEs(c)), " ", el("span", "nombre-pieza", c.nombre)),
+        el("div", "apagado", c.evidencias.length ? `Por qué: ${c.evidencias.join("; ")}` : `Sospecha (propone, no decide): ${c.sospechas.join("; ")}`)));
     }
-    // Lo que remAny cambia por su cuenta porque no se pierde nada del fichero: las macros de un documento de Office y los bytes de más en la zona de firma
+    if (conEvidencias.length && recomponeVerificados.checked) {
+      recomponeLista.append(el("p", "apagado", "Con «Solo lo verificado», todo lo que no esté verificado se quita aunque no lo marques."));
+    }
+    // Lo que remAny cambia por su cuenta porque no se pierde nada del fichero: lo activo de un documento y los bytes de más en la zona de firma
     const solos = resultado.componentes.filter((c) => c.decision === "desarmado" || c.decision === "recortado");
-    for (const c of solos) recomponeLista.append(el("p", "apagado", `${c.nombre}: ${c.decision} — ${c.motivo}`));
-    const verificados = resultado.componentes.filter((c) => c.verificado);
-    for (const c of verificados) recomponeLista.append(el("p", "apagado", `${c.nombre}: verificado — firmado por ${(c.firma && c.firma.firmante || "").split(",")[0].replace(/^CN=/, "")}`));
+    if (solos.length) recomponeLista.append(el("h4", null, `Se arregla sin perder nada (${solos.length})`));
+    for (const c of solos) recomponeLista.append(el("p", "apagado", el("strong", null, c.nombre_despues || c.nombre), ` — ${c.motivo}`));
     if (!recomponeAbrir.checked && resultado.componentes.length === 1 && resultado.estado !== "VERIFICADO" && resultado.estado !== "SIN VERIFICAR") {
       const probar = el("button", null, "Probar abriendo el ejecutable");
       probar.type = "button";
       probar.addEventListener("click", () => { recomponeAbrir.checked = true; recomponeVerificados.checked = true; botonRecomponePropuesta.click(); });
       recomponeLista.append(el("div", "recompone-pista",
-        el("p", null, "Así, el fichero es una sola pieza: si es malware, quitarlo no deja nada. Si es un instalador o un «binder», puede llevar dentro un programa legítimo: marca «Abrir el ejecutable» y «Solo lo verificado» para buscarlo."),
+        el("p", null, "Así, el fichero es una sola pieza: si es malware, quitarlo no deja nada. Si es un instalador o un «binder», puede llevar dentro un programa legítimo: marca «Abrir el paquete» y «Solo lo verificado» para buscarlo."),
         probar));
     }
     if (!conEvidencias.length && !solos.length && !verificados.length) recomponeLista.append(el("p", "apagado", "No hay componentes con evidencias que quitar, ni macros ni zona de firma que recortar."));
