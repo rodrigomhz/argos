@@ -4,7 +4,7 @@ import sys
 from http.client import HTTPException
 from pathlib import Path
 
-from remany import __version__, analisis, dinamico, enlinea, limpieza, listas, mcp, migrar_datos, recomposicion, requisitos, veredicto, vm
+from remany import __version__, analisis, comparar, dinamico, enlinea, limpieza, listas, mcp, migrar_datos, recomposicion, requisitos, veredicto, vm
 from remany.actualiza import actualizar, avisar
 from remany.estatico import ENTROPIA_ALTA, nombre_firmante
 
@@ -381,10 +381,19 @@ def main():
     din.add_argument("--motor", choices=(*vm.MOTORES, "ambos"), default="noriben",
                      help="quién ejecuta y vigila la muestra: noriben (por defecto), capesolo o ambos (uno detrás de otro, con un veredicto de los dos); "
                           "capesolo y ambos, solo con --vm y si lo aceptas («remany comprueba» dice cómo)")
+    comp = ordenes.add_parser("compara", help="(rama B) ejecuta el original y una reconstrucción en la máquina aislada y dice qué comportamiento malicioso desaparece, "
+                                                 "cuál sigue y cuál aparece; no dice «limpio»")
+    comp.add_argument("original", help="la muestra original (con --clave, el zip cifrado)")
+    comp.add_argument("candidata", help="la reconstrucción que se quiere probar (con --clave-candidata, o si no con --clave, un zip cifrado)")
+    comp.add_argument("--clave", help="contraseña del zip cifrado del original (y de la candidata, si no se da --clave-candidata)")
+    comp.add_argument("--clave-candidata", help="contraseña del zip cifrado de la candidata; vacía (\"\") si va suelta")
+    comp.add_argument("--tiempo", type=tiempo_valido, default=dinamico.TIEMPO, help=f"segundos que corre cada una (por defecto {dinamico.TIEMPO})")
+    comp.add_argument("--vm", action="store_true", help="en la VM de VMware en lugar del Espacio aislado")
+    comp.add_argument("--sin-red", action="store_true", help="no consulta en línea los hosts que tocaron: solo las listas locales")
     ind = ordenes.add_parser("indicador", help="mira un dominio, una IP o una URL en las listas locales de URLhaus y ThreatFox (abuse.ch) y, en línea, en esos servicios y VirusTotal")
     ind.add_argument("valor", help="un dominio, una IP, ip:puerto o una URL; en línea solo sale su host (de una URL, sin ruta ni consulta)")
     ind.add_argument("--sin-red", action="store_true", help="solo las listas locales: no consulta ningún servicio")
-    ordenes.add_parser("mcp", help="sirve «identifica» y «estatico» a un agente por MCP (stdio); no ejecuta nada")
+    ordenes.add_parser("mcp", help="sirve «identifica», «estatico» y «recomposicion» (la propuesta) a un agente por MCP (stdio); no ejecuta nada")
     maquina = ordenes.add_parser("vm", help="máquina virtual de análisis con VMware Workstation")
     ordenes_vm = maquina.add_subparsers(dest="orden_vm", required=True)
     crear = ordenes_vm.add_parser("crear", help="monta sola la VM (sin red y con Defender apagado dentro) desde la ISO de evaluación de Windows 11 IoT Enterprise LTSC y guarda su instantánea limpia")
@@ -441,6 +450,26 @@ def main():
                 print(f"VM lista, con su instantánea «{vm.INSTANTANEA}»: {vm.crear(args.iso)}")
         except (vm.ErrorVM, OSError, subprocess.CalledProcessError) as error:
             sys.exit(f"error: no se pudo {args.orden_vm} la VM: {error}")
+        return
+    if args.orden == "compara":
+        for fichero in (args.original, args.candidata):
+            if not Path(fichero).is_file():
+                parser.error(f"no existe el fichero: {fichero}")
+        clave_candidata = args.clave if args.clave_candidata is None else (args.clave_candidata or None)
+        print(f"Ejecutando el original y después la candidata en {'la VM' if args.vm else 'el Espacio aislado'}, cada una desde limpio (unos minutos cada una)...")
+        try:
+            c = comparar.comparar(args.original, args.candidata, args.clave, clave_candidata, "vm" if args.vm else "sandbox", args.tiempo, args.sin_red)
+        except comparar.ErrorComparar as error:
+            sys.exit(f"error: {visible(str(error))}")
+        for titulo, clave in (("Original", "original"), ("Candidata", "candidata")):
+            hecho = c[clave]
+            print(f"{titulo + ':':<11}{hecho['estado']}{' (' + visible(hecho['motivo']) + ')' if hecho['motivo'] else ''}")
+            for regla in hecho["reglas"]:
+                print(visible(f"  {regla['id']} ({regla['nivel']}): {regla['prueba']}"))
+        for titulo, clave in (("Desaparece", "desaparece"), ("Sigue", "sigue"), ("Aparece", "aparece")):
+            print(f"{titulo + ':':<11}{', '.join(c[clave]) or 'nada'}")
+        print(f"Conclusión: {c['conclusion']}")
+        print(c["nota"])
         return
     if not Path(args.fichero).is_file():
         parser.error(f"no existe el fichero: {args.fichero}")
