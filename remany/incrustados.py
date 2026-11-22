@@ -20,9 +20,16 @@ BASE64 = re.compile(rb"TV[opqr][A-Za-z0-9+/]{200,}={0,2}")
 # 2026-11-20: 76 MB de texto, 4,9 GB de pico y MemoryError en el Espacio aislado; con la clase, 160 MB y 0,2 s). codificados() corta donde deja de ser UTF-16
 BASE64_UTF16 = re.compile(rb"T\x00V\x00[opqr]\x00[A-Za-z0-9+/=\x00]{400,}")
 # Una carga cifrada en una cadena de .NET: base64 de 200 caracteres o más, con una etiqueta corta delante o no («rc4:...», medido en un MarsStealer)
-CARGA = re.compile(r"(?:\w{1,8}[:|])?([A-Za-z0-9+/]{200,}={0,2})", re.A)
+CARGA = re.compile(r"(?:(\w{1,8})[:|])?([A-Za-z0-9+/]{200,}={0,2})", re.A)
 # ponytail: claves que se prueban como mucho (las cadenas cortas del programa); un binder con más cadenas no se mira entero
 TOPE_CLAVES = 4000
+# Las recetas con clave derivada del binder del MarsStealer del lote («CryptorStub», leídas de su IL el 2026-11-22, sin ejecutarlo): la carga lleva delante
+# «aes:», «des:», «rc2:», «rfc:», «rc4:» o «xor:»; la clave es UTF-8 de otra cadena y la sal, una cadena fija del programa. Las vueltas de PBKDF2 están en su
+# código, no en sus cadenas: por eso son recetas conocidas y no se adivinan. Cada derivación de aes cuesta ~116 ms (medido): hay un tope de tiempo por fichero
+SAL = re.compile(r"[A-Za-z0-9]{8,64}")
+RECETAS = ("aes", "des", "rc2", "rfc")
+CLAVES_CERCANAS = 12  # para las recetas caras, solo las cadenas más cercanas a la carga (el binder pone la clave junto a ella)
+TOPE_SEGUNDOS_RECETAS = 15  # ponytail: a ojo; un .NET legítimo con base64 largos en sus cadenas tarda como mucho esto de más
 
 
 def _numero(datos, pos, bytes_):
@@ -176,21 +183,73 @@ def _xor(clave, datos):
     return bytes(b ^ clave[n % len(clave)] for n, b in enumerate(datos))
 
 
+def _recetas(cifrado, cadenas, n, limite, receta):
+    """(receta, bytes en claro) si la receta (aes, rc2, rfc o des: la que nombra la etiqueta de la carga) descifra `cifrado` (la cadena n) a un PE entero;
+    None si no, o si se acaba el tiempo."""
+    import hashlib
+    import time
+
+    from Cryptodome.Cipher import AES, ARC2, DES3
+
+    def primero_mz(descifrador, bloque):
+        return descifrador().decrypt(cifrado[:bloque])[:2] == b"MZ"
+
+    cercanas = sorted((abs(i - n), c) for i, c in enumerate(cadenas) if i != n and 0 < len(c) <= 256)
+    claves = list(dict.fromkeys(c.encode("utf-8", "surrogatepass") for _, c in cercanas[:CLAVES_CERCANAS]))
+    sales = list(dict.fromkeys(c.encode() for c in cadenas if SAL.fullmatch(c)))
+    for clave in claves if receta == "des" else ():  # des: 3DES-ECB con la MD5 de la clave
+        k = hashlib.md5(clave).digest()
+        try:
+            if len(cifrado) % 8 == 0 and primero_mz(lambda: DES3.new(k, DES3.MODE_ECB), 8):
+                claro = DES3.new(k, DES3.MODE_ECB).decrypt(cifrado)
+                fin = _fin(claro, 0, len(claro))
+                if fin:
+                    return "des", claro[:fin]
+        except ValueError:  # una clave que 3DES no admite (las dos mitades iguales)
+            pass
+    for metodo, vueltas, largo, crear in (
+            ("rc2", 1000, 24, lambda d: ARC2.new(d[:16], ARC2.MODE_CBC, iv=d[16:24], effective_keylen=128)),
+            ("rfc", 1000, 48, lambda d: AES.new(d[:32], AES.MODE_CBC, iv=d[32:48])),
+            ("aes", 32768, 48, lambda d: AES.new(d[:32], AES.MODE_CBC, iv=d[32:48]))):
+        if metodo != receta:
+            continue
+        for clave in claves:
+            for sal in sales:
+                if time.monotonic() > limite:
+                    return None
+                # rfc: la contraseña es la cadena fija y la sal, la clave (Rfc2898DeriveBytes(cadena, clave)); aes y rc2, al revés
+                contrasena, salt = (sal, clave) if metodo == "rfc" else (clave, sal)
+                if len(salt) < 8:  # .NET no admite una sal de menos de 8 bytes
+                    continue
+                derivada = hashlib.pbkdf2_hmac("sha1", contrasena, salt, vueltas, largo)
+                bloque = 8 if metodo == "rc2" else 16
+                if len(cifrado) % bloque == 0 and primero_mz(lambda: crear(derivada), bloque):
+                    claro = crear(derivada).decrypt(cifrado)
+                    fin = _fin(claro, 0, len(claro))
+                    if fin:
+                        return metodo, claro[:fin]
+    return None
+
+
 def cifrados(datos):
     """[(nombre, bytes)] de los ejecutables que un programa .NET lleva en una de sus cadenas, en base64 y cifrados con RC4 o XOR, cuando la clave es otra de
     sus cadenas (en UTF-8 o UTF-16): así los guardan binders como el de un MarsStealer (2026-11-20: «rc4:» + base64, y la clave, una cadena en chino).
 
-    No se lee el código del programa: se prueba cada cadena corta como clave contra cada carga, y solo cuenta lo que, descifrado, es un PE entero. Una
-    clave derivada (AES con PBKDF2 y una sal, p. ej.) no sale: eso es ingeniería inversa, la rama B. El nombre dice la posición de la carga entre las cadenas.
+    No se lee el código del programa: se prueba cada cadena corta como clave contra cada carga, y solo cuenta lo que, descifrado, es un PE entero. Si ni RC4
+    ni XOR la abren, se prueban las recetas con clave derivada de ese binder (_recetas: aes, rc2, rfc y des), con un tope de tiempo. El nombre dice el método
+    y la posición de la carga entre las cadenas.
     """
     cadenas = _cadenas_net(datos)
     claves = list(dict.fromkeys(c.encode(cod, "surrogatepass") for c in cadenas if 0 < len(c) <= 256 for cod in ("utf-8", "utf-16-le")))[:TOPE_CLAVES]
     encontrados = []
+    import time
+
+    limite = time.monotonic() + TOPE_SEGUNDOS_RECETAS
     for n, cadena in enumerate(cadenas):
         carga = CARGA.fullmatch(cadena) if len(cadena) >= 200 else None
         if not carga or len(encontrados) >= TOPE:
             continue
-        texto = carga.group(1)
+        etiqueta, texto = (carga.group(1) or "").lower(), carga.group(2)
         try:
             cifrado = base64.b64decode(texto + "=" * (-len(texto) % 4))
         except binascii.Error:
@@ -209,6 +268,11 @@ def cifrados(datos):
             else:
                 continue
             break
+        else:  # ni RC4 ni XOR: la receta con clave derivada que nombre la etiqueta (sin etiqueta de esas, ninguna: probarlas todas cuesta ~15 s por fichero)
+            hallado = _recetas(cifrado, cadenas, n, limite, etiqueta) if etiqueta in RECETAS else None
+            if hallado:
+                metodo, claro = hallado
+                encontrados.append((f"{metodo}-cadena{n}.{_extension(claro, 0)}", claro))
     return encontrados
 
 

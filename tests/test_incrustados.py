@@ -130,4 +130,25 @@ binder = solo_programa + metadatos("del stub", "otra cadena") + b"\x00" * 64 + m
 assert incrustados._cadenas_net(binder) == ["del stub", "otra cadena", clave, f"rc4:{carga}"]
 assert incrustados.cifrados(binder) == [("rc4-cadena3.exe", firmado)]
 
+# Las recetas con clave derivada del mismo binder (leídas de su IL): aes (PBKDF2 con una sal fija, 32768 vueltas), rc2 (otra sal, 1000), rfc (contraseña fija y
+# la clave de sal, 1000) y des (3DES-ECB con la MD5 de la clave). Cifradas aquí como lo haría .NET (PKCS7); la sal y la contraseña fija van entre sus cadenas
+import hashlib
+from Cryptodome.Cipher import AES, ARC2, DES3
+from Cryptodome.Util.Padding import pad
+
+sal_aes, sal_rc2, fija = "saltbyte", "D495560961CCCFE0", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+k = clave.encode()
+d = hashlib.pbkdf2_hmac("sha1", k, sal_aes.encode(), 32768, 48)
+aes = AES.new(d[:32], AES.MODE_CBC, iv=d[32:]).encrypt(pad(firmado, 16))
+d = hashlib.pbkdf2_hmac("sha1", k, sal_rc2.encode(), 1000, 24)
+rc2 = ARC2.new(d[:16], ARC2.MODE_CBC, iv=d[16:], effective_keylen=128).encrypt(pad(firmado, 8))
+d = hashlib.pbkdf2_hmac("sha1", fija.encode(), k, 1000, 48)
+rfc = AES.new(d[:32], AES.MODE_CBC, iv=d[32:]).encrypt(pad(firmado, 16))
+des = DES3.new(hashlib.md5(k).digest(), DES3.MODE_ECB).encrypt(pad(firmado, 8))
+for metodo, cifrado in (("aes", aes), ("rc2", rc2), ("rfc", rfc), ("des", des)):
+    binder = solo_programa + metadatos(sal_aes, sal_rc2, fija, "%TEMP%", f"{metodo}:{base64.b64encode(cifrado).decode()}", clave)
+    assert incrustados.cifrados(binder) == [(f"{metodo}-cadena4.exe", firmado)], metodo
+# Sin la etiqueta de su receta delante, no se prueba ninguna (probarlas todas costaba ~15 s en un .NET con base64 largos que no son cargas)
+assert incrustados.cifrados(solo_programa + metadatos(sal_aes, "%TEMP%", base64.b64encode(aes).decode(), clave)) == []
+
 print("OK")
