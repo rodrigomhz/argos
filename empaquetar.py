@@ -33,6 +33,9 @@ dir /b C:\Windows\System32\msvcp140*.dll C:\Windows\System32\vcomp140.dll > %S%\
 call C:\remAny\remany.cmd --version > %S%\01-version.txt 2>&1
 call C:\remAny\remany.cmd identifica C:\Windows\System32\cmd.exe --sin-red > %S%\02-identifica.txt 2>&1
 call C:\remAny\remany.cmd estatico C:\Windows\System32\cmd.exe --sin-red > %S%\03-estatico.txt 2>&1
+call C:\remAny\remany.cmd recompone C:\Windows\System32\cmd.exe --sin-red > %S%\06-recompone-exe.txt 2>&1
+C:\remAny\python\python.exe -I -c "open(r'%TEMP%\p.pdf','wb').write(b'%%PDF-1.4\n1 0 obj<</Type/Catalog/OpenAction<</S/JavaScript/JS(app.alert(1))>>>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n')"
+call C:\remAny\remany.cmd recompone %TEMP%\p.pdf --sin-red > %S%\07-recompone-pdf.txt 2>&1
 start "" C:\remAny\remany-ventana.cmd
 ping -n 41 127.0.0.1 > nul
 tasklist /fi "imagename eq pythonw.exe" > %S%\04-ventana.txt 2>&1
