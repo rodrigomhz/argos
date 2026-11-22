@@ -9,6 +9,8 @@ delante del zip) no se toca nada y se dice por qué.
 """
 import io
 import posixpath
+import re
+import struct
 import zipfile
 from pathlib import PurePosixPath
 from urllib.parse import unquote
@@ -45,7 +47,32 @@ QUEDA = {
     "macros de Excel 4.0": ({"xlmacrosheet", "xlintlmacrosheet"}, ("application/vnd.ms-excel.macrosheet", "application/vnd.ms-excel.intlmacrosheet")),
     "objetos OLE incrustados": ({"oleobject"}, ("application/vnd.openxmlformats-officedocument.oleobject",)),
     "controles ActiveX": ({"control", "activexcontrolbinary"}, ("application/vnd.ms-office.activex",)),
+    "documentos importados al abrir (altChunk)": ({"afchunk"}, ()),
 }
+OLE = "objetos OLE incrustados"
+ALTCHUNK = "documentos importados al abrir (altChunk)"
+PLANTILLA = "plantilla remota"
+# Además de las macros, se neutraliza lo más usado por los documentos maliciosos reales (banco del 2026-11-22 con 80 de MalwareBazaar: 9 de 15 .docx llevan un RTF
+# importado al abrir con el exploit del editor de ecuaciones, CVE-2017-11882, y 7 hojas lo llevan como objeto OLE). La parte no se borra (el documento la nombra y
+# quedaría roto): su contenido pasa a ser uno vacío del mismo tipo. La plantilla remota sí se quita: su relación y su elemento en settings.xml
+VACIOS = {".rtf": b"{\\rtf1}", ".htm": b"<html></html>", ".html": b"<html></html>", ".xhtml": b"<html></html>", ".mht": b"<html></html>", ".mhtml": b"<html></html>",
+          ".txt": b""}
+PLANTILLA_XML = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?attachedTemplate\b[^>]*/>")
+
+
+def _ole_vacio():
+    """Un fichero compuesto de OLE válido y vacío (versión 3, sectores de 512 bytes): la cabecera, un sector de la FAT y uno de directorio con solo la raíz."""
+    libre, fin, fat, nada = 0xFFFFFFFF, 0xFFFFFFFE, 0xFFFFFFFD, 0xFFFFFFFF
+    cabecera = (bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 16 + struct.pack("<HHHHH", 0x3E, 3, 0xFFFE, 9, 6) + b"\0" * 6
+                + struct.pack("<IIIIIIIII", 0, 1, 1, 0, 4096, fin, 0, fin, 0) + struct.pack("<I", 0) + struct.pack("<I", libre) * 108)
+    tabla = struct.pack("<II", fat, fin) + struct.pack("<I", libre) * 126
+    nombre = "Root Entry".encode("utf-16-le") + b"\0\0"
+    raiz = nombre.ljust(64, b"\0") + struct.pack("<HBBIII", len(nombre), 5, 1, nada, nada, nada) + b"\0" * 36 + struct.pack("<IQ", fin, 0)
+    vacia = b"\0" * 64 + struct.pack("<HBBIII", 0, 0, 0, nada, nada, nada) + b"\0" * 36 + struct.pack("<IQ", 0, 0)
+    return cabecera + tabla + raiz + vacia * 3
+
+
+OLE_VACIO = _ole_vacio()
 # ponytail: lo que vive dentro del texto de las partes (campos DDE, fórmulas, acciones de PowerPoint) no se mira; mejorar: recorrer las partes con expat
 SIN_MIRAR = "sin mirar todavía: campos DDE, fórmulas y acciones"
 
@@ -151,7 +178,7 @@ def _inventario(paquete):
             tramo, destino = _tramo(r.get("Type", "")), _destino(origen, r)
             if destino is None:
                 if tramo != "hyperlink":  # un enlace que el usuario pulsa es contenido; lo demás de fuera se carga solo al abrir
-                    clase = "plantilla remota" if tramo == "attachedtemplate" else "contenido de fuera que se carga solo"
+                    clase = PLANTILLA if tramo == "attachedtemplate" else "contenido de fuera que se carga solo"
                     queda.setdefault(clase, set()).add(r.get("Target", "")[:80])
                 continue
             if destino not in existentes:
@@ -177,11 +204,16 @@ def _texto_queda(queda):
 
 
 def _sin_macros(paquete, nombre):
-    """(bytes sin macros | None, nombre final, motivo) de un documento ya leído."""
+    """(bytes sin macros ni lo que se neutraliza | None, nombre final, motivo) de un documento ya leído."""
     macros, queda = _inventario(paquete)
-    if not macros:
+    # Lo que se neutraliza además de las macros (ver VACIOS): objetos OLE y documentos importados de los que se sabe hacer uno vacío; y las plantillas remotas
+    neutros = {c: OLE_VACIO for c in queda.get(OLE, ())}
+    neutros.update({c: VACIOS[PurePosixPath(c).suffix.lower()] for c in queda.get(ALTCHUNK, ()) if PurePosixPath(c).suffix.lower() in VACIOS})
+    plantillas = {(clave, r.get("Id")): (origen, r.get("Target", "")) for clave, (origen, relaciones) in paquete["rels"].items() for r in relaciones
+                  if _tramo(r.get("Type", "")) == "attachedtemplate" and _destino(origen, r) is None}
+    if not macros and not neutros and not plantillas:
         return None, nombre, "documento de Office sin macros; " + _texto_queda(queda)
-    if any(tipo.lower() in COMPLEMENTOS for _, _, tipo in paquete["tipos"]):
+    if macros and any(tipo.lower() in COMPLEMENTOS for _, _, tipo in paquete["tipos"]):
         raise ValueError("es un complemento, que solo sirve por sus macros (en un zip se quita entero con --quitar)")
 
     # Con las macros se va lo que solo ellas usaban: sus .rels y las partes a las que solo se llega desde ellas (vbaData.xml, su firma)
@@ -210,12 +242,18 @@ def _sin_macros(paquete, nombre):
         if origen in fuera:
             fuera.add(clave)  # el .rels de una parte que se va
             continue
-        se_quedan = [r for r in relaciones if _destino(origen, r) not in fuera and _tramo(r.get("Type", "")) not in MACROS_REL]
+        se_quedan = [r for r in relaciones if _destino(origen, r) not in fuera and _tramo(r.get("Type", "")) not in MACROS_REL and (clave, r.get("Id")) not in plantillas]
         if len(se_quedan) != len(relaciones):
             # Solo los cuatro atributos que define el formato: lo demás no es de una relación
             nuevos[clave] = (CABECERA + f'<Relationships xmlns="{NS_RELS}">' + "".join(
                 "<Relationship" + "".join(f" {a}={quoteattr(r[a])}" for a in ("Id", "Type", "Target", "TargetMode") if a in r) + "/>" for r in se_quedan
             ) + "</Relationships>").encode()
+
+    contenido = dict(zip(paquete["claves"], (datos_parte for _, datos_parte in paquete["partes"])))
+    for origen, _ in plantillas.values():  # el elemento que nombraba la relación quitada (word/settings.xml): sin él no queda nada apuntando a ella
+        if origen in contenido and origen not in fuera:
+            nuevos[origen] = PLANTILLA_XML.sub(b"", nuevos.get(origen, contenido[origen]))
+    nuevos.update({c: v for c, v in neutros.items() if c not in fuera})
 
     salida = io.BytesIO()
     with zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as z:
@@ -225,10 +263,13 @@ def _sin_macros(paquete, nombre):
                 z.writestr(zipfile.ZipInfo(nombre_parte, (1980, 1, 1, 0, 0, 0)), nuevos.get(clave, datos_parte), zipfile.ZIP_DEFLATED)
     resultado = salida.getvalue()
 
-    # Segunda pasada sobre lo escrito: si aún se viera alguna macro, no se entrega nada
+    # Segunda pasada sobre lo escrito: si aún se viera alguna macro, una plantilla remota o un objeto sin vaciar, no se entrega nada
     comprobado = _paquete(resultado)
     if comprobado is None or _inventario(comprobado)[0] or any(tipo.lower() in SIN_MACROS for _, _, tipo in comprobado["tipos"]):
         raise ValueError("tras quitar las macros todavía se veía alguna")
+    final_partes = dict(zip(comprobado["claves"], (d for _, d in comprobado["partes"])))
+    if plantillas and PLANTILLA in _inventario(comprobado)[1] or any(final_partes.get(c) != v for c, v in neutros.items() if c not in fuera):
+        raise ValueError("tras neutralizarlo todavía se veía contenido activo")
 
     quitadas = [nombre_parte for (nombre_parte, _), clave in zip(paquete["partes"], paquete["claves"]) if clave in macros]
     pesan = sum(len(datos_parte) for (_, datos_parte), clave in zip(paquete["partes"], paquete["claves"]) if clave in macros)
@@ -236,12 +277,23 @@ def _sin_macros(paquete, nombre):
     if sufijo and not nombre.lower().endswith(sufijo):
         carpeta, barra, fichero = nombre.rpartition("/")
         final = carpeta + barra + (fichero.rpartition(".")[0] or fichero) + sufijo
-    return resultado, final, f"macros VBA fuera ({_nombrar(quitadas)}; {pesan} bytes); " + _texto_queda(queda)
+    hecho = [f"macros VBA fuera ({_nombrar(quitadas)}; {pesan} bytes)"] if macros else []
+    vaciados_ole = [c for c in neutros if c in queda.get(OLE, ()) and c not in fuera]
+    vaciados_chunk = [c for c in neutros if c in queda.get(ALTCHUNK, ()) and c not in fuera]
+    if vaciados_ole:
+        hecho.append(f"objetos OLE vaciados ({_nombrar(vaciados_ole)})")
+    if vaciados_chunk:
+        hecho.append(f"documentos importados al abrir vaciados ({_nombrar(vaciados_chunk)})")
+    if plantillas:
+        hecho.append(f"plantilla remota quitada ({_nombrar(t for _, t in plantillas.values())})")
+    resto = {clase: q for clase, q in queda.items() if clase not in (OLE, PLANTILLA) and not (clase == ALTCHUNK and set(q) <= set(neutros))}
+    return resultado, final, "; ".join(hecho) + "; " + _texto_queda(resto)
 
 
 def desarmar(datos, nombre):
-    """None si `datos` no es un documento de Office. Si lo es: (bytes sin macros, nombre que le toca, motivo), o (None, nombre, motivo) si no hay
-    macros que quitar o no se puede hacer con garantías. Solo quita las macros VBA; el resto del contenido activo que ve lo cuenta en el motivo."""
+    """None si `datos` no es un documento de Office. Si lo es: (bytes desarmados, nombre que le toca, motivo), o (None, nombre, motivo) si no hay nada que
+    quitar o no se puede hacer con garantías. Quita las macros VBA y la plantilla remota y vacía los objetos OLE y los documentos importados al abrir;
+    el resto del contenido activo que ve (ActiveX, Excel 4.0, vínculos externos) lo cuenta en el motivo."""
     if datos[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
         # ponytail: el formato de antes (.doc, .xls, .ppt, y también un documento moderno con contraseña o un .msi) es otro contenedor; mejorar: leerlo y quitar sus macros
         return None, nombre, "fichero compuesto de OLE (un documento de Office antiguo o con contraseña, un .msi...): remAny todavía no sabe mirar dentro"

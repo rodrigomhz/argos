@@ -178,12 +178,13 @@ try:
 finally:
     documentos.TOPE_PARTES = tope
 
-# 7. El resto del contenido activo no se quita todavía, pero se cuenta: con macros y sin ellas. Un enlace que pulsa el usuario no cuenta
+# 7. Con las macros, los objetos OLE se vacían (un contenedor OLE vacío), la plantilla remota se quita (su relación y su elemento en settings.xml) y lo demás
+# (ActiveX, marcos de fuera) no se quita todavía, pero se cuenta. Un enlace que pulsa el usuario no cuenta
 OLE = "application/vnd.openxmlformats-officedocument.oleObject"
 activo = {
     "word/embeddings/oleObject1.bin": b"OLE",
     "word/activeX/activeX1.xml": b"<x/>",
-    "word/settings.xml": b"<w:settings xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'/>",
+    "word/settings.xml": b"<w:settings xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' xmlns:r='x'><w:attachedTemplate r:id='rId1'/></w:settings>",
     "word/_rels/settings.xml.rels": rels(("rId1", R + "attachedTemplate", "http://203.0.113.9/plantilla.dotm", "External")),
     "word/_rels/document.xml.rels": rels(*ENLACES, ("rId3", M + "vbaProject", "vbaProject.bin"), ("rId4", R + "oleObject", "embeddings/oleObject1.bin"),
                                          ("rId5", R + "control", "activeX/activeX1.xml"), ("rId6", R + "settings", "settings.xml"),
@@ -191,14 +192,35 @@ activo = {
 }
 limpio, _, motivo = documentos.desarmar(variante(dict(activo)), "x.docm")
 assert limpio is not None, motivo
-for dicho in ("queda contenido activo que remAny aún no quita", "objetos OLE incrustados (word/embeddings/oleobject1.bin)", "controles ActiveX (word/activex/activex1.xml)",
-              "plantilla remota (http://203.0.113.9/plantilla.dotm)", "contenido de fuera que se carga solo (\\\\203.0.113.9\\recurso\\marco.htm)", documentos.SIN_MIRAR):
+for dicho in ("objetos OLE vaciados (word/embeddings/oleobject1.bin)", "plantilla remota quitada (http://203.0.113.9/plantilla.dotm)", "queda contenido activo que remAny aún no quita",
+              "controles ActiveX (word/activex/activex1.xml)", "contenido de fuera que se carga solo (\\\\203.0.113.9\\recurso\\marco.htm)", documentos.SIN_MIRAR):
     assert dicho in motivo, (dicho, motivo)
-assert "example.com" not in motivo and "macros de Excel" not in motivo, motivo
-assert {"word/embeddings/oleObject1.bin", "word/settings.xml", "word/_rels/settings.xml.rels"} <= set(abrir(limpio)), "lo que no se sabe quitar se queda entero, con sus relaciones"
-assert b"attachedTemplate" in abrir(limpio)["word/_rels/settings.xml.rels"] and b"oleObject" in abrir(limpio)["word/_rels/document.xml.rels"]
+assert "example.com" not in motivo and "macros de Excel" not in motivo and "objetos OLE incrustados (" not in motivo, motivo
+dentro = abrir(limpio)
+assert dentro["word/embeddings/oleObject1.bin"] == documentos.OLE_VACIO and b"oleObject" in dentro["word/_rels/document.xml.rels"], "el objeto se queda, vacío y con su relación"
+assert b"attachedTemplate" not in dentro["word/_rels/settings.xml.rels"] and b"attachedTemplate" not in dentro["word/settings.xml"], "la plantilla remota, fuera del todo"
+assert b"activeX1.xml" in dentro["word/_rels/document.xml.rels"], "lo que no se sabe quitar se queda entero, con sus relaciones"
+# Sin macros: el objeto OLE también se vacía (el exploit del editor de ecuaciones, CVE-2017-11882, va así) y el documento no cambia de nombre
 sin_macros_con_ole = empaquetar([("[Content_Types].xml", tipos(DOCX, f'<Default Extension="bin" ContentType="{OLE}"/>')), RAIZ, ("word/document.xml", TEXTO), ("word/embeddings/a.bin", b"OLE")])
-assert documentos.desarmar(sin_macros_con_ole, "x.docx") == (None, "x.docx", "documento de Office sin macros; queda contenido activo que remAny aún no quita: objetos OLE incrustados (word/embeddings/a.bin); " + documentos.SIN_MIRAR)
+vaciado, nombre_ole, motivo_ole = documentos.desarmar(sin_macros_con_ole, "x.docx")
+assert nombre_ole == "x.docx" and abrir(vaciado)["word/embeddings/a.bin"] == documentos.OLE_VACIO and motivo_ole == "objetos OLE vaciados (word/embeddings/a.bin); " + documentos.SIN_MIRAR, motivo_ole
+# Un documento importado al abrir (altChunk): un RTF (así llevan el exploit 9 de 15 .docx reales) pasa a ser un RTF vacío; uno de un tipo que no se sabe
+# vaciar se queda y se cuenta
+importado = empaquetar([("[Content_Types].xml", tipos(DOCX, '<Default Extension="rtf" ContentType="application/rtf"/>')), RAIZ, ("word/document.xml", TEXTO),
+                        ("word/_rels/document.xml.rels", rels(("rId9", R + "aFChunk", "ake.rtf"))), ("word/ake.rtf", b"{\\rtf1 aqui iria el exploit}")])
+vaciado, _, motivo_chunk = documentos.desarmar(importado, "carta.docx")
+assert abrir(vaciado)["word/ake.rtf"] == b"{\\rtf1}" and b"aFChunk" in abrir(vaciado)["word/_rels/document.xml.rels"], motivo_chunk
+assert motivo_chunk == "documentos importados al abrir vaciados (word/ake.rtf); " + documentos.SIN_MIRAR, motivo_chunk
+raro = empaquetar([("[Content_Types].xml", tipos(DOCX)), RAIZ, ("word/document.xml", TEXTO), ("word/_rels/document.xml.rels", rels(("rId9", R + "aFChunk", "trozo.docx"))),
+                   ("word/trozo.docx", b"PK otro documento")])
+assert documentos.desarmar(raro, "x.docx") == (None, "x.docx", "documento de Office sin macros; queda contenido activo que remAny aún no quita: documentos importados al abrir (altChunk) (word/trozo.docx); " + documentos.SIN_MIRAR)
+# Sin macros, una plantilla remota sola también se quita
+plantilla = empaquetar([("[Content_Types].xml", tipos(DOCX)), RAIZ, ("word/document.xml", TEXTO),
+                        ("word/_rels/document.xml.rels", rels(("rId6", R + "settings", "settings.xml"))), ("word/settings.xml", activo["word/settings.xml"]),
+                        ("word/_rels/settings.xml.rels", activo["word/_rels/settings.xml.rels"])])
+sin_plantilla, _, motivo_plantilla = documentos.desarmar(plantilla, "x.docx")
+assert b"attachedTemplate" not in abrir(sin_plantilla)["word/settings.xml"] + abrir(sin_plantilla)["word/_rels/settings.xml.rels"], motivo_plantilla
+assert motivo_plantilla.startswith("plantilla remota quitada (http://203.0.113.9/plantilla.dotm)"), motivo_plantilla
 hoja_macros = empaquetar([("[Content_Types].xml", tipos("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml", parte="/xl/workbook.xml")),
                           ("_rels/.rels", rels(("rId1", R + "officeDocument", "xl/workbook.xml"))), ("xl/workbook.xml", b"<x/>"),
                           ("xl/_rels/workbook.xml.rels", rels(("rId1", M + "xlMacrosheet", "macrosheets/sheet1.xml"))), ("xl/macrosheets/sheet1.xml", b"<x/>")])
