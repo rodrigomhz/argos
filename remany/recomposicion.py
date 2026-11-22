@@ -358,7 +358,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
             instalador = instaladores.abrir(entero, nombre_entrada)
         except instaladores.ErrorInstalador as error:
             instalador, nota_envoltorio = None, f"; no se pudo abrir como instalador: {error}"
-            if not dentro and not codificados and not soltados:
+            if not dentro and not codificados and not ejecutar:
                 raise ErrorRecomposicion(str(error)) from None
         if instalador and instalador[1]:  # sin ejecutables no cuenta como instalador: p. ej. un lanzador con un zip de scripts pegado (el remany.exe de pip)
             tipo, ejecutables, resto = instalador
@@ -378,6 +378,8 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
                     vistos.add(huella)
                     unicos.append((nombre, contenido))
             piezas = [(nombre_entrada, entero)] + unicos
+        elif ejecutar:  # ejecutado y sin nada que soltara (o solo copias de Windows): solo el envoltorio, que se mide y se quita; sale NO RECUPERABLE con el porqué
+            piezas = [(nombre_entrada, entero)]
         else:
             raise AbrirNoAplica("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
                                      "(los instaladores Inno Setup necesitan innoextract, que baja «remany actualiza», y los demás 7-Zip instalado)",
@@ -414,6 +416,13 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
         raise ErrorRecomposicion("remAny se está cerrando")
     informes = _informes([(queda_como, final) for _, _, _, final, _, queda_como in decididos], sin_red)
     fichas = [_ficha(*decidido, informe) for decidido, informe in zip(decididos, informes, strict=True)]
+    # Rama B: de lo soltado, lo verificado SOLO por un catálogo de Windows es del propio Windows (lo escribe el sistema mientras corre la muestra, o es una
+    # copia suya), no un programa que llevara la muestra: un programa de otro fabricante va con su firma incrustada. Medido el 2026-11-22 en el Espacio aislado:
+    # dos DLL de Windows (ActionFXProxyStubs, AIContextProxyStub) junto al python.exe que soltó el dropper de prueba
+    for ficha in fichas:
+        if ejecutar and ficha["nombre"].startswith("soltado-") and ficha["verificado"] and (ficha["firma"] or {}).get("tipo") == "en un catálogo de Windows":
+            ficha.update(decision="quitado", verificado=False, nombre_despues=None, sha256_despues=None, bytes_despues=None,
+                         motivo="componente de Windows (verificado solo por un catálogo de Windows): lo escribió el sistema o es una copia suya, no un programa de la muestra")
     if solo_verificados:  # lo que no se puede verificar se va, lo haya nombrado el usuario o no: lo que sale es solo lo que firmó su fabricante
         for ficha in fichas:
             if ficha["decision"] != "quitado" and not ficha["verificado"]:
