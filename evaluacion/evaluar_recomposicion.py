@@ -268,6 +268,7 @@ def main():
     p.add_argument("--volcar", type=int, default=0, metavar="SEGUNDOS", help="cada tantos segundos, vuelca la pila de todos los hilos (para ver dónde se para)")
     p.add_argument("--repetir-fallos", action="store_true", help="vuelve a evaluar los casos que fallaron en una tanda anterior (los demás se reutilizan)")
     a = p.parse_args()
+    faulthandler.enable()  # si el proceso cae (0xC0000005 en el Espacio aislado, 2026-11-21), la pila de cada hilo queda en la consola
     if a.volcar:
         faulthandler.dump_traceback_later(a.volcar, repeat=True)
     if a.sin_puerta:
