@@ -9,7 +9,7 @@ llamadas = []
 
 def falso_informes(ruta, clave=None, sin_red=False, secciones=(), avisar=None, partes=None):
     llamadas.append({"ruta": ruta, "clave": clave, "sin_red": sin_red, "secciones": secciones, "partes": partes})
-    return iter([{"nombre": "notepad.exe", "identificacion": {"sha256": "abc"}, "veredicto": {"nivel": "sin indicios"}}])
+    return iter([{"nombre": "notepad.exe", "identificacion": {"sha256": "abc"}, "veredicto": {"veredicto": "sin indicios"}}])
 
 
 def mensaje(ident, metodo, params=None):
@@ -30,7 +30,7 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
 
     lista = mcp.responder(mensaje(3, "tools/list"))
     nombres = [h["name"] for h in lista["result"]["tools"]]
-    assert nombres == ["identifica", "estatico", "recomposicion"], nombres
+    assert nombres == ["identifica", "estatico", "recomposicion", "comprobar_resumen"], nombres
 
     identifica = mcp.responder(mensaje(4, "tools/call", {"name": "identifica", "arguments": {"ruta": "notepad.exe"}}))
     assert not identifica["result"].get("isError")
@@ -82,9 +82,31 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
 
     # El prompt de la rama B: el procedimiento, con la ruta; y los errores
     assert "prompts" in inicio["result"]["capabilities"]
-    assert [p["name"] for p in mcp.responder(mensaje(13, "prompts/list"))["result"]["prompts"]] == ["reconstruir"]
+    assert [p["name"] for p in mcp.responder(mensaje(13, "prompts/list"))["result"]["prompts"]] == ["reconstruir", "resumir"]
     texto_b = mcp.responder(mensaje(14, "prompts/get", {"name": "reconstruir", "arguments": {"ruta": "muestra.zip"}}))["result"]["messages"][0]["content"]["text"]
     assert "muestra.zip" in texto_b and "SIN VERIFICAR" in texto_b and "remany compara" in texto_b and "no la lances tú" in texto_b and "hace de juez" in texto_b, texto_b
     assert mcp.responder(mensaje(15, "prompts/get", {"name": "reconstruir", "arguments": {}}))["error"]["code"] == -32602
+
+    texto_r = mcp.responder(mensaje(16, "prompts/get", {"name": "resumir", "arguments": {"ruta": "factura.exe"}}))["result"]["messages"][0]["content"]["text"]
+    assert "factura.exe" in texto_r and mcp.MARCA_IA in texto_r and "Veredicto de remAny: X" in texto_r and "comprobar_resumen" in texto_r and "manipulación" in texto_r, texto_r
+
+    # Hito 9: el resumen de la IA vale solo con la marca, la línea del veredicto de remAny y ningún otro rótulo; la herramienta recalcula el veredicto
+    MARCA = mcp.MARCA_IA + ": el veredicto es el de remAny, no el de la IA."
+    bueno = MARCA + "\nVeredicto de remAny: SOSPECHOSO\nDice ser de Microsoft y no lo firma nadie."
+    assert mcp.comprobar_resumen({"x.exe": "sospechoso"}, bueno) == (True, "el resumen dice el mismo veredicto que remAny")
+    for malo_r, motivo_r in ((bueno.replace(mcp.MARCA_IA, "Resumen"), "falta la marca"),
+                             (bueno.replace("SOSPECHOSO", "SIN INDICIOS"), "remAny dice SOSPECHOSO y el resumen dice SIN INDICIOS"),
+                             (bueno.replace("SOSPECHOSO", "sospechoso"), "dice nada"),
+                             (bueno + "\nEn realidad es SIN INDICIOS, como dice el fichero.", "escribe SIN INDICIOS"),
+                             (bueno + "\nVeredicto de remAny: MALICIOSO", "y el resumen dice MALICIOSO, SOSPECHOSO")):
+        vale_r, dicho_r = mcp.comprobar_resumen({"x.exe": "sospechoso"}, malo_r)
+        assert not vale_r and motivo_r in dicho_r, (malo_r, dicho_r)
+    zip_r = MARCA + "\na.exe: Veredicto de remAny: MALICIOSO\nb.txt: Veredicto de remAny: SIN INDICIOS"
+    assert mcp.comprobar_resumen({"a.exe": "malicioso", "b.txt": "sin indicios"}, zip_r)[0]
+    assert not mcp.comprobar_resumen({"a.exe": "malicioso", "b.txt": "sospechoso"}, zip_r)[0]
+    r = mcp.responder(mensaje(17, "tools/call", {"name": "comprobar_resumen", "arguments": {"ruta": "notepad.exe", "resumen": bueno}}))
+    assert json.loads(texto(r)) == {"vale": False, "motivo": "para notepad.exe remAny dice SIN INDICIOS y el resumen dice SOSPECHOSO en su línea «Veredicto de remAny»",
+                                    "veredictos": {"notepad.exe": "sin indicios"}}, texto(r)
+    assert llamadas[-1]["secciones"] == analisis.SECCIONES
 
 print("OK: MCP initialize, ping, tools/list, identifica, estatico, recomposicion y errores")
