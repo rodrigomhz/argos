@@ -132,6 +132,7 @@ def _innoextract(ruta, destino):
 # imagen con un acceso directo, una DLL y un programa legítimo que la carga. Se mira el ÚLTIMO «Type =» de «7z l», como con los instaladores
 CONTENEDORES = {"Iso", "Udf", "7z", "Rar", "Rar5", "Cab", "FAT", "NTFS", "MBR", "GPT", "VHD", "VHDX", "Split", "zip"}
 TOPE_FICHEROS = 500  # los que se sacan de un contenedor como mucho
+CIFRADO = re.compile(r"Can not open encrypted archive|Wrong password|encrypted archive", re.I)
 
 
 def abrir_contenedor(datos, nombre):
@@ -141,11 +142,16 @@ def abrir_contenedor(datos, nombre):
         return None
     try:
         with estatico.copia_temporal(datos, nombre) as ruta:
-            codigo, salida, _ = _orden("l", "-slt", SIN_CLAVE, "--", str(ruta))
+            codigo, salida, errores = _orden("l", "-slt", SIN_CLAVE, "--", str(ruta))
     except estatico.SinCopia as error:
         raise ErrorInstalador(f"no se puede comprobar si es un contenedor: {error.motivo}") from None
     cabecera, _, lista = salida.partition("\n----------\n")
     tipos = re.findall(r"^Type = (.+)$", cabecera, re.M)
+    # Un 7z o RAR cifrado con su propia contraseña (la que el atacante manda aparte en el correo): con la cabecera cifrada 7-Zip ni lo lista; sin cifrar la
+    # cabecera, lo lista pero lo lleva «Encrypted = +». 2026-11-22: 6 de 8 7z y un RAR de MalwareBazaar, así. Sin esa contraseña no se puede abrir, y se dice
+    if CIFRADO.search(salida + (errores or "")) or re.search(r"^Encrypted = \+$", lista, re.M):
+        raise ErrorInstalador(f"el contenedor ({tipos[-1] if tipos else '7z o RAR'}) va cifrado con su propia contraseña, que no es la del zip de la muestra: "
+                              "sin ella no se puede abrir")
     if codigo != 0 or not tipos or tipos[-1] not in CONTENEDORES:
         return None
     total = sum(int(n) for n in re.findall(r"^Size = (\d+)$", lista, re.M))

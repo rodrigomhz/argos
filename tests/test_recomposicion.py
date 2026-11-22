@@ -617,6 +617,14 @@ if instaladores.siete():
         p = recomposicion.propuesta(tmp / "muestra.zip", CLAVE, True, abrir=True)
         doc = next(c for c in p["componentes"] if c["nombre"] == "factura.docm")
         assert doc["decision"] == "desarmado" and doc["nombre_despues"] == "factura.docx", doc
+        # Un 7z cifrado con su propia contraseña (la que manda el atacante en el correo), con la cabecera cifrada o sin cifrar: se dice, no se abre
+        for nombre_7z, cabecera in (("cifrado.7z", "-mhe=on"), ("cifrado-lista.7z", "-mhe=off")):
+            subprocess.run([instaladores.siete(), "a", "-pnoesinfected", cabecera, str(tmp / nombre_7z), str(tmp / "carga" / "programa.exe")], check=True, capture_output=True)
+            try:
+                instaladores.abrir_contenedor((tmp / nombre_7z).read_bytes(), nombre_7z)
+                raise AssertionError("tenía que decir que va cifrado")
+            except instaladores.ErrorInstalador as error:
+                assert "va cifrado con su propia contraseña" in str(error), (nombre_7z, error)
 else:
     print("aviso: sin 7-Zip en el equipo, no se prueban los contenedores")
 
