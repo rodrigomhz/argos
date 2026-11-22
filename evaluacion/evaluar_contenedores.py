@@ -16,7 +16,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from remany import recomposicion  # noqa: E402
+from remany import estatico, recomposicion  # noqa: E402
 
 CLAVE = "infected"
 
@@ -51,7 +51,10 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("salida")
     p.add_argument("--contenedores", default=r"C:\Users\rodri\remany-datos\pruebas\contenedores")
+    p.add_argument("--sin-puerta", action="store_true", help="solo en una máquina desechable: escribe la copia temporal aunque Windows pudiera enviarla")
     a = p.parse_args()
+    if a.sin_puerta:
+        estatico._puerta = lambda: None
     carpeta = Path(a.contenedores)
     muestras = json.loads((carpeta / "muestras.json").read_text(encoding="utf-8"))
     filas = []
