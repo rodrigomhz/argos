@@ -273,7 +273,7 @@ La ventana tiene un solo estilo: claro, con tarjetas redondeadas, canales grises
 ```
 remany compara muestra.zip reconstruida.zip --clave infected --vm
 ```
-- **Reconstrucción con IA** (por hacer): para lo que ni así sale entero (el malware metido dentro del código del programa). Empieza por `remany mcp`: remAny expone su análisis y su propuesta de recomposición a Claude, y Claude usa REA para la ingeniería inversa; su resultado es siempre `SIN VERIFICAR` y se prueba en la máquina virtual, nunca se llama «limpio».
+- **Reconstrucción con IA**: para lo que ni así sale entero (algo cambiado dentro del código del programa). El agente (Claude con `remany mcp` y, si hace falta, REA) sigue el *prompt* `reconstruir`: identifica, comprueba que la rama A no lo saca, localiza el cambio y propone un parche explicado. **La firma del fabricante hace de juez**: si la reconstrucción la vuelve válida, es idéntica byte a byte a lo que firmó (y sale verificada); si no estaba firmado o la firma sigue rota, es `SIN VERIFICAR` y se prueba con `remany compara`. Probado el 2026-11-22 con `evaluacion/prueba_reconstruccion_ia.py`: `pageant.exe` (PuTTY, firmado) con su web cambiada en `.rdata` por un dominio `.example` (como un troyano que desvía las actualizaciones): firma rota y la rama A no puede nada; el agente compara las URL del código con la web del fabricante que lleva el propio certificado, propone devolverla y la firma vuelve a ser válida, idéntico al original; una reconstrucción equivocada (una mayúscula) la deja rota. Sin modelo local en el equipo, el agente es Claude Code y lo activa el usuario.
 
 ```
 remany recompone muestra.zip --clave infected --ejecutar vm --solo-verificados

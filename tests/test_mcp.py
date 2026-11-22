@@ -84,7 +84,7 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
     assert "prompts" in inicio["result"]["capabilities"]
     assert [p["name"] for p in mcp.responder(mensaje(13, "prompts/list"))["result"]["prompts"]] == ["reconstruir"]
     texto_b = mcp.responder(mensaje(14, "prompts/get", {"name": "reconstruir", "arguments": {"ruta": "muestra.zip"}}))["result"]["messages"][0]["content"]["text"]
-    assert "muestra.zip" in texto_b and "SIN VERIFICAR" in texto_b and "remany compara" in texto_b and "no la lances tú" in texto_b, texto_b
+    assert "muestra.zip" in texto_b and "SIN VERIFICAR" in texto_b and "remany compara" in texto_b and "no la lances tú" in texto_b and "hace de juez" in texto_b, texto_b
     assert mcp.responder(mensaje(15, "prompts/get", {"name": "reconstruir", "arguments": {}}))["error"]["code"] == -32602
 
 print("OK: MCP initialize, ping, tools/list, identifica, estatico, recomposicion y errores")

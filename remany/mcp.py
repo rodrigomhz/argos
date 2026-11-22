@@ -65,7 +65,8 @@ RECONSTRUIR = """Procedimiento de la rama B de remAny para {ruta} (reconstrucci�
 3. Si no hay nada verificado y la muestra suelta o instala algo, propón al usuario la rama B ejecutando (no la lances tú): remany recompone RUTA --clave CLAVE --ejecutar vm --solo-verificados.
 4. Solo si nada de eso sirve (el malware va metido dentro del código del programa): usa REA, solo sus herramientas estáticas de Ghidra (nunca las de captura en vivo), para localizar qué añadió el malware (el punto de entrada cambiado, una sección añadida, una llamada a la carga).
 5. Propón la reconstrucción como un script o un parche explicado, paso a paso, con qué bytes cambia y por qué. No escribas ningún fichero «limpio» ni ejecutes la muestra.
-6. Termina con la prueba que hará el usuario en la VM: remany compara RUTA RECONSTRUIDA --clave CLAVE --vm. Recuerda que, pase lo que pase, la reconstrucción es SIN VERIFICAR: nunca la llames «limpia».
+6. Si el programa estaba firmado, la firma hace de juez: comprueba tu reconstrucción con «estatico». Si su firma vuelve a ser válida, es idéntica byte a byte a lo que firmó el fabricante (y «recomposicion» la da por verificada); si hay varias candidatas, vale la que la vuelve válida. Si no estaba firmado o la firma sigue rota, la reconstrucción es SIN VERIFICAR: nunca la llames «limpia».
+7. Termina con la prueba que hará el usuario en la VM: remany compara RUTA RECONSTRUIDA --clave CLAVE --vm.
 """
 PROMPTS = ({"name": "reconstruir", "description": "Rama B: el procedimiento para proponer la reconstrucción de una muestra (sin ejecutarla ni escribir nada)",
             "arguments": [{"name": "ruta", "description": "La muestra (fichero o zip cifrado)", "required": True}]},)
