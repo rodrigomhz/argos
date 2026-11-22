@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import re
 import struct
 import sys
@@ -625,6 +626,15 @@ if instaladores.siete():
                 raise AssertionError("tenía que decir que va cifrado")
             except instaladores.ErrorInstalador as error:
                 assert "va cifrado con su propia contraseña" in str(error), (nombre_7z, error)
+    # Un MSI (un fichero compuesto de OLE, no un ejecutable): con un MSI pequeño de los que Windows guarda al instalar (aquí no se sabe escribir uno), 7-Zip saca
+    # lo que instala, cabinet incluido, y el tipo dice MSI; un documento antiguo (otro fichero compuesto) no pasa por MSI
+    pequenos = sorted((p for p in Path(os.environ.get("SystemRoot", r"C:\Windows"), "Installer").glob("*.msi") if p.stat().st_size < 30_000_000), key=lambda p: p.stat().st_size)
+    con_ejecutables = next((m for p in pequenos if (m := instaladores.abrir(p.read_bytes(), "x.msi")) and m[1]), None)
+    if con_ejecutables:
+        assert con_ejecutables[0] == "MSI" and all(instaladores._es_pe(d) for _, d in con_ejecutables[1]), con_ejecutables[0]
+    else:
+        print("aviso: no hay en este equipo un MSI pequeño con ejecutables: no se prueba el MSI")
+    assert instaladores.abrir(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 600, "x.doc") is None
 else:
     print("aviso: sin 7-Zip en el equipo, no se prueban los contenedores")
 

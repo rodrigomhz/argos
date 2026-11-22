@@ -17,6 +17,7 @@ import pefile
 from remany import estatico, herramientas
 
 TIPOS = {"Nsis", "7z", "Rar", "Rar5", "Cab", "zip"}
+CFB = bytes.fromhex("d0cf11e0a1b11ae1")  # un fichero compuesto de OLE: un MSI (o un documento antiguo, que 7-Zip no da como MSI)
 # ponytail: tope a ojo para no llenar el disco con una bomba de descompresión; uno legítimo mayor saldría como error. Medirlo si estorba
 LIMITE = 2 * 1024 ** 3
 ESPERA = 600  # ponytail: margen a ojo, sin medir el peor caso
@@ -154,6 +155,8 @@ def abrir_contenedor(datos, nombre):
                               "sin ella no se puede abrir")
     if codigo != 0 or not tipos or tipos[-1] not in CONTENEDORES:
         return None
+    if "Compound" in tipos and re.search(r"^Extension = msi$", cabecera, re.M):  # 7-Zip abre el cabinet de un MSI por su cuenta: es el MSI lo que se abrió
+        tipos.append("MSI")
     total = sum(int(n) for n in re.findall(r"^Size = (\d+)$", lista, re.M))
     cuantos = len(re.findall(r"^Path = ", lista, re.M))
     if total > LIMITE or cuantos > TOPE_FICHEROS:
@@ -168,12 +171,15 @@ def abrir(datos, nombre):
     Necesita el instalador en el disco: va a la copia temporal del análisis (estatico.copia_temporal: la misma puerta de Defender, y su carpeta se borra
     siempre), y lo de dentro se saca en esa misma carpeta, se lee a memoria y se borra con ella.
     """
-    if not _es_pe(datos):
+    # Un MSI no es un ejecutable sino un fichero compuesto de OLE: 7-Zip lo reconoce («Type = Compound», «Extension = msi», por su contenido y no por el
+    # nombre) y saca los ficheros que instala con su nombre, abriendo él mismo el cabinet de dentro (2026-11-23: un MSI de este equipo, gh.exe firmado)
+    msi = datos[:8] == CFB
+    if not _es_pe(datos) and not msi:
         return None
-    pegado = _zip_pegado(datos)
+    pegado = None if msi else _zip_pegado(datos)
     if pegado:
         return pegado
-    inno = INNO.search(datos)
+    inno = None if msi else INNO.search(datos)
     if inno and herramientas.ruta("innoextract"):
         return _sacar(datos, nombre, f"Inno Setup {inno.group(1).decode()}", _innoextract)
     if siete() is None:
@@ -185,7 +191,9 @@ def abrir(datos, nombre):
         raise ErrorInstalador(f"no se puede comprobar si es un instalador: {error.motivo}") from None
     cabecera, _, lista = salida.partition("\n----------\n")
     tipos = re.findall(r"^Type = (.+)$", cabecera, re.M)
-    if codigo != 0 or not tipos or tipos[-1] not in TIPOS:
+    if msi and "Compound" in tipos and re.search(r"^Extension = msi$", cabecera, re.M):
+        tipos.append("MSI")
+    if codigo != 0 or not tipos or tipos[-1] not in TIPOS | ({"MSI"} if msi else set()):
         return None
     total = sum(int(n) for n in re.findall(r"^Size = (\d+)$", lista, re.M))
     if total > LIMITE:
