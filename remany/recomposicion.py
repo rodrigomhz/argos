@@ -352,40 +352,52 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
                 raise AbrirNoAplica(f"con --clave, --abrir necesita un zip con un solo fichero (el ejecutable); este lleva {len(contenido)}",
                                     f"el zip lleva {len(contenido)} ficheros, y se abre un ejecutable cada vez")
             nombre_entrada, entero = contenido[0]
-        dentro, codificados = incrustados.buscar(entero), incrustados.codificados(entero) + incrustados.cifrados(entero)
-        soltados, nota_soltados, rutas_soltados = _soltados(ruta, clave, ejecutar, avisar, entero) if ejecutar else ([], "", {})
-        # Un instalador (NSIS, autoextraíble de 7-Zip o WinRAR, cabinet) se abre con 7-Zip: lo que instala va comprimido y no se ve a la vista.
-        # Si 7-Zip lo reconoce pero no puede abrirlo, se sigue con lo que se vea a la vista, y el motivo del envoltorio lo cuenta
+        # Un contenedor (ISO, IMG, 7z, RAR...: no es un ejecutable) se abre entero con 7-Zip y cada fichero de dentro se recompone por separado (ejecutables,
+        # documentos, accesos directos); el contenedor, el envoltorio, no se conserva
         try:
-            instalador = instaladores.abrir(entero, nombre_entrada)
+            contenedor = instaladores.abrir_contenedor(entero, nombre_entrada) if not ejecutar else None
         except instaladores.ErrorInstalador as error:
-            instalador, nota_envoltorio = None, f"; no se pudo abrir como instalador: {error}"
-            if not dentro and not codificados and not ejecutar:
-                raise ErrorRecomposicion(str(error)) from None
-        if instalador and instalador[1]:  # sin ejecutables no cuenta como instalador: p. ej. un lanzador con un zip de scripts pegado (el remany.exe de pip)
-            tipo, ejecutables, resto = instalador
-            con = "" if tipo == "zip" else " con innoextract" if tipo.startswith("Inno Setup") else " con 7-Zip"
-            nota_envoltorio = f"; instalador {tipo} abierto{con}: {len(ejecutables)} ejecutables" + (
-                f" y {len(resto)} ficheros más que no son ejecutables y no se conservan" if resto else "")
-            # El primero es el propio fichero, el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
-        a_la_vista = [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro] + codificados + soltados
-        nota_envoltorio += nota_soltados
-        if instalador and instalador[1] or a_la_vista:
-            # Lo que instala y lo que va a la vista o en base64, juntos: un instalador puede llevar algo pegado detrás (un autoextraíble de malware con el
-            # programa legítimo pegado: visto con evaluar_recomposicion.py). El mismo contenido por dos caminos sale una sola vez
-            vistos, unicos = set(), []
-            for nombre, contenido in (instalador[1] if instalador and instalador[1] else []) + a_la_vista:
-                huella = hashlib.sha256(contenido).digest()
-                if huella not in vistos:
-                    vistos.add(huella)
-                    unicos.append((nombre, contenido))
-            piezas = [(nombre_entrada, entero)] + unicos
-        elif ejecutar:  # ejecutado y sin nada que soltara (o solo copias de Windows): solo el envoltorio, que se mide y se quita; sale NO RECUPERABLE con el porqué
-            piezas = [(nombre_entrada, entero)]
+            raise ErrorRecomposicion(str(error)) from None
+        if contenedor and contenedor[1]:
+            tipo, ficheros, bloqueados = contenedor
+            piezas = [(nombre_entrada, entero)] + ficheros
+            nota_envoltorio = f"; contenedor {tipo} abierto con 7-Zip: {len(ficheros)} ficheros" + (
+                f" ({len(bloqueados)} más los bloqueó Defender al sacarlos)" if bloqueados else "")
         else:
-            raise AbrirNoAplica("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
-                                     "(los instaladores Inno Setup necesitan innoextract, que baja «remany actualiza», y los demás 7-Zip instalado)",
-                                "no se ve ningún ejecutable dentro (o no es un ejecutable, o lo que lleva va comprimido o cifrado)")
+            dentro, codificados = incrustados.buscar(entero), incrustados.codificados(entero) + incrustados.cifrados(entero)
+            soltados, nota_soltados, rutas_soltados = _soltados(ruta, clave, ejecutar, avisar, entero) if ejecutar else ([], "", {})
+            # Un instalador (NSIS, autoextraíble de 7-Zip o WinRAR, cabinet) se abre con 7-Zip: lo que instala va comprimido y no se ve a la vista.
+            # Si 7-Zip lo reconoce pero no puede abrirlo, se sigue con lo que se vea a la vista, y el motivo del envoltorio lo cuenta
+            try:
+                instalador = instaladores.abrir(entero, nombre_entrada)
+            except instaladores.ErrorInstalador as error:
+                instalador, nota_envoltorio = None, f"; no se pudo abrir como instalador: {error}"
+                if not dentro and not codificados and not ejecutar:
+                    raise ErrorRecomposicion(str(error)) from None
+            if instalador and instalador[1]:  # sin ejecutables no cuenta como instalador: p. ej. un lanzador con un zip de scripts pegado (el remany.exe de pip)
+                tipo, ejecutables, resto = instalador
+                con = "" if tipo == "zip" else " con innoextract" if tipo.startswith("Inno Setup") else " con 7-Zip"
+                nota_envoltorio = f"; instalador {tipo} abierto{con}: {len(ejecutables)} ejecutables" + (
+                    f" y {len(resto)} ficheros más que no son ejecutables y no se conservan" if resto else "")
+                # El primero es el propio fichero, el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
+            a_la_vista = [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro] + codificados + soltados
+            nota_envoltorio += nota_soltados
+            if instalador and instalador[1] or a_la_vista:
+                # Lo que instala y lo que va a la vista o en base64, juntos: un instalador puede llevar algo pegado detrás (un autoextraíble de malware con el
+                # programa legítimo pegado: visto con evaluar_recomposicion.py). El mismo contenido por dos caminos sale una sola vez
+                vistos, unicos = set(), []
+                for nombre, contenido in (instalador[1] if instalador and instalador[1] else []) + a_la_vista:
+                    huella = hashlib.sha256(contenido).digest()
+                    if huella not in vistos:
+                        vistos.add(huella)
+                        unicos.append((nombre, contenido))
+                piezas = [(nombre_entrada, entero)] + unicos
+            elif ejecutar:  # ejecutado y sin nada que soltara (o solo copias de Windows): solo el envoltorio, que se mide y se quita; sale NO RECUPERABLE con el porqué
+                piezas = [(nombre_entrada, entero)]
+            else:
+                raise AbrirNoAplica("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
+                                         "(los instaladores Inno Setup necesitan innoextract, que baja «remany actualiza», y los demás 7-Zip instalado)",
+                                    "no se ve ningún ejecutable dentro (o no es un ejecutable, o lo que lleva va comprimido o cifrado)")
     elif suelto:
         # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de remAny (--clave es obligatoria para abrir paquetes).
         # Tampoco se abren los instaladores autoextraíbles (NSIS, Inno): en v1 son un solo componente. Y el fichero entero va a memoria, como en «estatico»

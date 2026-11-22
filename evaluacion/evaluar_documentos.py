@@ -21,7 +21,7 @@ from pathlib import Path
 import pyzipper
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from remany import documentos, recomposicion  # noqa: E402
+from remany import documentos, pdf, recomposicion  # noqa: E402
 
 CLAVE = "infected"
 # Relaciones externas que Office carga solo al abrir (los hipervínculos no: hace falta pulsarlos)
@@ -48,6 +48,10 @@ def activo(datos):
     """Lo que de activo lleva un documento (moderno o antiguo): [clase]. None si no es un documento legible."""
     if datos[:8] == documentos.CFB:
         return activo_antiguo(datos)
+    if b"%PDF-" in datos[:1024]:  # las claves activas, fuera de los flujos y dentro de los comprimidos
+        a_la_vista = pdf._activas(datos, pdf._fuera(pdf._espacios(datos)))
+        en_flujos = set().union(*(pdf._activas(claro) for _, _, claro in pdf._flujos(datos)))
+        return sorted(f"PDF: {c}" for c in a_la_vista | en_flujos)
     try:
         z = zipfile.ZipFile(io.BytesIO(datos))
         nombres = z.namelist()

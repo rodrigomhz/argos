@@ -86,8 +86,9 @@ def silencioso(datos):
     return None, []
 
 
-def _sacar(datos, nombre, tipo, orden):
-    """Saca lo que lleva el instalador con orden(ruta, destino) → (código, salida, errores) en la copia temporal del análisis, y lo lee a memoria."""
+def _sacar(datos, nombre, tipo, orden, todos=False):
+    """Saca lo que lleva el instalador con orden(ruta, destino) → (código, salida, errores) en la copia temporal del análisis, y lo lee a memoria.
+    todos: (tipo, [(ruta dentro, bytes)] de TODOS los ficheros, [los que Defender bloqueó]) en vez de solo los ejecutables (un contenedor)."""
     try:
         with estatico.copia_temporal(datos, nombre) as ruta:
             destino = ruta.parent / "dentro"
@@ -104,9 +105,11 @@ def _sacar(datos, nombre, tipo, orden):
                 try:
                     contenido = fichero.read_bytes()
                 except OSError:  # Defender lo borró nada más sacarlo: no se conserva
-                    resto.append(f"{dentro} (Defender lo bloqueó al sacarlo)")
+                    resto.append(f"{dentro} (Defender lo bloqueó al sacarlo)" if not todos else dentro)
                     continue
-                if _es_pe(contenido):
+                if todos:
+                    ejecutables.append((dentro, contenido))
+                elif _es_pe(contenido):
                     ejecutables.append((dentro, contenido))
                 else:
                     resto.append(dentro)
@@ -123,6 +126,33 @@ def _innoextract(ruta, destino):
         raise ErrorInstalador(f"innoextract tardó más de {ESPERA} s") from None
     except OSError as error:
         raise ErrorInstalador(f"no se pudo lanzar innoextract: {error}") from None
+
+
+# Contenedores que no son un ejecutable y que 7-Zip abre: imágenes de disco (ISO, UDF, FAT, NTFS, VHD...), 7z, RAR y cabinet. Es como llega hoy mucho malware: una
+# imagen con un acceso directo, una DLL y un programa legítimo que la carga. Se mira el ÚLTIMO «Type =» de «7z l», como con los instaladores
+CONTENEDORES = {"Iso", "Udf", "7z", "Rar", "Rar5", "Cab", "FAT", "NTFS", "MBR", "GPT", "VHD", "VHDX", "Split", "zip"}
+TOPE_FICHEROS = 500  # los que se sacan de un contenedor como mucho
+
+
+def abrir_contenedor(datos, nombre):
+    """(tipo, [(ruta dentro, bytes)] de todos sus ficheros, [los que Defender bloqueó al sacarlos]) si `datos` es un contenedor que abre 7-Zip (y no un
+    ejecutable: eso es abrir()); None si no lo es o no hay 7-Zip. ErrorInstalador si lo es pero no se pudo abrir."""
+    if _es_pe(datos) or siete() is None:
+        return None
+    try:
+        with estatico.copia_temporal(datos, nombre) as ruta:
+            codigo, salida, _ = _orden("l", "-slt", SIN_CLAVE, "--", str(ruta))
+    except estatico.SinCopia as error:
+        raise ErrorInstalador(f"no se puede comprobar si es un contenedor: {error.motivo}") from None
+    cabecera, _, lista = salida.partition("\n----------\n")
+    tipos = re.findall(r"^Type = (.+)$", cabecera, re.M)
+    if codigo != 0 or not tipos or tipos[-1] not in CONTENEDORES:
+        return None
+    total = sum(int(n) for n in re.findall(r"^Size = (\d+)$", lista, re.M))
+    cuantos = len(re.findall(r"^Path = ", lista, re.M))
+    if total > LIMITE or cuantos > TOPE_FICHEROS:
+        raise ErrorInstalador(f"el contenedor ({tipos[-1]}) diría que lleva {cuantos} ficheros y {total} bytes, más del tope: no se abre")
+    return _sacar(datos, nombre, tipos[-1], lambda ruta, destino: _orden("x", "-y", "-aou", SIN_CLAVE, f"-o{destino}", "--", str(ruta)), todos=True)
 
 
 def abrir(datos, nombre):

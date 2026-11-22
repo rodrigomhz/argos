@@ -595,6 +595,31 @@ else:
 
 from remany import herramientas
 
+# Contenedores (ISO, IMG, 7z, RAR...: no son un ejecutable): con --abrir, 7-Zip saca todos sus ficheros y cada uno se recompone por separado. Un 7z con el
+# programa firmado, otro sin firma, un documento con macros y un acceso directo: con --solo-verificados sale solo el firmado; sin ello, el documento sale desarmado
+if instaladores.siete():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        (tmp / "carga").mkdir()
+        (tmp / "carga" / "programa.exe").write_bytes(original)
+        (tmp / "carga" / "lanzador.exe").write_bytes(solo_programa)
+        (tmp / "carga" / "factura.docm").write_bytes(documento(True))
+        (tmp / "carga" / "abrir.lnk").write_bytes(b"L\0\0\0 un acceso directo de mentira")
+        subprocess.run([instaladores.siete(), "a", str(tmp / "paquete.7z"), str(tmp / "carga" / "*")], check=True, capture_output=True)
+        paquete = (tmp / "paquete.7z").read_bytes()
+        tipo, ficheros, bloqueados = instaladores.abrir_contenedor(paquete, "paquete.7z")
+        assert tipo == "7z" and sorted(n for n, _ in ficheros) == ["abrir.lnk", "factura.docm", "lanzador.exe", "programa.exe"] and bloqueados == [], (tipo, ficheros)
+        assert instaladores.abrir_contenedor(original, "python.exe") is None and instaladores.abrir_contenedor(b"texto", "x.txt") is None
+        crear_zip(tmp / "muestra.zip", [("paquete.7z", paquete)])
+        r = recomposicion.recomponer(tmp / "muestra.zip", CLAVE, [], True, abrir=True, solo_verificados=True)
+        assert r["estado"] == "VERIFICADO" and [c["sha256_despues"] for c in r["componentes"] if c["decision"] != "quitado"] == [sha256_original], r
+        assert "contenedor 7z abierto con 7-Zip: 4 ficheros" in r["componentes"][0]["motivo"], r["componentes"][0]
+        p = recomposicion.propuesta(tmp / "muestra.zip", CLAVE, True, abrir=True)
+        doc = next(c for c in p["componentes"] if c["nombre"] == "factura.docm")
+        assert doc["decision"] == "desarmado" and doc["nombre_despues"] == "factura.docx", doc
+else:
+    print("aviso: sin 7-Zip en el equipo, no se prueban los contenedores")
+
 
 # Inno Setup (lo abre innoextract, de mentira aquí): se reconoce por su marca, y si saca algo y falla en un fichero vale lo sacado y el tipo lo dice
 def innoextract_de_mentira(ruta, destino, codigo=2):
