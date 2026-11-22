@@ -16,7 +16,7 @@ from pathlib import Path, PureWindowsPath
 import pefile
 import pyzipper
 
-from remany import analisis, documentos, estatico, herramientas, incrustados, instaladores, listas, veredicto
+from remany import analisis, documentos, estatico, herramientas, incrustados, instaladores, listas, pdf, veredicto
 
 SEGURIDAD = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
 NOTA = "la reconstrucción no cambia el veredicto del análisis"
@@ -194,7 +194,7 @@ def _decidir(nombre, antes, quitado):
     sin sus macros (cambia de extensión: .docm -> .docx) o un ejecutable con la zona de firma recortada, si sobraba algo."""
     if quitado:
         return "quitado", antes, "lo quitaste tú", nombre
-    documento = documentos.desarmar(antes, nombre)
+    documento = documentos.desarmar(antes, nombre) or pdf.desarmar(antes, nombre)  # un documento de Office (moderno o antiguo) o un PDF
     if documento is not None:
         sin_macros, final, motivo = documento
         return ("conservado", antes, motivo, nombre) if sin_macros is None else ("desarmado", sin_macros, motivo, final)
