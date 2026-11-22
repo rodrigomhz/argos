@@ -98,6 +98,12 @@ try:
 finally:
     incrustados._recursos = de_verdad
 
+# Delante, algo que empieza por «MZ» pero no es un PE válido (e_lfanew roto, como una muestra real del banco): lo pegado detrás sigue saliendo
+roto = b"MZ" + b"\xff" * 58 + (0x7FFFFFF0).to_bytes(4, "little") + b"basura" * 100
+binder_roto = roto + firmado
+assert [(n.split("-")[0], binder_roto[i:f]) for n, i, f in incrustados.buscar(binder_roto)] == [("pegado", firmado)]
+assert incrustados.buscar(b"texto sin MZ" + firmado) == []  # lo que ni empieza por «MZ» no es un ejecutable: no se abre
+
 # Cargas cifradas en un binder .NET: unos metadatos de mentira (raíz «BSJB» con un solo flujo, #US) detrás del lanzador, con la clave en una cadena y la
 # carga en otra («rc4:» + base64, como el MarsStealer del 2026-11-20). Con RC4 y con XOR, y la clave en UTF-8 (no ASCII) y en UTF-16
 import base64

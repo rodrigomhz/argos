@@ -104,10 +104,14 @@ def buscar(datos):
     """
     try:
         pe = pefile.PE(data=datos, fast_load=True)
+        recursos = _recursos(pe)
+        detras = max((s.PointerToRawData + s.SizeOfRawData for s in pe.sections if s.SizeOfRawData), default=0)
     except pefile.PEFormatError:
-        return []
-    recursos = _recursos(pe)
-    detras = max((s.PointerToRawData + s.SizeOfRawData for s in pe.sections if s.SizeOfRawData), default=0)
+        # Lo de delante empieza por «MZ» pero no es un PE válido (2026-11-22: una muestra con e_lfanew roto delante de un programa legítimo en un binder):
+        # se siguen buscando los que lleve pegados; sin recursos ni secciones, todo lo que aparezca va «pegado»
+        if datos[:2] != b"MZ":
+            return []
+        recursos, detras = {}, 0
     encontrados, pos = [], 1  # desde 1: en 0 está el propio fichero
     while len(encontrados) < TOPE and (pos := datos.find(b"MZ", pos)) != -1:
         # Un recurso dice su tamaño exacto (el fichero tal como se guardó, con lo que lleve pegado); en otro sitio, hasta donde dicen sus cabeceras
