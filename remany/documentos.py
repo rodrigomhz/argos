@@ -7,11 +7,13 @@ los dos índices, y cambiar el tipo del documento al equivalente sin macros (.do
 Todo lo de dentro lo escribió quien mandó el documento: se lee con topes y sin DTD, y ante un paquete raro (nombres repetidos, índices ilegibles, datos
 delante del zip) no se toca nada y se dice por qué.
 """
+import html
 import io
 import posixpath
 import re
 import struct
 import zipfile
+import zlib
 from pathlib import PurePosixPath
 from urllib.parse import unquote
 from xml.parsers import expat
@@ -80,8 +82,108 @@ def _ole_vacio():
 
 
 OLE_VACIO = _ole_vacio()
-# ponytail: lo que vive dentro del texto de las partes (campos DDE, fórmulas, acciones de PowerPoint) no se mira; mejorar: recorrer las partes con expat
-SIN_MIRAR = "sin mirar todavía: campos DDE, fórmulas y acciones"
+# ponytail: de las fórmulas solo se miran las DDE (app|tema!dato); otras que salen a la red (WEBSERVICE, enlaces a otros libros escritos en la celda) no
+SIN_MIRAR = "sin mirar todavía: fórmulas que no son DDE"
+
+# Lo que vive dentro del texto de las partes y se desactiva en su sitio, con expresiones sobre los bytes (cada parte es XML de Office, sin DTD: lo comprueba
+# _paquete en los índices y aquí no hace falta entenderlo entero):
+# - campos DDE de Word ({ DDEAUTO c:\\...\\cmd.exe "/c ..." }): su instrucción pasa a ser QUOTE "", que no hace nada; lo que el campo enseñaba se queda. Un campo
+#   cuya instrucción empieza por otro campo anidado (así se esconde «DDE» con QUOTE 68 68 69) se desactiva igual: su primera palabra se calcula al abrir
+# - fórmulas DDE de Excel (=cmd|'/c calc'!A0) en las hojas: se quita la fórmula y se queda el último valor calculado; y los vínculos DDE guardados
+#   (externalLink con ddeLink): su servicio pasa a ser DESVIADO, que no existe
+# - macros de Excel 4.0 en una hoja de macros XML: sus celdas se vacían (la hoja se queda, el libro la nombra); en .xlsb son binarias y se cuentan
+# - acciones de PowerPoint que lanzan un programa o un objeto al pulsar o pasar por encima: pasan a ppaction://noaction y su destino a DESVIADO
+DDE = "campos DDE"
+XLM = "macros de Excel 4.0"
+ACCIONES = "acciones que lanzan un programa (PowerPoint)"
+_P = rb"(?:[A-Za-z_][\w.-]*:)?"
+CAMPO = re.compile(rb"<" + _P + rb"fldChar\b[^>]*?fldCharType\s*=\s*[\"'](begin|separate|end)[\"'][^>]*>|<" + _P + rb"instrText\b[^>]*(?<!/)>(.*?)</" + _P + rb"instrText>", re.S)
+CAMPO_SIMPLE = re.compile(rb"(<" + _P + rb"fldSimple\b[^>]*?\b" + _P + rb"instr\s*=\s*)([\"'])(.*?)\2", re.S)
+FORMULA = re.compile(rb"<" + _P + rb"f\b[^>]*(?<!/)>(.*?)</" + _P + rb"f>", re.S)
+DDE_FORMULA = re.compile(rb"[\w.]+\|")  # app|tema!dato, mirado fuera de las cadenas entre comillas
+SERVICIO_DDE = re.compile(rb"(\bddeService\s*=\s*)([\"'])(.*?)\2", re.S)
+CELDAS = re.compile(rb"(<" + _P + rb"sheetData\b[^>]*?)(?:>.*?</" + _P + rb"sheetData>|/>)", re.S)
+ACCION = re.compile(rb"<" + _P + rb"hlink(?:Click|Hover)\b[^>]*>", re.S)
+ACCION_PELIGROSA = re.compile(rb"(\baction\s*=\s*[\"'])ppaction://(?:program|ole|macro)[^\"']*([\"'])", re.I)
+ID_REL = re.compile(rb"\b(?:[\w.-]+:)?id\s*=\s*[\"']([^\"']*)[\"']")
+INOCUO = b' QUOTE "" '
+
+
+def _primera(instruccion):
+    """La primera palabra de una instrucción de campo, en mayúsculas («DDEAUTO»)."""
+    palabras = html.unescape(instruccion.decode("utf-8", "replace")).split()
+    return palabras[0].upper() if palabras else ""
+
+
+def _sin_dde_word(xml):
+    """El XML de una parte de Word con sus campos DDE desactivados (el mismo objeto si no lleva ninguno)."""
+    pila, malos = [], []  # cada campo: [hay texto propio, campo anidado antes de su primera palabra, [tramos de su instrucción], dentro de la instrucción]
+    for m in CAMPO.finditer(xml):
+        if m.group(1) == b"begin":
+            if pila and pila[-1][3] and not pila[-1][0]:
+                pila[-1][1] = True
+            pila.append([b"", False, [], True])
+        elif m.group(1):
+            if pila and m.group(1) == b"separate":
+                pila[-1][3] = False
+            elif pila:
+                campo = pila.pop()
+                malos.append(campo)
+        elif pila and pila[-1][3]:
+            pila[-1][0] += m.group(2)
+            pila[-1][2].append(m.span(2))
+    malos += pila  # un campo sin cerrar también cuenta
+    tramos = []
+    for texto, anidado, spans, _ in malos:
+        if spans and (_primera(texto) in ("DDE", "DDEAUTO") or anidado):
+            tramos += [(a, b, INOCUO if i == 0 else b"") for i, (a, b) in enumerate(spans)]
+    for a, b, nuevo in sorted(tramos, reverse=True):
+        xml = xml[:a] + nuevo + xml[b:]
+    return CAMPO_SIMPLE.sub(lambda m: m.group(1) + m.group(2) + b'QUOTE ""' + m.group(2) if _primera(m.group(3)) in ("DDE", "DDEAUTO") else m.group(0), xml)
+
+
+def _sin_dde_excel(xml):
+    """Una hoja o un vínculo externo de Excel sin fórmulas DDE ni servicio DDE (el mismo objeto si no lleva)."""
+    xml = FORMULA.sub(lambda m: b"" if DDE_FORMULA.search(re.sub(rb'"[^"]*"', b"", html.unescape(m.group(1).decode("utf-8", "replace")).encode())) else m.group(0), xml)
+    return SERVICIO_DDE.sub(lambda m: m.group(0) if m.group(3) == DESVIADO.encode() else m.group(1) + m.group(2) + DESVIADO.encode() + m.group(2), xml)
+
+
+def _sin_acciones(xml):
+    """(XML de una diapositiva sin acciones que lanzan un programa, ids de las relaciones de esas acciones)."""
+    ids = []
+
+    def cambiar(m):
+        if not ACCION_PELIGROSA.search(m.group(0)):
+            return m.group(0)
+        ids.extend(i.decode("utf-8", "replace") for i in ID_REL.findall(m.group(0)) if i)
+        return ACCION_PELIGROSA.sub(rb"\1ppaction://noaction\2", m.group(0))
+
+    return ACCION.sub(cambiar, xml), ids
+
+
+def _texto_activo(paquete, queda):
+    """({parte: bytes nuevos}, {clase: [partes]}, {(clave del .rels, Id)}): lo que se desactiva dentro del texto de las partes y las relaciones de las acciones."""
+    contenido = dict(zip(paquete["claves"], (d for _, d in paquete["partes"])))
+    rels_de = {origen: clave for clave, (origen, _) in paquete["rels"].items()}
+    nuevos, clases, desviar = {}, {}, set()
+    for clave, xml in contenido.items():
+        if not clave.endswith(".xml") or clave == TIPOS.lower():
+            continue
+        nuevo, clase = xml, None
+        if clave.startswith("word/"):
+            nuevo, clase = _sin_dde_word(xml), DDE
+        elif clave.startswith(("xl/worksheets/", "xl/externallinks/")):
+            nuevo, clase = _sin_dde_excel(xml), DDE
+        elif clave.startswith("ppt/"):
+            nuevo, ids = _sin_acciones(xml)
+            clase = ACCIONES
+            desviar |= {(rels_de[clave], i) for i in ids if clave in rels_de}
+        if clave in queda.get(XLM, ()):
+            nuevo, clase = CELDAS.sub(rb"\1/>", nuevo), XLM
+        if nuevo != xml:
+            nuevos[clave] = nuevo
+            clases.setdefault(clase, []).append(clave)
+    return nuevos, clases, desviar
 
 
 def _elementos(xml):
@@ -210,6 +312,13 @@ def _texto_queda(queda):
     return "queda contenido activo que remAny aún no quita: " + "; ".join(f"{clase} ({_nombrar(q)})" for clase, q in sorted(queda.items())) + "; " + SIN_MIRAR
 
 
+def _sin_inerte(queda):
+    """queda sin las hojas de macros de Excel 4.0 en XML: tras _texto_activo no les queda ninguna celda (las .bin de un .xlsb sí se cuentan)."""
+    if all(c.endswith(".xml") for c in queda.get(XLM, ())):
+        return {clase: q for clase, q in queda.items() if clase != XLM}
+    return queda
+
+
 def _sin_macros(paquete, nombre):
     """(bytes sin macros ni lo que se neutraliza | None, nombre final, motivo) de un documento ya leído."""
     macros, queda = _inventario(paquete)
@@ -226,9 +335,14 @@ def _sin_macros(paquete, nombre):
             nuevo = OLE_VACIO if contenido[c][:8] == OLE_VACIO[:8] else CLASSID.sub(rb"\1" + CLASSID_NULO + rb"\2", contenido[c])
             if nuevo != contenido[c]:
                 neutros[c] = nuevo
+    textos, clases_texto, acciones = _texto_activo(paquete, queda)
+    neutros.update({c: v for c, v in textos.items() if c not in neutros})
+    acciones = {(k, r.get("Id")): r.get("Target", "") for k, (_, relaciones) in paquete["rels"].items() for r in relaciones
+                if (k, r.get("Id")) in acciones and r.get("Target", "") != DESVIADO}
+    externas.update(acciones)
     neutros = {c: v for c, v in neutros.items() if contenido.get(c) != v}  # lo ya vacío (un documento que remAny ya desarmó) no se vuelve a tocar
     if not macros and not neutros and not plantillas and not externas:
-        return None, nombre, "documento de Office sin macros; " + _texto_queda(queda)
+        return None, nombre, "documento de Office sin macros; " + _texto_queda(_sin_inerte(queda))
     if macros and any(tipo.lower() in COMPLEMENTOS for _, _, tipo in paquete["tipos"]):
         raise ValueError("es un complemento, que solo sirve por sus macros (en un zip se quita entero con --quitar)")
 
@@ -259,7 +373,7 @@ def _sin_macros(paquete, nombre):
             fuera.add(clave)  # el .rels de una parte que se va
             continue
         se_quedan = [r for r in relaciones if _destino(origen, r) not in fuera and _tramo(r.get("Type", "")) not in MACROS_REL and (clave, r.get("Id")) not in plantillas]
-        se_quedan = [{**r, "Target": DESVIADO} if (clave, r.get("Id")) in externas else r for r in se_quedan]
+        se_quedan = [{**r, "Target": DESVIADO, "TargetMode": "External"} if (clave, r.get("Id")) in externas else r for r in se_quedan]
         if len(se_quedan) != len(relaciones) or any((clave, r.get("Id")) in externas for r in relaciones):
             # Solo los cuatro atributos que define el formato: lo demás no es de una relación
             nuevos[clave] = (CABECERA + f'<Relationships xmlns="{NS_RELS}">' + "".join(
@@ -286,7 +400,7 @@ def _sin_macros(paquete, nombre):
     final_partes = dict(zip(comprobado["claves"], (d for _, d in comprobado["partes"])))
     queda_final = _inventario(comprobado)[1]
     if (plantillas and PLANTILLA in queda_final or externas and FUERA in queda_final
-            or any(final_partes.get(c) != v for c, v in neutros.items() if c not in fuera)):
+            or any(final_partes.get(c) != v for c, v in neutros.items() if c not in fuera) or _texto_activo(comprobado, queda_final)[0]):
         raise ValueError("tras neutralizarlo todavía se veía contenido activo")
 
     quitadas = [nombre_parte for (nombre_parte, _), clave in zip(paquete["partes"], paquete["claves"]) if clave in macros]
@@ -307,9 +421,12 @@ def _sin_macros(paquete, nombre):
         hecho.append(f"plantilla remota quitada ({_nombrar(t for _, t in plantillas.values())})")
     if controles:
         hecho.append(f"controles ActiveX desactivados ({_nombrar(controles)})")
-    if externas:
-        hecho.append(f"contenido de fuera desviado a una ruta local que no existe ({_nombrar(externas.values())})")
-    resto = {clase: q for clase, q in queda.items() if clase not in (OLE, PLANTILLA, FUERA) and not (clase in (ALTCHUNK, ACTIVEX) and set(q) <= set(neutros))}
+    if set(externas) - set(acciones):
+        hecho.append(f"contenido de fuera desviado a una ruta local que no existe ({_nombrar(t for k, t in externas.items() if k not in acciones)})")
+    for clase, texto in ((DDE, "campos DDE desactivados"), (XLM, "macros de Excel 4.0 vaciadas"), (ACCIONES, "acciones que lanzan un programa desactivadas")):
+        if hechas := [c for c in clases_texto.get(clase, ()) if c in neutros and c not in fuera]:
+            hecho.append(f"{texto} ({_nombrar(hechas)})")
+    resto = {clase: q for clase, q in _sin_inerte(queda).items() if clase not in (OLE, PLANTILLA, FUERA) and not (clase in (ALTCHUNK, ACTIVEX) and set(q) <= set(neutros))}
     if ACTIVEX in resto:  # lo que sí se desactivó ya está dicho arriba: aquí solo lo que queda
         definiciones = [c for c in queda[ACTIVEX] if c.endswith(".xml")]
         if definiciones and all(c in neutros for c in definiciones):
@@ -327,6 +444,14 @@ CFB = bytes.fromhex("d0cf11e0a1b11ae1")
 ALMACENES_MACROS = {"macros", "vba", "_vba_project_cur"}  # Word guarda el proyecto en «Macros», Excel en «_VBA_PROJECT_CUR»; dentro, siempre «VBA»
 ALMACENES_OBJETOS = ("objectpool", "mbd")  # Word: «ObjectPool»; Excel: un almacén «MBD...» por objeto
 FIN_CADENA = 0xFFFFFFFA  # de aquí para arriba, marcas (fin de cadena, sector libre, sector de la FAT...)
+# Un .ppt guarda su proyecto VBA y sus objetos incrustados DENTRO del flujo «PowerPoint Document», cada uno en un registro ExOleObjStg (tipo 0x1011): un
+# fichero compuesto entero, comprimido con zlib si la instancia del registro es 1 (delante, 4 bytes con su tamaño sin comprimir). Su contenido pasa a ser el
+# fichero compuesto vacío (OLE_VACIO), relleno de ceros hasta el largo del registro, que no cambia: el flujo mide lo mismo
+PPT_FLUJO, PPT_OBJETO = "powerpoint document", 0x1011
+# Un .xls (BIFF8, flujo «Workbook») declara cada hoja en un registro BoundSheet8 (0x0085; su tipo, el 6.º byte: 1 = hoja de macros de Excel 4.0) y la abre con
+# un BOF (0x0809; su tipo, bytes 2-3: 0x0040 = hoja de macros). Las dos pasan a ser de hoja normal (0 y 0x0010): las celdas se quedan, pero en una hoja normal
+# EXEC, CALL o REGISTER no se ejecutan. Tras un FILEPASS (0x002F, libro con contraseña) lo demás va cifrado y no se toca
+XLS_FLUJO, XLS_HOJA, XLS_BOF, XLS_CIFRADO = "workbook", 0x0085, 0x0809, 0x002F
 
 
 class _Compuesto:
@@ -429,6 +554,58 @@ class _Compuesto:
         return [(a, b) for a, b in tramos if b > a]
 
 
+def _flujo(c, nombre):
+    """(tramos, bytes) del flujo con ese nombre (sin mirar mayúsculas), o None si no lo hay."""
+    for i, e in enumerate(c.entradas):
+        if e[1] == 2 and e[0].lower() == nombre:
+            tramos = c.tramos(i)
+            return tramos, b"".join(c.d[a:b] for a, b in tramos)
+    return None
+
+
+def _en_tramos(destino, tramos, desde, nuevo):
+    """Escribe `nuevo` en la posición `desde` de un flujo, repartido por los tramos del fichero donde vive."""
+    pos = 0
+    for a, b in tramos:
+        ini, fin = max(desde, pos), min(desde + len(nuevo), pos + b - a)
+        if ini < fin:
+            destino[a + ini - pos:a + fin - pos] = nuevo[ini - desde:fin - desde]
+        pos += b - a
+
+
+def _ppt_objetos(flujo):
+    """[(posición en el flujo, bytes nuevos)] de los ExOleObjStg de «PowerPoint Document» que aún no son el compuesto vacío."""
+    cambios, pos = [], 0
+    while pos + 8 <= len(flujo):
+        version, tipo, largo = struct.unpack_from("<HHI", flujo, pos)
+        if version & 0xF == 0xF:  # un contenedor: se entra en él
+            pos += 8
+            continue
+        if tipo == PPT_OBJETO and pos + 8 + largo <= len(flujo):
+            vacio = struct.pack("<I", len(OLE_VACIO)) + zlib.compress(OLE_VACIO, 9) if version >> 4 == 1 else OLE_VACIO
+            nuevo = vacio.ljust(largo, b"\0") if len(vacio) <= largo else bytes(largo)
+            if flujo[pos + 8:pos + 8 + largo] != nuevo:
+                cambios.append((pos + 8, nuevo))
+        pos += 8 + largo
+    return cambios
+
+
+def _xls_macros(flujo):
+    """([(posición en el flujo, bytes nuevos)] que pasan las hojas de macros de Excel 4.0 a hojas normales, si el libro va cifrado)."""
+    cambios, pos = [], 0
+    while pos + 4 <= len(flujo):
+        tipo, largo = struct.unpack_from("<HH", flujo, pos)
+        datos = pos + 4
+        if tipo == XLS_CIFRADO:
+            return cambios, True
+        if tipo == XLS_HOJA and largo >= 6 and datos + 6 <= len(flujo) and flujo[datos + 5] == 1:
+            cambios.append((datos + 5, b"\0"))
+        elif tipo == XLS_BOF and largo >= 4 and datos + 4 <= len(flujo) and struct.unpack_from("<H", flujo, datos + 2)[0] == 0x0040:
+            cambios.append((datos + 2, struct.pack("<H", 0x0010)))
+        pos = datos + largo
+    return cambios, False
+
+
 def _ole_desarmar(datos, nombre):
     """(bytes con las macros y los objetos vaciados | None, nombre, motivo) de un fichero compuesto de OLE."""
     try:
@@ -444,15 +621,23 @@ def _ole_desarmar(datos, nombre):
         for i, clase in objetivos.items():
             for f in c.flujos_bajo(i):
                 vaciar.setdefault(f, clase)
-        if not vaciar:
-            return None, nombre, "fichero compuesto de OLE (un documento de Office antiguo, cifrado, o un .msi) sin macros ni objetos incrustados que remAny sepa vaciar"
+        presentacion, libro = _flujo(c, PPT_FLUJO), _flujo(c, XLS_FLUJO)
+        objetos_ppt = _ppt_objetos(presentacion[1]) if presentacion else []
+        hojas_xlm, cifrado = _xls_macros(libro[1]) if libro else ([], False)
+        if not vaciar and not objetos_ppt and not hojas_xlm:
+            return None, nombre, ("fichero compuesto de OLE (un documento de Office antiguo, cifrado, o un .msi) sin macros ni objetos incrustados que remAny sepa vaciar"
+                                  + ("; libro con contraseña: sus hojas no se miran" if cifrado else ""))
         nuevo = bytearray(datos)
         for f in vaciar:
             for a, b in c.tramos(f):
                 nuevo[a:b] = bytes(b - a)
+        for flujo, cambios in ((presentacion, objetos_ppt), (libro, hojas_xlm)):
+            for desde, bytes_nuevos in cambios:
+                _en_tramos(nuevo, flujo[0], desde, bytes_nuevos)
         resultado = bytes(nuevo)
-        comprobado = _Compuesto(resultado)  # segunda pasada: sigue siendo un fichero compuesto legible y lo vaciado está a ceros
-        if len(comprobado.entradas) != len(c.entradas) or any(any(resultado[a:b].strip(b"\0") for a, b in comprobado.tramos(f)) for f in vaciar):
+        comprobado = _Compuesto(resultado)  # segunda pasada: sigue siendo un fichero compuesto legible, lo vaciado está a ceros y no queda nada por cambiar
+        if (len(comprobado.entradas) != len(c.entradas) or any(any(resultado[a:b].strip(b"\0") for a, b in comprobado.tramos(f)) for f in vaciar)
+                or presentacion and _ppt_objetos(_flujo(comprobado, PPT_FLUJO)[1]) or libro and _xls_macros(_flujo(comprobado, XLS_FLUJO)[1])[0]):
             raise ValueError("tras vaciarlo no quedaba como debía")
     except (ValueError, struct.error, IndexError) as motivo:
         return None, nombre, f"fichero compuesto de OLE que no se puede desarmar: {motivo}"
@@ -462,13 +647,20 @@ def _ole_desarmar(datos, nombre):
         if flujos:
             pesan = sum(c.entradas[f][6] for f, k in vaciar.items() if k == clase)
             hecho.append(f"{clase} vaciados en su sitio ({len(flujos)} flujos, {pesan} bytes a ceros: {_nombrar(n.replace(chr(1), '').replace(chr(5), '') for n in flujos)})")
-    return resultado, nombre, "documento antiguo: " + "; ".join(hecho) + "; sin mirar todavía: macros de Excel 4.0 en la hoja y los campos del texto"
+    if objetos_ppt:
+        hecho.append(f"proyecto VBA y objetos incrustados de la presentación cambiados por uno vacío ({len(objetos_ppt)} registros, el flujo mide lo mismo)")
+    if hojas_xlm:
+        hojas = sum(1 for _, b in hojas_xlm if len(b) == 1)  # el tipo del BoundSheet8 (1 byte); el del BOF son 2
+        hecho.append(f"macros de Excel 4.0 desactivadas ({hojas} hojas de macros pasan a hojas normales)")
+    sin_mirar = "los campos DDE del texto" + ("; libro con contraseña: sus hojas no se miran" if cifrado else "")
+    return resultado, nombre, "documento antiguo: " + "; ".join(hecho) + "; sin mirar todavía: " + sin_mirar
 
 
 def desarmar(datos, nombre):
     """None si `datos` no es un documento de Office. Si lo es: (bytes desarmados, nombre que le toca, motivo), o (None, nombre, motivo) si no hay nada que
-    quitar o no se puede hacer con garantías. Quita las macros VBA y la plantilla remota, vacía los objetos OLE y los documentos importados al abrir,
-    desactiva los ActiveX y desvía lo de fuera que se carga solo; lo que aún no sabe quitar (Excel 4.0) lo cuenta en el motivo."""
+    quitar o no se puede hacer con garantías. Quita las macros VBA y la plantilla remota, vacía los objetos OLE, los documentos importados al abrir y las hojas
+    de macros de Excel 4.0, desactiva los ActiveX, los campos DDE y las acciones que lanzan un programa y desvía lo de fuera que se carga solo; lo que aún no
+    sabe quitar lo cuenta en el motivo."""
     if datos[:8] == CFB:
         return _ole_desarmar(datos, nombre)
     try:

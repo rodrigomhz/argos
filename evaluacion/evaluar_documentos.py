@@ -41,6 +41,11 @@ def activo_antiguo(datos):
         clase = "macros VBA" if tipo == 1 and bajo in documentos.ALMACENES_MACROS else "objetos OLE" if tipo == 1 and bajo.startswith(documentos.ALMACENES_OBJETOS) else None
         if clase and any(b"".join(datos[a:b] for a, b in c.tramos(f)).strip(b"\0") for f in c.flujos_bajo(i)):
             hay.append(clase)
+    presentacion, libro = documentos._flujo(c, documentos.PPT_FLUJO), documentos._flujo(c, documentos.XLS_FLUJO)
+    if presentacion and documentos._ppt_objetos(presentacion[1]):
+        hay.append("proyecto VBA u objetos en la presentación")
+    if libro and documentos._xls_macros(libro[1])[0]:
+        hay.append("macros de Excel 4.0")
     return sorted(set(hay))
 
 
@@ -63,8 +68,21 @@ def activo(datos):
     bajos = [n.lower() for n in nombres]
     if any(posixpath_nombre(n) in documentos.MACROS_NOMBRE for n in bajos):
         hay.append("macros VBA")
-    if any("macrosheets/" in n or "/intlmacrosheets/" in n for n in bajos):
+    # Una hoja de macros de Excel 4.0 cuenta si le queda alguna celda (remAny las vacía: la hoja se queda sin celdas); en .xlsb, siempre
+    if any(("macrosheets/" in b or "/intlmacrosheets/" in b) and (not b.endswith(".xml") or re.search(rb"<(?:\w+:)?c\b", z.read(n))) for n, b in zip(nombres, bajos)):
         hay.append("macros de Excel 4.0")
+    # Comprobación propia, sin el código de remAny: DDE en los campos de Word (todo el texto de las instrucciones de una parte junto), en las fórmulas y en los
+    # vínculos de Excel, y acciones de PowerPoint que lanzan un programa
+    for n, b in zip(nombres, bajos):
+        if not b.endswith(".xml"):
+            continue
+        xml = z.read(n)
+        instrucciones = b"".join(re.findall(rb"<(?:\w+:)?instrText\b[^>]*>(.*?)</(?:\w+:)?instrText>", xml, re.S)) + b" ".join(re.findall(rb"\binstr\s*=\s*\"([^\"]*)\"", xml))
+        if (re.search(rb"\bdde(?:auto)?\b", instrucciones, re.I) or any(re.search(rb"[\w.]+\|", re.sub(rb'(?:"|&quot;).*?(?:"|&quot;)', b"", f)) for f in re.findall(rb"<(?:\w+:)?f\b[^>]*>(.*?)</", xml, re.S))
+                or re.search(rb'ddeService="(?!remany-quitado")', xml)):
+            hay.append("campos DDE")
+        if re.search(rb"ppaction://(?:program|ole|macro)", xml, re.I):
+            hay.append("acciones que lanzan un programa")
     # Un objeto OLE es cualquier parte bajo embeddings/ que sea un contenedor OLE de verdad, se llame como se llame (los del exploit del editor de ecuaciones
     # llevan nombres al azar), menos el contenedor vacío con que remAny los neutraliza
     if any("/embeddings/" in n.lower() and z.read(n)[:8] == bytes.fromhex("d0cf11e0a1b11ae1") and z.read(n) != documentos.OLE_VACIO for n in nombres):

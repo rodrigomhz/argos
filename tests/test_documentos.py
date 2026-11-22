@@ -231,8 +231,63 @@ assert b"attachedTemplate" not in abrir(sin_plantilla)["word/settings.xml"] + ab
 assert motivo_plantilla.startswith("plantilla remota quitada (http://203.0.113.9/plantilla.dotm)"), motivo_plantilla
 hoja_macros = empaquetar([("[Content_Types].xml", tipos("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml", parte="/xl/workbook.xml")),
                           ("_rels/.rels", rels(("rId1", R + "officeDocument", "xl/workbook.xml"))), ("xl/workbook.xml", b"<x/>"),
-                          ("xl/_rels/workbook.xml.rels", rels(("rId1", M + "xlMacrosheet", "macrosheets/sheet1.xml"))), ("xl/macrosheets/sheet1.xml", b"<x/>")])
-assert "macros de Excel 4.0 (xl/macrosheets/sheet1.xml)" in documentos.desarmar(hoja_macros, "x.xlsx")[2]
+                          ("xl/_rels/workbook.xml.rels", rels(("rId1", M + "xlMacrosheet", "macrosheets/sheet1.xml"))),
+                          ("xl/macrosheets/sheet1.xml", b'<xm:macrosheet xmlns="m" xmlns:xm="x"><sheetData><row r="1"><c r="A1"><f>EXEC("calc.exe")</f></c></row>'
+                                                        b'<row r="2"><c r="A2"><f>HALT()</f></c></row></sheetData></xm:macrosheet>')])
+sin_xlm, _, motivo_xlm = documentos.desarmar(hoja_macros, "x.xlsx")
+assert abrir(sin_xlm)["xl/macrosheets/sheet1.xml"] == b'<xm:macrosheet xmlns="m" xmlns:xm="x"><sheetData/></xm:macrosheet>', motivo_xlm
+assert motivo_xlm == "macros de Excel 4.0 vaciadas (xl/macrosheets/sheet1.xml); " + documentos.SIN_MIRAR, motivo_xlm
+assert documentos.desarmar(sin_xlm, "x.xlsx") == (None, "x.xlsx", "documento de Office sin macros; " + documentos.SIN_MIRAR), "vaciada, ya no se cuenta"
+# ...en un .xlsb la hoja de macros es binaria: se queda y se cuenta
+hoja_bin = empaquetar([("[Content_Types].xml", tipos("application/vnd.ms-excel.sheet.binary.macroEnabled.main", parte="/xl/workbook.bin")),
+                       ("_rels/.rels", rels(("rId1", R + "officeDocument", "xl/workbook.bin"))), ("xl/workbook.bin", b"libro"),
+                       ("xl/_rels/workbook.bin.rels", rels(("rId1", M + "xlMacrosheet", "macrosheets/sheet1.bin"))), ("xl/macrosheets/sheet1.bin", b"EXEC")])
+assert "queda contenido activo que remAny aún no quita: macros de Excel 4.0 (xl/macrosheets/sheet1.bin)" in documentos.desarmar(hoja_bin, "x.xlsb")[2]
+
+# 7b. Campos DDE de Word (también partidos en varios trozos, en un campo simple y escondidos con un campo anidado): su instrucción pasa a QUOTE "" y lo que
+# enseñaban se queda; los demás campos no se tocan
+W = b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>'
+B, S, E = (f'<w:r><w:fldChar w:fldCharType="{t}"/></w:r>'.encode() for t in ("begin", "separate", "end"))
+def instr(texto):
+    return b'<w:r><w:instrText xml:space="preserve">' + texto + b"</w:instrText></w:r>"
+cuerpo = (B + instr(b" DD") + instr(b'EAUTO c:\\\\windows\\\\system32\\\\cmd.exe "/k calc" ') + S + b"<w:r><w:t>Factura</w:t></w:r>" + E
+          + B + instr(b" PAGE ") + S + b"<w:r><w:t>1</w:t></w:r>" + E
+          + B + B + instr(b" QUOTE 68 68 69 ") + E + instr(b' c:\\\\x.exe ') + S + E
+          + b'<w:fldSimple w:instr=" dde cmd &quot;/c calc&quot; "><w:r><w:t>x</w:t></w:r></w:fldSimple>' + b"</w:p></w:body></w:document>")
+con_dde = empaquetar([("[Content_Types].xml", tipos(DOCX)), RAIZ, ("word/document.xml", cuerpo)])
+sin_dde, _, motivo_dde = documentos.desarmar(con_dde, "x.docx")
+texto_dde = abrir(sin_dde)["word/document.xml"]
+assert motivo_dde == "campos DDE desactivados (word/document.xml); " + documentos.SIN_MIRAR, motivo_dde
+assert b"DD" not in texto_dde.replace(b"QUOTE 68 68 69", b"") and b"cmd" not in texto_dde and b"x.exe" not in texto_dde, texto_dde
+assert texto_dde.count(b'QUOTE ""') == 3 and b" PAGE " in texto_dde and b"<w:t>Factura</w:t>" in texto_dde and b"QUOTE 68 68 69" in texto_dde, texto_dde
+assert documentos.desarmar(sin_dde, "x.docx")[0] is None, "desactivados, ya no se vuelven a tocar"
+# Fórmulas DDE de Excel y vínculos DDE guardados: fuera la fórmula (se queda el valor) y el servicio desviado; una fórmula normal con «|» en una cadena se queda
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
+hoja = (b'<worksheet xmlns="m"><sheetData><row r="1"><c r="A1"><f>cmd|\' /C calc\'!A0</f><v>0</v></c>'
+        b'<c r="B1"><f>CONCAT("a|b",C1)</f><v>a|b</v></c></row></sheetData></worksheet>')
+libro_dde = empaquetar([("[Content_Types].xml", tipos(XLSX, parte="/xl/workbook.xml")), ("_rels/.rels", rels(("rId1", R + "officeDocument", "xl/workbook.xml"))),
+                        ("xl/workbook.xml", b"<x/>"), ("xl/worksheets/sheet1.xml", hoja),
+                        ("xl/externalLinks/externalLink1.xml", b'<externalLink xmlns="m"><ddeLink ddeService="cmd" ddeTopic="/c calc"/></externalLink>')])
+sin_dde_x, _, motivo_dde_x = documentos.desarmar(libro_dde, "x.xlsx")
+dentro_x = abrir(sin_dde_x)
+assert b"cmd|" not in dentro_x["xl/worksheets/sheet1.xml"] and b"<v>0</v>" in dentro_x["xl/worksheets/sheet1.xml"] and b'CONCAT("a|b",C1)' in dentro_x["xl/worksheets/sheet1.xml"]
+assert b'ddeService="remany-quitado"' in dentro_x["xl/externalLinks/externalLink1.xml"], dentro_x
+assert motivo_dde_x.startswith("campos DDE desactivados (xl/externallinks/externallink1.xml, xl/worksheets/sheet1.xml)"), motivo_dde_x
+assert documentos.desarmar(sin_dde_x, "x.xlsx")[0] is None
+# Acciones de PowerPoint que lanzan un programa: pasan a noaction y su destino se desvía; un enlace normal se queda
+PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
+diapositiva = (b'<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="r"><a:hlinkClick r:id="rId1" action="ppaction://program"/>'
+               b'<a:hlinkHover r:id="rId2" action="ppaction://hlinkfile"/></p:sld>')
+presentacion = empaquetar([("[Content_Types].xml", tipos(PPTX, parte="/ppt/presentation.xml")), ("_rels/.rels", rels(("rId1", R + "officeDocument", "ppt/presentation.xml"))),
+                           ("ppt/presentation.xml", b"<x/>"), ("ppt/slides/slide1.xml", diapositiva),
+                           ("ppt/slides/_rels/slide1.xml.rels", rels(("rId1", R + "hyperlink", "file:///C:/Windows/System32/cmd.exe", "External"),
+                                                                     ("rId2", R + "hyperlink", "https://example.com/", "External")))])
+sin_accion, _, motivo_accion = documentos.desarmar(presentacion, "x.pptx")
+dentro_p = abrir(sin_accion)
+assert b'action="ppaction://noaction"' in dentro_p["ppt/slides/slide1.xml"] and b"ppaction://program" not in dentro_p["ppt/slides/slide1.xml"], dentro_p
+assert b"cmd.exe" not in dentro_p["ppt/slides/_rels/slide1.xml.rels"] and b"https://example.com/" in dentro_p["ppt/slides/_rels/slide1.xml.rels"], dentro_p
+assert motivo_accion == "acciones que lanzan un programa desactivadas (ppt/slides/slide1.xml); " + documentos.SIN_MIRAR, motivo_accion
+assert documentos.desarmar(sin_accion, "x.pptx")[0] is None
 
 # 8. Una parte de macros se va aunque otra relación cualquiera le apunte, y esa relación se va con ella (no queda apuntando a nada);
 # lo que cuelga del proyecto pero también usa el documento (una imagen) se queda
@@ -312,5 +367,50 @@ assert b"AutoOpen" not in vaciado and b"203.0.113.9" not in vaciado and FLUJOS["
 assert documentos.desarmar(compuesto(["WordDocument"], {}), "x.doc")[0] is None
 roto = documentos.desarmar(documentos.CFB + b"\0" * 100, "x.doc")
 assert roto[0] is None and "no se puede desarmar" in roto[2], roto
+
+# 10. Un .ppt: el proyecto VBA y los objetos van dentro de «PowerPoint Document», en registros ExOleObjStg (uno comprimido y otro no), detrás de un
+# contenedor. Pasan a ser el compuesto vacío, del mismo largo; lo demás del flujo no se toca. El flujo es grande, así que va en sectores normales
+import zlib
+
+
+def registro(version, tipo, datos):
+    return struct.pack("<HHI", version, tipo, len(datos)) + datos
+
+
+import hashlib
+secreto = b"Sub Auto_Open() malo " + b"".join(hashlib.sha256(bytes([i])).digest() for i in range(64))  # que no se comprima: tiene que caber el vacío
+comprimido = registro(0x10, 0x1011, struct.pack("<I", len(secreto)) + zlib.compress(secreto))
+plano = registro(0x00, 0x1011, b"objeto incrustado con un exploit " * 100)
+texto_ppt = registro(0x0F, 0x03E8, registro(0x00, 0x0FA0, b"texto de la diapositiva" * 3)) + comprimido + plano + b"\0" * 2000
+FLUJOS = {"PowerPoint Document": texto_ppt, "Current User": b"usuario"}
+FLUJOS_Y_ALMACENES = ["PowerPoint Document", "Current User"]
+ppt = compuesto(["PowerPoint Document", "Current User"], {})
+sin_ppt, _, motivo_ppt = documentos.desarmar(ppt, "x.ppt")
+assert sin_ppt is not None and len(sin_ppt) == len(ppt) and "proyecto VBA y objetos incrustados de la presentación cambiados por uno vacío (2 registros" in motivo_ppt, motivo_ppt
+c = documentos._Compuesto(sin_ppt)
+flujo_ppt = documentos._flujo(c, "powerpoint document")[1]
+assert len(flujo_ppt) == len(texto_ppt) and b"texto de la diapositiva" * 3 in flujo_ppt and b"exploit" not in flujo_ppt, "solo cambian los objetos"
+inicio = flujo_ppt.index(struct.pack("<HHI", 0x10, 0x1011, len(comprimido) - 8)) + 8
+assert zlib.decompressobj().decompress(flujo_ppt[inicio + 4:]) == documentos.OLE_VACIO, "el comprimido, un compuesto vacío"
+assert documentos.desarmar(sin_ppt, "x.ppt")[0] is None, "ya desarmado, no se vuelve a tocar"
+
+# 11. Un .xls con una hoja de macros de Excel 4.0: su BoundSheet8 y su BOF pasan a ser de hoja normal; las celdas se quedan. Con FILEPASS (contraseña), no se mira
+def biff(tipo, datos):
+    return struct.pack("<HH", tipo, len(datos)) + datos
+
+
+libro = (biff(0x0809, struct.pack("<HH", 0x0600, 0x0005) + b"\0" * 12) + biff(0x0085, struct.pack("<IBB", 0, 2, 1) + b"\x05\x00Macro")
+         + biff(0x000A, b"") + biff(0x0809, struct.pack("<HH", 0x0600, 0x0040) + b"\0" * 12) + biff(0x0006, b"EXEC(calc.exe)") + biff(0x000A, b"")) * 1
+FLUJOS = {"Workbook": libro.ljust(4096, b"\0"), "Nota": b"x"}  # con algún flujo pequeño: compuesto() lo da por hecho
+FLUJOS_Y_ALMACENES = ["Workbook", "Nota"]
+xls = compuesto(["Workbook", "Nota"], {})
+sin_xlm_viejo, _, motivo_xls = documentos.desarmar(xls, "x.xls")
+assert sin_xlm_viejo is not None and "macros de Excel 4.0 desactivadas (1 hojas de macros pasan a hojas normales)" in motivo_xls, motivo_xls
+flujo_xls = documentos._flujo(documentos._Compuesto(sin_xlm_viejo), "workbook")[1]
+assert struct.pack("<IBB", 0, 2, 0) + b"\x05\x00Macro" in flujo_xls and struct.pack("<HH", 0x0600, 0x0010) in flujo_xls and struct.pack("<HH", 0x0600, 0x0040) not in flujo_xls
+assert b"EXEC(calc.exe)" in flujo_xls and documentos.desarmar(sin_xlm_viejo, "x.xls")[0] is None
+FLUJOS = {"Workbook": (biff(0x0809, struct.pack("<HH", 0x0600, 0x0005) + b"\0" * 12) + biff(0x002F, b"\1\0") + libro[20:]).ljust(4096, b"\0"), "Nota": b"x"}
+cifrado_xls = documentos.desarmar(compuesto(["Workbook", "Nota"], {}), "x.xls")
+assert cifrado_xls[0] is None and "libro con contraseña: sus hojas no se miran" in cifrado_xls[2], cifrado_xls
 
 print("OK")
