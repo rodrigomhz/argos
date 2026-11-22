@@ -65,14 +65,15 @@
   .barra-superior { flex: none; display: flex; align-items: center; gap: 10px; padding: 5px 12px; border-bottom: 1px solid var(--borde-grupo); background: var(--grupo); }
   .barra-superior .marca { display: flex; align-items: center; gap: 7px; color: var(--titulo-grupo); font: 700 13px var(--fuente-titulo); }
   .barra-superior .marca .logo-marca { width: 24px; height: 24px; color: var(--titulo-grupo); }
+  .barra-superior .mantenimiento { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 0.92em; }
   .cuerpo { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 6px; overflow: auto; }
   /* Sin informe todavía y en la pestaña Analizar, la zona de soltar va grande y centrada. En la pestaña Recomponer no: el panel de recomposición necesita sitio (centrado y con más alto que la ventana, se cortaría por arriba) */
-  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) { justify-content: center; justify-content: safe center; } /* safe: si no cabe, se alinea arriba y se desplaza (centrado se corta por arriba y las pestañas no se alcanzan); la línea de antes es por si el motor no lo entiende */
-  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona, .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #avance { width: min(820px, 100%); margin: 0 auto; } /* el recuadro de progreso, igual de ancho que la zona: sin informe, todo el ancho solo lo tendría él */
-  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona .soltar { flex-direction: column; align-items: stretch; gap: 14px; }
-  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) .caja-soltar { flex: none; min-height: 190px; }
-  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) .logo { width: 82px; height: 82px; }
-  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona .botones, .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]) #zona .casilla { justify-content: center; }
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) { justify-content: center; justify-content: safe center; } /* safe: si no cabe, se alinea arriba y se desplaza (centrado se corta por arriba y las pestañas no se alcanzan); la línea de antes es por si el motor no lo entiende */
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #zona, .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #avance { width: min(820px, 100%); margin: 0 auto; } /* el recuadro de progreso, igual de ancho que la zona: sin informe, todo el ancho solo lo tendría él */
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #zona .soltar { flex-direction: column; align-items: stretch; gap: 14px; }
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) .caja-soltar { flex: none; min-height: 190px; }
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) .logo { width: 82px; height: 82px; }
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #zona .botones, .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #zona .casilla { justify-content: center; }
 
   fieldset { margin: 0; min-width: 0; padding: 8px 10px 10px; border: 1px solid var(--borde-grupo); border-radius: 4px; background: var(--grupo); }
   legend { padding: 0 4px; color: var(--titulo-grupo); }
@@ -503,6 +504,12 @@
         </svg>
         <span>remAny</span>
       </span>
+      <!-- Mantenimiento (los datos y lo que falta en el equipo): no es del fichero, así que va aquí arriba y no en la zona de soltar -->
+      <div class="mantenimiento">
+        <label class="casilla" title="No bajar la lista de CIRCL (1 GB) al actualizar"><input id="sincircl" type="checkbox"><span>Sin CIRCL</span></label>
+        <button id="actualizar" type="button" disabled title="Pone al día las reglas, las listas, las herramientas y el modelo">Actualizar</button>
+        <button id="comprobacion" type="button" disabled title="Qué tiene este equipo para usar remAny entero y, de lo que falta, qué hacer">Qué falta…</button>
+      </div>
     </div>
     <div class="cuerpo">
       <div id="zona">
@@ -525,8 +532,7 @@
               <span>Arrastra aquí un fichero</span>
             </div>
             <!-- Los botones de esta fila se alinean solos: otro botón (type="button") cabe aquí sin tocar el estilo -->
-            <div class="botones" id="botones-zona"><button id="elegir" type="button" disabled>Elegir fichero…</button><button id="actualizar" type="button" disabled>Actualizar</button><button id="comprobacion" type="button" disabled>Qué falta…</button></div>
-            <label class="casilla"><input id="sincircl" type="checkbox"><span>Sin CIRCL (1 GB)</span></label>
+            <div class="botones" id="botones-zona"><button id="elegir" type="button" disabled>Elegir fichero…</button></div>
           </div>
           <p id="sin-espacio" class="apagado" hidden></p>
         </fieldset>
@@ -555,7 +561,7 @@
               <div class="botones"><button id="analizar" class="principal" type="button">Analizar</button></div>
             </div>
           </div>
-          <p class="ayuda">Los zips de MalwareBazaar usan «infected». Vacía, se analiza el zip como un fichero más.</p>
+          <p class="ayuda">Sin contraseña, el zip se trata como un fichero más.</p>
           <p id="formato" class="nota-din" hidden></p>
           <p id="nota-dinamico" class="nota-din" hidden></p>
         </fieldset>
@@ -575,9 +581,9 @@
       <fieldset id="recompone" role="tabpanel" aria-labelledby="modo-recomponer" hidden>
         <legend>Recomposición (experimental)</legend>
         <p class="ayuda">remAny no quita nada sin ti: primero propone, marcas lo que quitar y después escribe la copia. No cambia el veredicto.</p>
-        <label class="casilla"><input id="recompone-abrir" type="checkbox" checked><span>Abrir el paquete: de un ejecutable, lo que lleva dentro (a la vista, en base64, cifrado o lo que instala); de una ISO, IMG, 7z o RAR, todos sus ficheros. El envoltorio no se conserva</span></label>
+        <label class="casilla"><input id="recompone-abrir" type="checkbox" checked><span>Abrir el paquete (ejecutable, instalador, ISO, IMG, 7z o RAR): recompone por separado lo que lleva dentro; el envoltorio se va</span></label>
         <label class="casilla"><input id="recompone-verificados" type="checkbox" checked><span>Solo lo verificado: quitar también todo lo que no esté firmado por su fabricante</span></label>
-        <label class="casilla"><input id="recompone-ejecutar" type="checkbox"><span>Ejecutarlo en la máquina aislada (rama B): recoge lo que suelte o instale y verifica cada fichero por su firma. Para lo que no se puede abrir (un instalador nuevo, una carga cifrada). Tarda unos minutos</span></label>
+        <label class="casilla"><input id="recompone-ejecutar" type="checkbox"><span>Ejecutarlo en la máquina aislada (rama B): para lo que no se puede abrir; recoge lo que suelte o instale. Tarda unos minutos</span></label>
         <p class="recompone-destino">Guardar en: <span id="recompone-destino" class="huella">el Escritorio</span>
           <button id="recompone-cambiar" type="button">Cambiar…</button></p>
         <p id="recompone-estado" role="status"></p>
@@ -1728,11 +1734,11 @@
     }
     const esZip = !$("campo-clave").hidden;
     const donde = maquinaDin === "vm"
-      ? "La muestra se EJECUTA en la VM de VMware, con Defender apagado dentro y sin red: tarda al menos un minuto, y al acabar la VM vuelve a su instantánea limpia."
-      : "La muestra se EJECUTA en el Espacio aislado de Windows, sin red: tarda al menos un minuto y se abre su ventana.";
+      ? "La muestra se EJECUTA en la VM de VMware, con Defender apagado dentro y sin red (al menos un minuto); al acabar vuelve a su instantánea limpia."
+      : "La muestra se EJECUTA en el Espacio aislado de Windows, sin red (al menos un minuto; se abre su ventana).";
     notaDin.textContent = donde +
-      (!esZip ? "" : clave.value === "" ? " Sin contraseña, el zip entra tal cual, como un fichero suelto: lo que se ejecuta es el propio .zip, no lo de dentro."
-                                        : " Con contraseña el zip se abre dentro y solo se admite un fichero.");
+      (!esZip ? "" : clave.value === "" ? " Sin contraseña, el zip va como un fichero suelto: se ejecuta el propio .zip, no lo de dentro."
+                                        : " Con contraseña, el zip se abre dentro: solo se admite un fichero.");
   }
   ejecutarDin.addEventListener("change", actualizarNotaDin);
   clave.addEventListener("input", actualizarNotaDin);

@@ -2884,7 +2884,7 @@ try:
     assert resultado["anchos_dinamico"]["1400"][0][1] > 1000 > resultado["anchos_dinamico"]["520"][0][1] > 400, resultado["anchos_dinamico"]  # (y la medida se mueve con la ventana)
     assert resultado["modos_zip"] == modos(False, a_la_vista=CON_FICHERO | {"campo-clave", "informe"}), resultado  # un zip elegido desde Analizar: se queda en Analizar...
     assert resultado["modos_zip_recomponer"] == modos(True, a_la_vista=SOLO_RECOMPONER | {"campo-clave"}), resultado  # ...y la contraseña y «Sin red» se ven en las dos
-    assert [resultado["disposicion_analizar"], resultado["disposicion_recomponer"], resultado["disposicion_informe"]] == [[True, "190px"], [False, "82px"], [False, "82px"]], resultado  # ver DISPOSICION
+    assert [resultado["disposicion_analizar"], resultado["disposicion_recomponer"], resultado["disposicion_informe"]] == [[False, "82px"], [False, "82px"], [False, "82px"]], resultado  # ver DISPOSICION: con fichero elegido, las dos pestañas, compactas
     assert resultado["scroll_informe"] == ["visible", "0", "auto"], resultado  # una sola barra, la del cuerpo
     assert resultado["ventana_baja"] == [True, True], resultado  # en la ventana más baja, con más contenido que alto, las pestañas siguen al alcance (arriba del cuerpo, que se desplaza)
     assert resultado["modos_estilo"] == ["rgb(59, 59, 59)", "rgb(170, 170, 170)", "4px", "solid"], resultado  # la abierta (#3b3b3b), la deshabilitada en gris (#aaa), el hueco de las del informe y la línea de abajo
