@@ -721,14 +721,15 @@ with tempfile.TemporaryDirectory() as t:
     (raiz / "Temp" / "dnsapi.dll").write_bytes(solo_programa + b"de Windows")
     # Un componente de Windows firmado por catálogo (no está en el System32 «de mentira» de esta prueba): el invitado lo guarda, y el anfitrión lo quita
     shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32" / "where.exe", raiz / "Temp" / "where.exe")
+    shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32" / "ncrypt.dll", raiz / "Temp" / "ncrypt.dll")  # «Microsoft Windows»: incrustada o por catálogo, según la compilación
     propia = hashlib.sha256(b"MZ la muestra misma").hexdigest()
-    assert analiza.recoger_soltados(inicio, [excluida], {propia}, resultados, raices=[raiz], sistema=tmp / "windows") == 3
+    assert analiza.recoger_soltados(inicio, [excluida], {propia}, resultados, raices=[raiz], sistema=tmp / "windows") == 4
     assert not (resultados / "soltados.zip.tmp").exists()
     with pyzipper.AESZipFile(resultados / "soltados.zip") as z:
         z.setpassword(analiza.CLAVE_SOLTADOS)
         guardados = {n.rsplit("/", 1)[-1]: z.read(n) for n in z.namelist()}
         assert all(i.flag_bits & 1 for i in z.infolist())  # cifrado
-    assert len(guardados) == 3 and original in guardados.values() and solo_programa in guardados.values() and "where.exe" in guardados and set(guardados) & {"programa.exe", "copia.exe"} and "lanzador.exe" in guardados, guardados
+    assert len(guardados) == 4 and original in guardados.values() and solo_programa in guardados.values() and "where.exe" in guardados and set(guardados) & {"programa.exe", "copia.exe"} and "lanzador.exe" in guardados, guardados
 
     # b) El anfitrión: con ejecutar, lo soltado (aquí, un dinamico.analizar de mentira que deja ese zip) se mide como una pieza más y se verifica por su firma
     ejecuciones = []
@@ -750,9 +751,12 @@ with tempfile.TemporaryDirectory() as t:
         assert r["estado"] == "VERIFICADO", r
         conservados = [c for c in r["componentes"] if c["decision"] != "quitado"]
         assert [c["sha256_despues"] for c in conservados] == [sha256_original] and conservados[0]["nombre"].startswith("soltado-"), conservados
-        assert "ejecutado en el Espacio aislado: 3 ejecutables soltados" in r["componentes"][0]["motivo"], r["componentes"][0]
+        assert "ejecutado en el Espacio aislado: 4 ejecutables soltados" in r["componentes"][0]["motivo"], r["componentes"][0]
+        assert "; soltado en C:\\" in conservados[0]["motivo"] and conservados[0]["motivo"].endswith(("programa.exe", "copia.exe")), conservados[0]["motivo"]
         where = next(c for c in r["componentes"] if c["nombre"].endswith("where.exe"))
-        assert where["decision"] == "quitado" and not where["verificado"] and where["motivo"].startswith("componente de Windows"), where
+        assert where["decision"] == "quitado" and not where["verificado"] and where["motivo"].startswith("componente de Windows (verificado solo por un catálogo"), where
+        ncrypt = next(c for c in r["componentes"] if c["nombre"].endswith("ncrypt.dll"))
+        assert ncrypt["decision"] == "quitado" and ncrypt["motivo"].startswith(("componente de Windows (firmado como «Microsoft Windows»)", "componente de Windows (verificado solo por un catálogo")) and "; soltado en C:" in ncrypt["motivo"], ncrypt
         assert not (tmp / "dinamico-1" / "soltados.zip").exists()  # leído en memoria y borrado
         with zipfile.ZipFile(tmp / "salida" / "dropper-recompuesto.zip") as z:
             assert [z.read(n) for n in z.namelist()] == [original]

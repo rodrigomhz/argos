@@ -301,7 +301,7 @@ def _soltados(ruta, clave, ejecutar, avisar=None, datos=b""):
     with open(ruta, "rb") as f:
         llave = (hashlib.file_digest(f, "sha256").hexdigest(), clave, ejecutar)
     if _SOLTADO_ANTES.get("llave") == llave:  # la ventana propone y luego recompone: la muestra se ejecuta una vez, no dos
-        return _SOLTADO_ANTES["piezas"], _SOLTADO_ANTES["nota"]
+        return _SOLTADO_ANTES["piezas"], _SOLTADO_ANTES["nota"], _SOLTADO_ANTES["rutas"]
     lanzar = dinamico.analizar if ejecutar == "sandbox" else vm.analizar
     aviso = (lambda fase: avisar({"fase": f"ejecutando en {MAQUINAS[ejecutar]}: {fase}"})) if avisar else None
     try:
@@ -311,8 +311,8 @@ def _soltados(ruta, clave, ejecutar, avisar=None, datos=b""):
         raise ErrorRecomposicion(f"no se pudo ejecutar en {MAQUINAS[ejecutar]}: {error}") from None
     cifrado = Path(r["resultados"]) / "soltados.zip"
     if not cifrado.is_file():
-        return [], f"; ejecutado en {MAQUINAS[ejecutar]} ({r['estado']}{': ' + r['motivo'] if r.get('motivo') else ''}), sin nada soltado que recoger"
-    piezas = []
+        return [], f"; ejecutado en {MAQUINAS[ejecutar]} ({r['estado']}{': ' + r['motivo'] if r.get('motivo') else ''}), sin nada soltado que recoger", {}
+    piezas, rutas = [], {}
     try:
         with pyzipper.AESZipFile(cifrado) as z:
             z.setpassword(CLAVE_SOLTADOS)
@@ -323,20 +323,22 @@ def _soltados(ruta, clave, ejecutar, avisar=None, datos=b""):
                 nombre = "".join(c for c in PureWindowsPath(info.filename.replace("/", "\\")).name if c.isprintable()) or "sin-nombre"
                 if contenido[:2] == b"MZ":
                     piezas.append((f"soltado-{i}-{nombre}", contenido))
+                    # La ruta en la máquina aislada, sin la unidad (la escribió la muestra: solo se enseña, recortada y sin caracteres de control)
+                    rutas[f"soltado-{i}-{nombre}"] = "".join(c for c in info.filename.replace("/", "\\") if c.isprintable())[:200]
     except (pyzipper.BadZipFile, RuntimeError, OSError, EOFError, ValueError) as error:
         raise ErrorRecomposicion(f"no se pudo leer lo que soltó en {MAQUINAS[ejecutar]}: {error}") from None
     finally:
         cifrado.unlink(missing_ok=True)
     nota = f"; ejecutado en {MAQUINAS[ejecutar]}{f' (instalador {tipo}, en silencio)' if tipo else ''}: {len(piezas)} ejecutables soltados"
-    _SOLTADO_ANTES.update(llave=llave, piezas=piezas, nota=nota)  # ponytail: solo el último, en memoria; basta para «proponer y luego recomponer»
-    return piezas, nota
+    _SOLTADO_ANTES.update(llave=llave, piezas=piezas, nota=nota, rutas=rutas)  # ponytail: solo el último, en memoria; basta para «proponer y luego recomponer»
+    return piezas, nota, rutas
 
 
 def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, ejecutar=None):
     """El informe de recomposición de una entrada, sin escribir nada. avisar({"fase": ...}), si se da, cuenta el progreso. abrir y solo_verificados: ver recomponer."""
     ruta = Path(ruta).absolute()  # para que las rutas que se imprimen y van al manifiesto no dependan de la carpeta de trabajo
     suelto = clave is None and not abrir
-    nota_envoltorio = ""
+    nota_envoltorio, rutas_soltados = "", {}
     if abrir:
         if clave is None:
             nombre_entrada, entero = ruta.name, ruta.read_bytes()
@@ -351,7 +353,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
                                     f"el zip lleva {len(contenido)} ficheros, y se abre un ejecutable cada vez")
             nombre_entrada, entero = contenido[0]
         dentro, codificados = incrustados.buscar(entero), incrustados.codificados(entero) + incrustados.cifrados(entero)
-        soltados, nota_soltados = _soltados(ruta, clave, ejecutar, avisar, entero) if ejecutar else ([], "")
+        soltados, nota_soltados, rutas_soltados = _soltados(ruta, clave, ejecutar, avisar, entero) if ejecutar else ([], "", {})
         # Un instalador (NSIS, autoextraíble de 7-Zip o WinRAR, cabinet) se abre con 7-Zip: lo que instala va comprimido y no se ve a la vista.
         # Si 7-Zip lo reconoce pero no puede abrirlo, se sigue con lo que se vea a la vista, y el motivo del envoltorio lo cuenta
         try:
@@ -416,13 +418,20 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
         raise ErrorRecomposicion("remAny se está cerrando")
     informes = _informes([(queda_como, final) for _, _, _, final, _, queda_como in decididos], sin_red)
     fichas = [_ficha(*decidido, informe) for decidido, informe in zip(decididos, informes, strict=True)]
-    # Rama B: de lo soltado, lo verificado SOLO por un catálogo de Windows es del propio Windows (lo escribe el sistema mientras corre la muestra, o es una
-    # copia suya), no un programa que llevara la muestra: un programa de otro fabricante va con su firma incrustada. Medido el 2026-11-22 en el Espacio aislado:
-    # dos DLL de Windows (ActionFXProxyStubs, AIContextProxyStub) junto al python.exe que soltó el dropper de prueba
+    for ficha in fichas:  # rama B: dónde lo escribió la muestra
+        if ejecutar and ficha["nombre"] in rutas_soltados:
+            ficha["motivo"] += f"; soltado en C:\\{rutas_soltados[ficha['nombre']]}"
+    # Rama B: de lo soltado, lo que es del propio Windows no es un programa que llevara la muestra, aunque sea íntegro: lo verificado SOLO por un catálogo de
+    # Windows (lo escribe el sistema mientras corre la muestra: 2026-11-22, dos DLL junto al python.exe del dropper de prueba) y lo firmado como «Microsoft
+    # Windows», el certificado del sistema operativo (un CoinMiner trae DLL de Windows de otra compilación para cargar las suyas en su lugar). Los programas de
+    # Microsoft que no son Windows firman como «Microsoft Corporation» y siguen saliendo
     for ficha in fichas:
-        if ejecutar and ficha["nombre"].startswith("soltado-") and ficha["verificado"] and (ficha["firma"] or {}).get("tipo") == "en un catálogo de Windows":
+        firma = ficha["firma"] or {}
+        if ejecutar and ficha["nombre"].startswith("soltado-") and ficha["verificado"] and (
+                firma.get("tipo") == "en un catálogo de Windows" or (firma.get("firmante") or "").startswith("CN=Microsoft Windows,")):
             ficha.update(decision="quitado", verificado=False, nombre_despues=None, sha256_despues=None, bytes_despues=None,
-                         motivo="componente de Windows (verificado solo por un catálogo de Windows): lo escribió el sistema o es una copia suya, no un programa de la muestra")
+                         motivo=f"componente de Windows ({'verificado solo por un catálogo de Windows' if firma.get('tipo') == 'en un catálogo de Windows' else 'firmado como «Microsoft Windows»'}): "
+                                "lo escribió el sistema o la muestra lo trae para usarlo, pero no es un programa recuperado" + ficha["motivo"][ficha["motivo"].find("; soltado en"):] * ("; soltado en" in ficha["motivo"]))
     if solo_verificados:  # lo que no se puede verificar se va, lo haya nombrado el usuario o no: lo que sale es solo lo que firmó su fabricante
         for ficha in fichas:
             if ficha["decision"] != "quitado" and not ficha["verificado"]:
