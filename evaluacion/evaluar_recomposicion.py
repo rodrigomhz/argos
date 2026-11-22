@@ -13,6 +13,8 @@ Técnicas (lo que de verdad se ve en droppers reales):
   firma-tras      el legítimo con el malware pegado tras la tabla de certificados -> recorte (sin --abrir)
   firma-relleno   el malware dentro del relleno del certificado (CVE-2013-3900)  -> recorte (sin --abrir)
   control         solo el malware, sin nada legítimo                              -> no debe salir VERIFICADO
+  zip-mixto       un zip con el legítimo, dos muestras de malware y un texto      -> se quita lo que propone remAny (--quitar) y
+                  --solo-verificados; la propuesta tiene que señalar todo el malware
 
 Éxito de un caso con legítimo: estado VERIFICADO; la salida lleva exactamente un fichero, idéntico byte a byte al legítimo; Windows da su firma por
 válida al escribirlo en el disco; y, si está en la lista de los que se pueden lanzar, el recuperado se ejecuta y responde igual que el original.
@@ -167,6 +169,14 @@ def casos(legitimos, catalogo, muestras, por_tecnica, semilla=2026):
         cadenas = ["%TEMP%", clave, f"{metodo}:" + base64.b64encode(cifrar(codificada, legit["datos"])).decode(),
                    f"{metodo}:" + base64.b64encode(cifrar(codificada, m2)).decode()]
         salida.append({"tecnica": "binder-rc4", "legitimo": legit, "malware": [sha1, sha2], "montado": m1 + metadatos(*cadenas), "abrir": True})
+    # zip-mixto (2026-11-22), también con su propio azar
+    azar = random.Random(semilla + 2)
+    for legit in azar.sample(legitimos, min(por_tecnica, len(legitimos))):
+        (sha1, m1), (sha2, m2) = azar.sample(muestras, 2)
+        miembros = [(legit["nombre"], legit["datos"]), ("actualizador.exe", m1), ("ayuda/servicio.exe", m2), ("leeme.txt", b"Gracias por instalar.\r\n")]
+        azar.shuffle(miembros)
+        salida.append({"tecnica": "zip-mixto", "legitimo": legit, "malware": [sha1, sha2], "miembros": miembros, "abrir": False,
+                       "malos": ["actualizador.exe", "ayuda/servicio.exe"]})
     return salida
 
 
@@ -197,11 +207,17 @@ def evaluar(caso, carpeta):
         entrada = tmp / "muestra.zip"
         with pyzipper.AESZipFile(entrada, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as z:
             z.setpassword(CLAVE.encode())
-            z.writestr("programa.exe", caso["montado"])
+            for nombre, datos in caso.get("miembros") or [("programa.exe", caso["montado"])]:
+                z.writestr(nombre, datos)
         fila = {"tecnica": caso["tecnica"], "legitimo": legit and {k: legit[k] for k in ("nombre", "sha256", "firmante")}, "malware": caso["malware"],
                 "valido_aqui": legit is None or legit.get("valido_aqui", True)}
+        quitar = []
         try:
-            r = recomposicion.recomponer(entrada, CLAVE, [], SIN_RED[0], abrir=caso["abrir"], solo_verificados=True)
+            if caso.get("miembros"):  # zip-mixto: lo que propone remAny es lo que se quita (como en la ventana); tiene que señalar todo el malware
+                quitar = recomposicion.propuesta(entrada, CLAVE, SIN_RED[0])["propuesta"]
+                fila["propuesta"] = quitar
+                fila["propuesta_completa"] = all(m in quitar for m in caso["malos"])
+            r = recomposicion.recomponer(entrada, CLAVE, quitar, SIN_RED[0], abrir=caso["abrir"], solo_verificados=True)
         except recomposicion.ErrorRecomposicion as error:
             fila.update(estado="ERROR", detalle=str(error), exito=legit is None, segundos=round(time.monotonic() - inicio, 1))
             return fila
@@ -237,7 +253,8 @@ def evaluar(caso, carpeta):
                     argumentos = LANZABLES[legit["nombre"].lower()]
                     # Mismo código de salida que el original: las de System32 sacan su texto de los .mui de Windows y una copia fuera de allí no los ve
                     fila["funciona"] = lanzar(recuperado, argumentos)[0] == lanzar(legit["ruta"], argumentos)[0] is not None
-            fila["exito"] = r["estado"] == "VERIFICADO" and fila["identico"] and fila["firma_valida"] and fila["sin_malware"] and fila["funciona"] is not False
+            fila["exito"] = (r["estado"] == "VERIFICADO" and fila["identico"] and fila["firma_valida"] and fila["sin_malware"] and fila["funciona"] is not False
+                            and fila.get("propuesta_completa", True))
             if not fila["exito"]:
                 fila["detalle"] = " | ".join(f"{c['nombre']}: {c['decision']} ({c['motivo'][:160]}) firma={c['firma'] and c['firma']['estado']}" for c in r["componentes"])
     fila["segundos"] = round(time.monotonic() - inicio, 1)
