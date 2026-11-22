@@ -58,6 +58,13 @@ PLANTILLA = "plantilla remota"
 VACIOS = {".rtf": b"{\\rtf1}", ".htm": b"<html></html>", ".html": b"<html></html>", ".xhtml": b"<html></html>", ".mht": b"<html></html>", ".mhtml": b"<html></html>",
           ".txt": b""}
 PLANTILLA_XML = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?attachedTemplate\b[^>]*/>")
+FUERA = "contenido de fuera que se carga solo"
+ACTIVEX = "controles ActiveX"
+# Lo de fuera que se carga solo (vínculos externos de Excel, marcos, OLE vinculado) no se borra (las fórmulas y el texto lo nombran): su dirección pasa a ser
+# una ruta local que no existe, así Office ya no va a la red. Un ActiveX pasa a tener el classid nulo (no se crea ningún control) y su binario, vacío
+DESVIADO = "remany-quitado"
+CLASSID = re.compile(rb'((?:[A-Za-z_][\w.-]*:)?classid\s*=\s*["\'])\{[^"\'}]*\}(["\'])', re.I)
+CLASSID_NULO = b"{00000000-0000-0000-0000-000000000000}"
 
 
 def _ole_vacio():
@@ -177,8 +184,8 @@ def _inventario(paquete):
         for r in relaciones:
             tramo, destino = _tramo(r.get("Type", "")), _destino(origen, r)
             if destino is None:
-                if tramo != "hyperlink":  # un enlace que el usuario pulsa es contenido; lo demás de fuera se carga solo al abrir
-                    clase = PLANTILLA if tramo == "attachedtemplate" else "contenido de fuera que se carga solo"
+                if tramo != "hyperlink" and r.get("Target", "") != DESVIADO:  # un enlace que se pulsa es contenido; lo demás de fuera se carga solo al abrir
+                    clase = PLANTILLA if tramo == "attachedtemplate" else FUERA
                     queda.setdefault(clase, set()).add(r.get("Target", "")[:80])
                 continue
             if destino not in existentes:
@@ -211,7 +218,16 @@ def _sin_macros(paquete, nombre):
     neutros.update({c: VACIOS[PurePosixPath(c).suffix.lower()] for c in queda.get(ALTCHUNK, ()) if PurePosixPath(c).suffix.lower() in VACIOS})
     plantillas = {(clave, r.get("Id")): (origen, r.get("Target", "")) for clave, (origen, relaciones) in paquete["rels"].items() for r in relaciones
                   if _tramo(r.get("Type", "")) == "attachedtemplate" and _destino(origen, r) is None}
-    if not macros and not neutros and not plantillas:
+    externas = {(clave, r.get("Id")): r.get("Target", "") for clave, (origen, relaciones) in paquete["rels"].items() for r in relaciones
+                if _destino(origen, r) is None and _tramo(r.get("Type", "")) not in ("hyperlink", "attachedtemplate") and r.get("Target", "") != DESVIADO}
+    contenido = dict(zip(paquete["claves"], (datos_parte for _, datos_parte in paquete["partes"])))
+    for c in queda.get(ACTIVEX, ()):
+        if c in contenido:  # solo cuenta como desactivado si de verdad cambia (un .xml sin classid se queda y se dice)
+            nuevo = OLE_VACIO if contenido[c][:8] == OLE_VACIO[:8] else CLASSID.sub(rb"\1" + CLASSID_NULO + rb"\2", contenido[c])
+            if nuevo != contenido[c]:
+                neutros[c] = nuevo
+    neutros = {c: v for c, v in neutros.items() if contenido.get(c) != v}  # lo ya vacío (un documento que remAny ya desarmó) no se vuelve a tocar
+    if not macros and not neutros and not plantillas and not externas:
         return None, nombre, "documento de Office sin macros; " + _texto_queda(queda)
     if macros and any(tipo.lower() in COMPLEMENTOS for _, _, tipo in paquete["tipos"]):
         raise ValueError("es un complemento, que solo sirve por sus macros (en un zip se quita entero con --quitar)")
@@ -243,13 +259,13 @@ def _sin_macros(paquete, nombre):
             fuera.add(clave)  # el .rels de una parte que se va
             continue
         se_quedan = [r for r in relaciones if _destino(origen, r) not in fuera and _tramo(r.get("Type", "")) not in MACROS_REL and (clave, r.get("Id")) not in plantillas]
-        if len(se_quedan) != len(relaciones):
+        se_quedan = [{**r, "Target": DESVIADO} if (clave, r.get("Id")) in externas else r for r in se_quedan]
+        if len(se_quedan) != len(relaciones) or any((clave, r.get("Id")) in externas for r in relaciones):
             # Solo los cuatro atributos que define el formato: lo demás no es de una relación
             nuevos[clave] = (CABECERA + f'<Relationships xmlns="{NS_RELS}">' + "".join(
                 "<Relationship" + "".join(f" {a}={quoteattr(r[a])}" for a in ("Id", "Type", "Target", "TargetMode") if a in r) + "/>" for r in se_quedan
             ) + "</Relationships>").encode()
 
-    contenido = dict(zip(paquete["claves"], (datos_parte for _, datos_parte in paquete["partes"])))
     for origen, _ in plantillas.values():  # el elemento que nombraba la relación quitada (word/settings.xml): sin él no queda nada apuntando a ella
         if origen in contenido and origen not in fuera:
             nuevos[origen] = PLANTILLA_XML.sub(b"", nuevos.get(origen, contenido[origen]))
@@ -268,7 +284,9 @@ def _sin_macros(paquete, nombre):
     if comprobado is None or _inventario(comprobado)[0] or any(tipo.lower() in SIN_MACROS for _, _, tipo in comprobado["tipos"]):
         raise ValueError("tras quitar las macros todavía se veía alguna")
     final_partes = dict(zip(comprobado["claves"], (d for _, d in comprobado["partes"])))
-    if plantillas and PLANTILLA in _inventario(comprobado)[1] or any(final_partes.get(c) != v for c, v in neutros.items() if c not in fuera):
+    queda_final = _inventario(comprobado)[1]
+    if (plantillas and PLANTILLA in queda_final or externas and FUERA in queda_final
+            or any(final_partes.get(c) != v for c, v in neutros.items() if c not in fuera)):
         raise ValueError("tras neutralizarlo todavía se veía contenido activo")
 
     quitadas = [nombre_parte for (nombre_parte, _), clave in zip(paquete["partes"], paquete["claves"]) if clave in macros]
@@ -280,23 +298,179 @@ def _sin_macros(paquete, nombre):
     hecho = [f"macros VBA fuera ({_nombrar(quitadas)}; {pesan} bytes)"] if macros else []
     vaciados_ole = [c for c in neutros if c in queda.get(OLE, ()) and c not in fuera]
     vaciados_chunk = [c for c in neutros if c in queda.get(ALTCHUNK, ()) and c not in fuera]
+    controles = [c for c in neutros if c in queda.get(ACTIVEX, ()) and c not in fuera]
     if vaciados_ole:
         hecho.append(f"objetos OLE vaciados ({_nombrar(vaciados_ole)})")
     if vaciados_chunk:
         hecho.append(f"documentos importados al abrir vaciados ({_nombrar(vaciados_chunk)})")
     if plantillas:
         hecho.append(f"plantilla remota quitada ({_nombrar(t for _, t in plantillas.values())})")
-    resto = {clase: q for clase, q in queda.items() if clase not in (OLE, PLANTILLA) and not (clase == ALTCHUNK and set(q) <= set(neutros))}
+    if controles:
+        hecho.append(f"controles ActiveX desactivados ({_nombrar(controles)})")
+    if externas:
+        hecho.append(f"contenido de fuera desviado a una ruta local que no existe ({_nombrar(externas.values())})")
+    resto = {clase: q for clase, q in queda.items() if clase not in (OLE, PLANTILLA, FUERA) and not (clase in (ALTCHUNK, ACTIVEX) and set(q) <= set(neutros))}
+    if ACTIVEX in resto:  # lo que sí se desactivó ya está dicho arriba: aquí solo lo que queda
+        definiciones = [c for c in queda[ACTIVEX] if c.endswith(".xml")]
+        if definiciones and all(c in neutros for c in definiciones):
+            del resto[ACTIVEX]  # con la clase anulada en todas sus definiciones no se crea ningún control: lo que quede son sus datos guardados, inertes
+        else:
+            resto[ACTIVEX] = [c for c in resto[ACTIVEX] if c not in neutros]
     return resultado, final, "; ".join(hecho) + "; " + _texto_queda(resto)
+
+
+# Documentos antiguos (.doc, .xls, .ppt): un fichero compuesto de OLE, un sistema de ficheros en miniatura (almacenes y flujos repartidos en sectores). No se rehace
+# (un error ahí rompe el documento): los flujos de las macros y de los objetos incrustados se rellenan de ceros en sus mismos sectores. Office no puede cargar un
+# proyecto VBA vacío y abre el documento sin macros; un objeto incrustado vacío (CVE-2017-0199: un vínculo OLE a una dirección, en los .xls del banco) ya no lleva
+# a ningún sitio. Banco del 2026-11-22: 21 documentos antiguos de MalwareBazaar, todos con macros VBA
+CFB = bytes.fromhex("d0cf11e0a1b11ae1")
+ALMACENES_MACROS = {"macros", "vba", "_vba_project_cur"}  # Word guarda el proyecto en «Macros», Excel en «_VBA_PROJECT_CUR»; dentro, siempre «VBA»
+ALMACENES_OBJETOS = ("objectpool", "mbd")  # Word: «ObjectPool»; Excel: un almacén «MBD...» por objeto
+FIN_CADENA = 0xFFFFFFFA  # de aquí para arriba, marcas (fin de cadena, sector libre, sector de la FAT...)
+
+
+class _Compuesto:
+    """Lector mínimo de un fichero compuesto de OLE (versiones 3 y 4): la FAT, la MiniFAT, el miniflujo y el árbol del directorio. ValueError si está roto."""
+
+    def __init__(self, datos):
+        self.d = datos
+        if datos[:8] != CFB or len(datos) < 512:
+            raise ValueError("no es un fichero compuesto")
+        self.tam = 1 << struct.unpack_from("<H", datos, 0x1E)[0]
+        self.mini = 1 << struct.unpack_from("<H", datos, 0x20)[0]
+        if self.tam not in (512, 4096) or self.mini != 64:
+            raise ValueError("tamaño de sector raro")
+        n_fat, primer_dir = struct.unpack_from("<II", datos, 0x2C)
+        self.corte, primer_minifat, n_minifat, primer_difat, n_difat = struct.unpack_from("<IIIII", datos, 0x38)
+        difat = list(struct.unpack_from("<109I", datos, 0x4C))
+        vistos = set()
+        while primer_difat < FIN_CADENA and n_difat:
+            if primer_difat in vistos:
+                raise ValueError("DIFAT en bucle")
+            vistos.add(primer_difat)
+            valores = struct.unpack_from(f"<{self.tam // 4}I", self._sector(primer_difat))
+            difat += valores[:-1]
+            primer_difat, n_difat = valores[-1], n_difat - 1
+        self.fat = []
+        for sector in difat[:n_fat]:
+            if sector >= FIN_CADENA:
+                break
+            self.fat += struct.unpack_from(f"<{self.tam // 4}I", self._sector(sector))
+        self.minifat = []
+        for sector in self._cadena(primer_minifat):
+            self.minifat += struct.unpack_from(f"<{self.tam // 4}I", self._sector(sector))
+        self.entradas = []  # (nombre, tipo, izquierda, derecha, hijo, inicio, tamaño)
+        for sector in self._cadena(primer_dir):
+            bloque = self._sector(sector)
+            for i in range(0, self.tam, 128):
+                e = bloque[i:i + 128]
+                largo = min(struct.unpack_from("<H", e, 64)[0], 64)
+                nombre = e[:max(0, largo - 2)].decode("utf-16-le", "replace")
+                izquierda, derecha, hijo = struct.unpack_from("<III", e, 68)
+                inicio, tamano = struct.unpack_from("<IQ", e, 116)
+                self.entradas.append((nombre, e[66], izquierda, derecha, hijo, inicio, tamano if self.tam == 4096 else tamano & 0xFFFFFFFF))
+        if not self.entradas or self.entradas[0][1] != 5:
+            raise ValueError("sin raíz")
+        self.miniflujo = self._cadena(self.entradas[0][5])
+
+    def _sector(self, n):
+        inicio = (n + 1) * self.tam
+        if inicio + self.tam > len(self.d):
+            raise ValueError("sector fuera del fichero")
+        return self.d[inicio:inicio + self.tam]
+
+    def _cadena(self, primero, tabla=None):
+        tabla = self.fat if tabla is None else tabla
+        cadena, vistos = [], set()
+        while primero < FIN_CADENA:
+            if primero in vistos or primero >= len(tabla):
+                raise ValueError("cadena de sectores rota o en bucle")
+            vistos.add(primero)
+            cadena.append(primero)
+            primero = tabla[primero]
+        return cadena
+
+    def hijos(self, indice):
+        """Los índices de las entradas que cuelgan de un almacén (su árbol rojo-negro, recorrido entero)."""
+        encontrados, pendientes, vistos = [], [self.entradas[indice][4]], set()
+        while pendientes:
+            i = pendientes.pop()
+            if i >= len(self.entradas) or i in vistos:  # 0xFFFFFFFF: sin hijo
+                continue
+            vistos.add(i)
+            encontrados.append(i)
+            pendientes += [self.entradas[i][2], self.entradas[i][3]]
+        return encontrados
+
+    def flujos_bajo(self, indice):
+        """Los flujos que cuelgan, a cualquier profundidad, de la entrada `indice`."""
+        flujos, pendientes = [], [indice]
+        while pendientes:
+            for h in self.hijos(pendientes.pop()):
+                (flujos if self.entradas[h][1] == 2 else pendientes).append(h)
+        return flujos
+
+    def tramos(self, indice):
+        """[(inicio, fin)] en el fichero de los bytes de un flujo (de sus sectores o, si es pequeño, de los del miniflujo)."""
+        _, _, _, _, _, inicio, tamano = self.entradas[indice]
+        tramos, falta = [], tamano
+        if tamano < self.corte:
+            for m in self._cadena(inicio, self.minifat):
+                desde = m * self.mini
+                sector = self.miniflujo[desde // self.tam]
+                ini = (sector + 1) * self.tam + desde % self.tam
+                tramos.append((ini, ini + min(self.mini, falta)))
+                falta -= self.mini
+        else:
+            for sector in self._cadena(inicio):
+                ini = (sector + 1) * self.tam
+                tramos.append((ini, ini + min(self.tam, falta)))
+                falta -= self.tam
+        return [(a, b) for a, b in tramos if b > a]
+
+
+def _ole_desarmar(datos, nombre):
+    """(bytes con las macros y los objetos vaciados | None, nombre, motivo) de un fichero compuesto de OLE."""
+    try:
+        c = _Compuesto(datos)
+        objetivos = {}  # índice del almacén -> clase
+        for i, (n, tipo, *_resto) in enumerate(c.entradas):
+            bajo = n.lower()
+            if tipo == 1 and bajo in ALMACENES_MACROS:
+                objetivos[i] = "macros VBA"
+            elif tipo == 1 and bajo.startswith(ALMACENES_OBJETOS):
+                objetivos[i] = "objetos incrustados"
+        vaciar = {}  # índice del flujo -> clase
+        for i, clase in objetivos.items():
+            for f in c.flujos_bajo(i):
+                vaciar.setdefault(f, clase)
+        if not vaciar:
+            return None, nombre, "fichero compuesto de OLE (un documento de Office antiguo, cifrado, o un .msi) sin macros ni objetos incrustados que remAny sepa vaciar"
+        nuevo = bytearray(datos)
+        for f in vaciar:
+            for a, b in c.tramos(f):
+                nuevo[a:b] = bytes(b - a)
+        resultado = bytes(nuevo)
+        comprobado = _Compuesto(resultado)  # segunda pasada: sigue siendo un fichero compuesto legible y lo vaciado está a ceros
+        if len(comprobado.entradas) != len(c.entradas) or any(any(resultado[a:b].strip(b"\0") for a, b in comprobado.tramos(f)) for f in vaciar):
+            raise ValueError("tras vaciarlo no quedaba como debía")
+    except (ValueError, struct.error, IndexError) as motivo:
+        return None, nombre, f"fichero compuesto de OLE que no se puede desarmar: {motivo}"
+    hecho = []
+    for clase in ("macros VBA", "objetos incrustados"):
+        flujos = [c.entradas[f][0] for f, k in vaciar.items() if k == clase]
+        if flujos:
+            pesan = sum(c.entradas[f][6] for f, k in vaciar.items() if k == clase)
+            hecho.append(f"{clase} vaciados en su sitio ({len(flujos)} flujos, {pesan} bytes a ceros: {_nombrar(n.replace(chr(1), '').replace(chr(5), '') for n in flujos)})")
+    return resultado, nombre, "documento antiguo: " + "; ".join(hecho) + "; sin mirar todavía: macros de Excel 4.0 en la hoja y los campos del texto"
 
 
 def desarmar(datos, nombre):
     """None si `datos` no es un documento de Office. Si lo es: (bytes desarmados, nombre que le toca, motivo), o (None, nombre, motivo) si no hay nada que
-    quitar o no se puede hacer con garantías. Quita las macros VBA y la plantilla remota y vacía los objetos OLE y los documentos importados al abrir;
-    el resto del contenido activo que ve (ActiveX, Excel 4.0, vínculos externos) lo cuenta en el motivo."""
-    if datos[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-        # ponytail: el formato de antes (.doc, .xls, .ppt, y también un documento moderno con contraseña o un .msi) es otro contenedor; mejorar: leerlo y quitar sus macros
-        return None, nombre, "fichero compuesto de OLE (un documento de Office antiguo o con contraseña, un .msi...): remAny todavía no sabe mirar dentro"
+    quitar o no se puede hacer con garantías. Quita las macros VBA y la plantilla remota, vacía los objetos OLE y los documentos importados al abrir,
+    desactiva los ActiveX y desvía lo de fuera que se carga solo; lo que aún no sabe quitar (Excel 4.0) lo cuenta en el motivo."""
+    if datos[:8] == CFB:
+        return _ole_desarmar(datos, nombre)
     try:
         paquete = _paquete(datos)
         return None if paquete is None else _sin_macros(paquete, nombre)

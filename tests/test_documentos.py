@@ -74,9 +74,10 @@ with pyzipper.AESZipFile(cifrado, "w", encryption=pyzipper.WZ_AES) as z:  # un z
         z.writestr(nombre, datos)
 assert documentos.desarmar(cifrado.getvalue(), "x.docm") is None
 
-# ...salvo el contenedor de antes (.doc, .xls, un documento con contraseña, un .msi): se reconoce por sus primeros bytes y se dice que no se mira dentro
+# ...salvo el contenedor de antes (.doc, .xls, un documento con contraseña, un .msi): se reconoce por sus primeros bytes; uno roto no se toca y se dice
+# (los de verdad, en el apartado 9)
 antiguo = documentos.desarmar(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 504, "informe.doc")
-assert antiguo[:2] == (None, "informe.doc") and "todavía no sabe mirar dentro" in antiguo[2], antiguo
+assert antiguo[:2] == (None, "informe.doc") and "fichero compuesto de OLE que no se puede desarmar" in antiguo[2], antiguo
 
 # 2. Un documento sin macros se queda como está, y lo dice
 assert documentos.desarmar(docx, "carta.docx") == (None, "carta.docx", "documento de Office sin macros; " + documentos.SIN_MIRAR)
@@ -183,7 +184,7 @@ finally:
 OLE = "application/vnd.openxmlformats-officedocument.oleObject"
 activo = {
     "word/embeddings/oleObject1.bin": b"OLE",
-    "word/activeX/activeX1.xml": b"<x/>",
+    "word/activeX/activeX1.xml": b'<ax:ocx xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" ax:classid="{8856F961-340A-11D0-A96B-00C04FD705A2}"/>',
     "word/settings.xml": b"<w:settings xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' xmlns:r='x'><w:attachedTemplate r:id='rId1'/></w:settings>",
     "word/_rels/settings.xml.rels": rels(("rId1", R + "attachedTemplate", "http://203.0.113.9/plantilla.dotm", "External")),
     "word/_rels/document.xml.rels": rels(*ENLACES, ("rId3", M + "vbaProject", "vbaProject.bin"), ("rId4", R + "oleObject", "embeddings/oleObject1.bin"),
@@ -192,14 +193,21 @@ activo = {
 }
 limpio, _, motivo = documentos.desarmar(variante(dict(activo)), "x.docm")
 assert limpio is not None, motivo
-for dicho in ("objetos OLE vaciados (word/embeddings/oleobject1.bin)", "plantilla remota quitada (http://203.0.113.9/plantilla.dotm)", "queda contenido activo que remAny aún no quita",
-              "controles ActiveX (word/activex/activex1.xml)", "contenido de fuera que se carga solo (\\\\203.0.113.9\\recurso\\marco.htm)", documentos.SIN_MIRAR):
+for dicho in ("objetos OLE vaciados (word/embeddings/oleobject1.bin)", "plantilla remota quitada (http://203.0.113.9/plantilla.dotm)",
+              "controles ActiveX desactivados (word/activex/activex1.xml)", "contenido de fuera desviado a una ruta local que no existe (\\\\203.0.113.9\\recurso\\marco.htm)",
+              documentos.SIN_MIRAR):
     assert dicho in motivo, (dicho, motivo)
+assert "queda contenido activo" not in motivo, motivo  # todo lo de este documento se sabe neutralizar
 assert "example.com" not in motivo and "macros de Excel" not in motivo and "objetos OLE incrustados (" not in motivo, motivo
 dentro = abrir(limpio)
 assert dentro["word/embeddings/oleObject1.bin"] == documentos.OLE_VACIO and b"oleObject" in dentro["word/_rels/document.xml.rels"], "el objeto se queda, vacío y con su relación"
 assert b"attachedTemplate" not in dentro["word/_rels/settings.xml.rels"] and b"attachedTemplate" not in dentro["word/settings.xml"], "la plantilla remota, fuera del todo"
-assert b"activeX1.xml" in dentro["word/_rels/document.xml.rels"], "lo que no se sabe quitar se queda entero, con sus relaciones"
+assert b"activeX1.xml" in dentro["word/_rels/document.xml.rels"] and b"{00000000-0000-0000-0000-000000000000}" in dentro["word/activeX/activeX1.xml"], "el control se queda, sin clase"
+assert b'Target="remany-quitado"' in dentro["word/_rels/document.xml.rels"] and b"203.0.113.9" not in dentro["word/_rels/document.xml.rels"], "lo de fuera, desviado"
+assert documentos.desarmar(limpio, "x.docx")[0] is None, "lo neutralizado ya no se vuelve a tocar"
+# Un ActiveX sin classid no se puede desactivar así: se queda y se cuenta
+sin_clase = variante({**activo, "word/activeX/activeX1.xml": b"<x/>"})
+assert "queda contenido activo que remAny aún no quita: controles ActiveX (word/activex/activex1.xml)" in documentos.desarmar(sin_clase, "x.docm")[2]
 # Sin macros: el objeto OLE también se vacía (el exploit del editor de ecuaciones, CVE-2017-11882, va así) y el documento no cambia de nombre
 sin_macros_con_ole = empaquetar([("[Content_Types].xml", tipos(DOCX, f'<Default Extension="bin" ContentType="{OLE}"/>')), RAIZ, ("word/document.xml", TEXTO), ("word/embeddings/a.bin", b"OLE")])
 vaciado, nombre_ole, motivo_ole = documentos.desarmar(sin_macros_con_ole, "x.docx")
@@ -236,5 +244,73 @@ assert "word/media/image1.png" in sin_rastro(comun)
 # ...y lo que solo cuelga del proyecto se va con él, sea lo que sea
 solo_suya = variante({"word/_rels/vbaProject.bin.rels": rels(("rId1", R + "image", "media/oculta.png")), "word/media/oculta.png": b"solo la usan las macros"})
 assert "word/media/oculta.png" not in sin_rastro(solo_suya)
+
+
+# 9. Documentos antiguos (ficheros compuestos de OLE: .doc, .xls). Uno mínimo escrito aquí: el texto (WordDocument), y las macros en Macros/VBA, una pequeña
+# (va en el miniflujo) y otra grande (en sectores normales), y un objeto incrustado en ObjectPool. Se vacían en su sitio y el texto no se toca
+import struct
+
+
+def compuesto(raiz_hijos, almacenes):
+    """Un fichero compuesto v3. raiz_hijos: [nombre]; almacenes: {nombre: [hijos]}; los que no son almacén son flujos con contenido en FLUJOS."""
+    nombres = ["Root Entry"] + [n for n in FLUJOS_Y_ALMACENES]
+    indice = {n: i for i, n in enumerate(nombres)}
+
+    def enlazar(hijos):  # los hermanos, en lista: cada uno a la derecha del anterior
+        for a, b in zip(hijos, hijos[1:]):
+            derecha[indice[a]] = indice[b]
+        return indice[hijos[0]] if hijos else 0xFFFFFFFF
+    derecha = {}
+    hijo = {0: enlazar(raiz_hijos)}
+    for almacen, hijos in almacenes.items():
+        hijo[indice[almacen]] = enlazar(hijos)
+    pequenos = [n for n in nombres[1:] if n in FLUJOS and len(FLUJOS[n]) < 4096]
+    grandes = [n for n in nombres[1:] if n in FLUJOS and len(FLUJOS[n]) >= 4096]
+    mini, minifat, inicio_mini = b"", [], {}
+    for n in pequenos:
+        trozos = -(-len(FLUJOS[n]) // 64)
+        inicio_mini[n] = len(minifat)
+        minifat += [len(minifat) + k + 1 for k in range(trozos - 1)] + [0xFFFFFFFE]
+        mini += FLUJOS[n].ljust(trozos * 64, b"\0")
+    sectores_dir = -(-len(nombres) // 4)
+    sectores_mini = -(-len(mini) // 512)
+    primero = 1 + sectores_dir + 1  # FAT, directorio, MiniFAT
+    fat = [0xFFFFFFFD] + [1 + k + 1 for k in range(sectores_dir - 1)] + [0xFFFFFFFE] + [0xFFFFFFFE]
+    fat += [primero + k + 1 for k in range(sectores_mini - 1)] + [0xFFFFFFFE]
+    inicio_grande, cuerpo_grande = {}, b""
+    for n in grandes:
+        trozos = -(-len(FLUJOS[n]) // 512)
+        inicio_grande[n] = len(fat)
+        fat += [len(fat) + k + 1 for k in range(trozos - 1)] + [0xFFFFFFFE]
+        cuerpo_grande += FLUJOS[n].ljust(trozos * 512, b"\0")
+    fat = fat + [0xFFFFFFFF] * (128 - len(fat))
+    entradas = b""
+    for i, n in enumerate(nombres):
+        tipo = 5 if i == 0 else (1 if n in almacenes else 2)
+        inicio, tam = (primero, len(mini)) if i == 0 else (inicio_mini[n], len(FLUJOS[n])) if n in pequenos else (inicio_grande[n], len(FLUJOS[n])) if n in grandes else (0, 0)
+        nom = n.encode("utf-16-le") + b"\0\0"
+        entradas += nom.ljust(64, b"\0") + struct.pack("<HBBIII", len(nom), tipo, 1, 0xFFFFFFFF, derecha.get(i, 0xFFFFFFFF), hijo.get(i, 0xFFFFFFFF)) + b"\0" * 36 + struct.pack("<IQ", inicio, tam)
+    entradas = entradas.ljust(sectores_dir * 512, b"\0")
+    cabecera = (documentos.CFB + b"\0" * 16 + struct.pack("<HHHHH", 0x3E, 3, 0xFFFE, 9, 6) + b"\0" * 6
+                + struct.pack("<IIIIIIIII", 0, 1, 1, 0, 4096, 1 + sectores_dir, 1, 0xFFFFFFFE, 0) + struct.pack("<I", 0) + struct.pack("<I", 0xFFFFFFFF) * 108)
+    return (cabecera + struct.pack("<128I", *fat) + entradas + struct.pack("<128I", *(minifat + [0xFFFFFFFF] * (128 - len(minifat))))
+            + mini.ljust(sectores_mini * 512, b"\0") + cuerpo_grande)
+
+
+FLUJOS = {"WordDocument": b"el texto del documento" * 10, "dir": b"proyecto VBA" * 20, "Modulo1": b"Sub AutoOpen() malo " * 300, "\x01Ole": b"vinculo a http://203.0.113.9/x"}
+FLUJOS_Y_ALMACENES = ["WordDocument", "Macros", "VBA", "dir", "Modulo1", "ObjectPool", "_123", "\x01Ole"]
+viejo = compuesto(["WordDocument", "Macros", "ObjectPool"], {"Macros": ["VBA"], "VBA": ["dir", "Modulo1"], "ObjectPool": ["_123"], "_123": ["\x01Ole"]})
+vaciado, nombre_viejo, motivo_viejo = documentos.desarmar(viejo, "carta.doc")
+assert nombre_viejo == "carta.doc" and len(vaciado) == len(viejo), motivo_viejo
+assert motivo_viejo.startswith("documento antiguo: macros VBA vaciados en su sitio (2 flujos, ") and "objetos incrustados vaciados en su sitio (1 flujos" in motivo_viejo, motivo_viejo
+c = documentos._Compuesto(vaciado)
+contenido_de = lambda nombre: b"".join(vaciado[a:b] for a, b in c.tramos(next(i for i, e in enumerate(c.entradas) if e[0] == nombre)))
+assert contenido_de("WordDocument") == FLUJOS["WordDocument"], "el texto no se toca"
+assert not contenido_de("dir").strip(b"\0") and not contenido_de("Modulo1").strip(b"\0") and not contenido_de("\x01Ole").strip(b"\0"), "macros y objeto, a ceros"
+assert b"AutoOpen" not in vaciado and b"203.0.113.9" not in vaciado and FLUJOS["WordDocument"] in vaciado
+# Sin macros ni objetos (un .msi, un documento cifrado): no se toca; roto: no se toca y se dice
+assert documentos.desarmar(compuesto(["WordDocument"], {}), "x.doc")[0] is None
+roto = documentos.desarmar(documentos.CFB + b"\0" * 100, "x.doc")
+assert roto[0] is None and "no se puede desarmar" in roto[2], roto
 
 print("OK")
