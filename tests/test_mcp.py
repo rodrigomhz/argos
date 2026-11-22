@@ -80,4 +80,11 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
     assert r["result"]["isError"] is True and "contraseña incorrecta" in texto(r)
     assert "ejecutar" not in json.dumps(mcp.HERRAMIENTAS)  # lanzar la muestra no se ofrece al agente
 
+    # El prompt de la rama B: el procedimiento, con la ruta; y los errores
+    assert "prompts" in inicio["result"]["capabilities"]
+    assert [p["name"] for p in mcp.responder(mensaje(13, "prompts/list"))["result"]["prompts"]] == ["reconstruir"]
+    texto_b = mcp.responder(mensaje(14, "prompts/get", {"name": "reconstruir", "arguments": {"ruta": "muestra.zip"}}))["result"]["messages"][0]["content"]["text"]
+    assert "muestra.zip" in texto_b and "SIN VERIFICAR" in texto_b and "remany compara" in texto_b and "no la lances tú" in texto_b, texto_b
+    assert mcp.responder(mensaje(15, "prompts/get", {"name": "reconstruir", "arguments": {}}))["error"]["code"] == -32602
+
 print("OK: MCP initialize, ping, tools/list, identifica, estatico, recomposicion y errores")
