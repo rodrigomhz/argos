@@ -54,6 +54,15 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
     assert sin_ruta["result"]["isError"] is True
     assert "ruta" in texto(sin_ruta)
 
+    # 2026-11-23: una ruta de red no se abre (Windows le daría a ese servidor el usuario y una huella de la contraseña): ni en el análisis ni en la recomposición,
+    # y sin llegar a llamar a nada
+    with mock.patch.object(mcp.analisis, "informes", side_effect=AssertionError("no debía llamarse")), \
+            mock.patch.object(mcp.recomposicion, "propuesta", side_effect=AssertionError("no debía llamarse")):
+        for herramienta in ("identifica", "estatico", "recomposicion"):
+            for red in ("\\\\203.0.113.9\\c$\\a.exe", "//203.0.113.9/c/a.exe", "\\\\?\\UNC\\203.0.113.9\\c\\a.exe"):
+                r = mcp.responder(mensaje(70, "tools/call", {"name": herramienta, "arguments": {"ruta": red}}))
+                assert r["result"]["isError"] is True and "no una ruta de red" in texto(r), (herramienta, red, r)
+
     desconocida = mcp.responder(mensaje(8, "tools/call", {"name": "no-existe", "arguments": {}}))
     assert desconocida["result"]["isError"] is True
     assert "desconocida" in texto(desconocida)

@@ -133,10 +133,19 @@ def _fallo(mensaje):
     return {"content": [{"type": "text", "text": mensaje}], "isError": True}
 
 
-def _analizar(argumentos, secciones, partes=None):
+def _ruta(argumentos):
+    """La «ruta» que pide el agente, si es un fichero de este equipo. ValueError si falta o es de red (\\\\servidor\\..., también con / o \\\\?\\UNC\\...): abrirla haría que
+    Windows se conectase a ese servidor y le diese el usuario y una huella de su contraseña (NTLM), y el agente pudo leer esa ruta en el texto de una muestra (2026-11-23)."""
     ruta = argumentos.get("ruta")
     if not isinstance(ruta, str) or not ruta:
         raise ValueError("falta «ruta»")
+    if ruta.replace("/", "\\").startswith("\\\\"):
+        raise ValueError("«ruta» tiene que ser un fichero de este equipo, no una ruta de red (\\\\servidor\\...)")
+    return ruta
+
+
+def _analizar(argumentos, secciones, partes=None):
+    ruta = _ruta(argumentos)
     clave = argumentos.get("clave")
     if clave is not None and not isinstance(clave, str):
         raise ValueError("«clave» debe ser texto")
@@ -150,9 +159,7 @@ def _analizar(argumentos, secciones, partes=None):
 
 def _recomposicion(argumentos):
     """La propuesta de recomposición, sin escribir nada; la ejecución en una máquina aislada (--ejecutar) no se ofrece aquí: lanzar la muestra lo pide el usuario."""
-    ruta, clave = argumentos.get("ruta"), argumentos.get("clave") or None
-    if not isinstance(ruta, str) or not ruta:
-        raise ValueError("falta «ruta»")
+    ruta, clave = _ruta(argumentos), argumentos.get("clave") or None
     if clave is not None and not isinstance(clave, str):
         raise ValueError("«clave» debe ser texto")
     try:
