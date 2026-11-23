@@ -105,6 +105,10 @@
   .requisito-falta { color: #a4262c; }
   .requisito-opcional { color: #6b6b6b; }
   .cuerpo.modo-info #zona > fieldset, .cuerpo.modo-info #actualizacion { display: none; } /* la pestaña Info no es de ningún fichero */
+  .cuerpo.modo-recomponer #enlace { display: none; } /* un enlace se comprueba, no se recompone */
+  #enlace-valor { flex: 1; min-width: 16em; }
+  #enlace-resultado:empty { display: none; }
+  #enlace-resultado > p { margin: 4px 0; }
   #info { display: flex; flex-direction: column; gap: 10px; }
   #info[hidden] { display: none; }
   .info-lista { margin: 4px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
@@ -548,6 +552,17 @@
           </div>
           <p id="sin-espacio" class="apagado" hidden></p>
         </fieldset>
+        <!-- Comprobar un enlace (2026-11-23): no es un fichero, así que no pasa por «Fichero elegido»; solo en la pestaña Analizar (en Recomponer e Info se tapa) -->
+        <fieldset id="enlace">
+          <legend>¿Es un enlace?</legend>
+          <div class="acciones">
+            <label for="enlace-valor">Pega un enlace, un dominio o una IP:</label>
+            <input id="enlace-valor" type="text" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="ejemplo.com/factura, el de un correo...">
+            <div class="botones"><button id="enlace-comprobar" type="button" disabled>Comprobar</button></div>
+          </div>
+          <p class="apagado">El enlace no se abre. Se busca en las listas de URLhaus y ThreatFox de este equipo y se pregunta a URLhaus, ThreatFox y VirusTotal solo por su dominio o su IP, nunca por el resto del enlace (con «Sin red» marcado, solo las listas).</p>
+          <div id="enlace-resultado" aria-live="polite"></div>
+        </fieldset>
         <fieldset id="elegido" hidden>
           <legend>Fichero elegido</legend>
           <p><strong id="nombre"></strong> <span id="tamano"></span></p>
@@ -619,6 +634,7 @@
             <li><strong>Pulsa «Analizar»</strong>. Primero se mira el fichero sin ejecutarlo; después se ejecuta en una máquina aislada, nunca en tu equipo. Junto al botón tienes el tiempo aproximado.</li>
             <li><strong>Lee el veredicto</strong> y su «Qué hacer». Cada regla enseña la prueba que la disparó.</li>
             <li><strong>Si quieres salvar algo</strong> (el programa legítimo de un instalador sospechoso, un documento sin sus macros), ve a la pestaña «Recomponer».</li>
+            <li><strong>¿Te han mandado un enlace?</strong> Pégalo en «¿Es un enlace?», debajo de la zona del fichero, y pulsa «Comprobar»: dice si se conoce como malo sin abrirlo.</li>
           </ol>
         </fieldset>
         <fieldset>
@@ -1274,6 +1290,7 @@
     recompone.hidden = modo !== "recomponer";
     $("info").hidden = modo !== "info";
     document.querySelector(".cuerpo").classList.toggle("modo-info", modo === "info");
+    document.querySelector(".cuerpo").classList.toggle("modo-recomponer", modo === "recomponer");
   }
   botonModoAnalizar.addEventListener("click", () => elegirModo("analizar"));
   botonModoRecomponer.addEventListener("click", () => elegirModo("recomponer"));
@@ -2027,6 +2044,33 @@
     }
   }
   botonElegir.addEventListener("click", () => llamar("elegir"));
+
+  // --- Comprobar un enlace (2026-11-23): un enlace, un dominio o una IP contra las listas de este equipo y, salvo «Sin red», URLhaus, ThreatFox y VirusTotal (Python:
+  // Puente.comprobar_enlace). El enlace no se abre. El nivel es el de veredicto.riesgo_host, el mismo con que saldría ese host en el mapa de una muestra ---
+  const enlaceValor = $("enlace-valor"), botonEnlace = $("enlace-comprobar"), enlaceResultado = $("enlace-resultado");
+  const NIVEL_ENLACE = {
+    malicioso: ["alarma", "MALICIOSO", "URLhaus o ThreatFox lo dan como malware. No lo abras."],
+    sospechoso: ["sospecha", "SOSPECHOSO", "Lo marcan varios antivirus de VirusTotal, o las listas de URLhaus o ThreatFox lo tienen fichado. No lo abras hasta saber de dónde viene."],
+    "sin datos": ["limpio", "Sin indicios", "Ningún servicio lo da como malo. No es una garantía: un enlace recién creado todavía no está en ninguna lista."],
+  };
+  async function comprobarEnlace() {
+    const valor = enlaceValor.value.trim();
+    if (!valor || botonEnlace.disabled) return;
+    botonEnlace.disabled = true;
+    enlaceResultado.replaceChildren(el("p", "apagado", sinRed.checked ? "Buscando en las listas…" : "Buscando en las listas y preguntando en línea (unos segundos)…"));
+    const r = await llamar("comprobar_enlace", valor, sinRed.checked);
+    botonEnlace.disabled = false;
+    if (!r || !r.ok) return enlaceResultado.replaceChildren(el("p", "alarma", (r && r.motivo) || "No se pudo comprobar"));
+    const f = r.fila;
+    if (r.nivel === null) return enlaceResultado.replaceChildren(el("p", null, el("strong", null, f.host), el("span", "apagado", ` — no se consulta: ${f.motivo}`)));
+    // Sin listas descargadas y sin red no se ha mirado en ningún sitio: eso no es «sin indicios»
+    const [clase, titular, texto] = f.listas === null && f.en_linea === null
+      ? ["apagado", "Sin comprobar", "No hay listas descargadas («Actualizar») y «Sin red» está marcado: no se ha podido mirar en ningún sitio."] : NIVEL_ENLACE[r.nivel];
+    const detalle = el("details", null, el("summary", null, "Qué dice cada lista y cada servicio"), filaIndicador(f));
+    enlaceResultado.replaceChildren(el("p", null, el("strong", clase, titular), ` — ${texto}`), detalle);
+  }
+  botonEnlace.addEventListener("click", comprobarEnlace);
+  enlaceValor.addEventListener("keydown", (e) => { if (e.key === "Enter") comprobarEnlace(); });
   botonActualizar.addEventListener("click", async () => {
     ocupadoActualiza(true);  // se bloquea ya; si el puente lo rechaza, se revierte
     estadoBarra.textContent = "Actualizando datos…";
@@ -2123,6 +2167,7 @@
   // El puente (window.pywebview.api) no existe hasta que pywebview avisa con este evento
   window.addEventListener("pywebviewready", async () => {
     botonElegir.disabled = false;
+    botonEnlace.disabled = false;
     botonActualizar.disabled = false;
     $("comprobacion").disabled = false;
     try {

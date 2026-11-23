@@ -27,7 +27,7 @@ import webview
 import webview.util
 from webview.dom import _dnd_state
 
-from remany import DATOS, __version__, actualiza, analisis, documentos, ember, enlinea, herramientas, limpieza, mapa, migrar_datos, nombres_de_clave, recomposicion, requisitos, veredicto
+from remany import DATOS, __version__, actualiza, analisis, documentos, ember, enlinea, herramientas, limpieza, listas, mapa, migrar_datos, nombres_de_clave, recomposicion, requisitos, veredicto
 from remany import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 from remany import vm as modulo_vm  # y este por lo mismo que aquel: los dos motores del dinámico se nombran igual
 
@@ -372,6 +372,22 @@ class Puente:
         except Exception:
             registro.exception("no se pudo hacer la lista de comprobación")
             return rechazo("No se pudo comprobar qué falta")
+
+    def comprobar_enlace(self, valor, sin_red=False):
+        """Lo que dicen de un enlace, un dominio o una IP las listas locales de URLhaus y ThreatFox y, salvo sin_red, esos servicios y VirusTotal (solo sale el host,
+        nunca la ruta de una URL). El enlace NO se abre. "nivel" es veredicto.riesgo_host: el mismo con que saldría ese host en el mapa y en el veredicto de una muestra
+        (None si no se consulta: una IP privada o reservada, con su "motivo" en la fila). La fila es la de analisis.indicadores; la página la pinta igual que en el informe."""
+        valor = valor.strip() if isinstance(valor, str) else ""
+        try:
+            tipo, normal, _host = listas.analizar(valor)
+        except ValueError:
+            return rechazo("Eso no es un enlace, un dominio ni una IP bien escritos (por ejemplo: https://ejemplo.com/factura, ejemplo.com o 203.0.113.9)")
+        try:
+            fila = analisis.indicadores([], sin_red is True, [normal])["hosts"][0]
+        except Exception:
+            registro.exception("no se pudo comprobar un enlace")
+            return rechazo("No se pudo comprobar (la traza está en el registro de remAny)")
+        return {"ok": True, "tipo": tipo, "fila": fila, "nivel": None if fila["motivo"] else veredicto.riesgo_host(fila)}
 
     def elegir(self):
         """Abre el diálogo nativo de Windows y fija el fichero que el usuario elija. No devuelve nada: la página se entera por el aviso «elegido»."""
@@ -922,7 +938,7 @@ def main(func=None, **opciones):
     # expose() y no js_api=Puente(): con js_api pywebview solo oculta a la página los nombres con «_», pero cuando le llega un mensaje busca el nombre con getattr
     # sin filtrar (webview/util.py, js_bridge_call). Medido en 6.2.1: una página que manda el mensaje en bruto (chrome.webview.postMessage) llama a un método «_privado»
     # y hasta a «version.__globals__.update(...)», que le cambia las variables del módulo. Con expose() el nombre se busca exacto entre los expuestos y ahí acaba.
-    expuestas = (puente.abrir_salida, puente.actualizar, puente.analizar, puente.cancelar, puente.destino, puente.elegir, puente.elegir_destino, puente.estado_dinamico)
+    expuestas = (puente.abrir_salida, puente.actualizar, puente.analizar, puente.cancelar, puente.comprobar_enlace, puente.destino, puente.elegir, puente.elegir_destino, puente.estado_dinamico)
     ventana.expose(*map(sin_trazas, expuestas + (puente.recomponer, puente.requisitos, puente.version)))
     # ponytail: parche de webview.util.js_bridge_call, que es interno de pywebview 6.x (pyproject lo limita a <7). Tiene que hacerse antes de webview.start(): edgechromium.py:25
     # lo importa por su nombre al cargarse, dentro de start(). Si pywebview cambia, el test de la ventana real (parámetros «null» y «5») lo canta. Mejorar: arreglarlo en pywebview

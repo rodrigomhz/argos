@@ -305,9 +305,26 @@ try:
     precalentados = []
     ventana.precalentar = lambda: precalentados.append(threading.current_thread().name)
     # 1. El puente: la versión, y de público solo lo que la página puede llamar (un método «_privado» o nuevo sin pensar sería una puerta más desde la página)
-    assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["abrir_salida", "actualizar", "analizar", "cancelar", "destino", "elegir", "elegir_destino",
-                                                                                         "estado_dinamico", "recomponer", "requisitos", "version"]
+    assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir",
+                                                                                         "elegir_destino", "estado_dinamico", "recomponer", "requisitos", "version"]
     assert ventana.Puente(VentanaFalsa()).version() == __version__
+    # 1b. Comprobar un enlace (2026-11-23): lo mal escrito se rechaza sin preguntar a nadie; a analisis.indicadores le llega la forma normal como URL y sin_red solo si es
+    # True de verdad; el nivel es el de veredicto.riesgo_host; una IP privada no se consulta (sin nivel); y un fallo es un rechazo sin traza
+    enlace = ventana.Puente(VentanaFalsa()).comprobar_enlace
+    llamadas = []
+    malo = {"host": "evil.example", "listas": None, "en_linea": {"URLhaus": {"estado": "malware", "detalle": "x"}}, "motivo": None}
+    with mock.patch.object(ventana.analisis, "indicadores", lambda hosts, sin_red, urls: (llamadas.append((hosts, sin_red, urls)), {"hosts": [malo], "recortado": False})[1]):
+        for nada in ("", "  ", "no es nada", None, 5, ["evil.example"]):
+            assert enlace(nada)["ok"] is False and "bien escritos" in enlace(nada)["motivo"], nada
+        assert llamadas == [], "lo mal escrito no se consulta"
+        assert enlace("  Evil.Example  ") == {"ok": True, "tipo": "dominio", "fila": malo, "nivel": "malicioso"}
+        enlace("http://evil.example/x?y=1", "true")
+        enlace("evil.example", True)
+        assert llamadas == [([], False, ["evil.example"]), ([], False, ["http://evil.example/x?y=1"]), ([], True, ["evil.example"])], llamadas
+    privada = enlace("192.168.1.5", True)
+    assert privada["ok"] and privada["nivel"] is None and "privada" in privada["fila"]["motivo"], privada
+    with mock.patch.object(ventana.analisis, "indicadores", mock.Mock(side_effect=OSError("C:\\Users\\alguien"))), mock.patch.object(ventana.registro, "exception"):
+        assert enlace("evil.example") == {"ok": False, "motivo": "No se pudo comprobar (la traza está en el registro de remAny)"}
     # 1b. Dónde deja la recomposición la copia: el Escritorio, salvo que se elija otra carpeta con el diálogo de Windows (la fija Python, no la página); «Abrir la carpeta»
     # solo enseña la última copia escrita, y sin ninguna se niega
     pd = ventana.Puente(VentanaFalsa())
@@ -1827,8 +1844,8 @@ try:
     assert hilo_closed is not None and hilo_closed.daemon, cortar_din.hilos
     assert len(cortar_din.hilos) == 6 and set(cortar_din.hilos) == {(q, h) for q in ("herramientas", "dinamico", "vm") for h in (hilo_closed, principal)}, cortar_din.hilos  # el mismo hilo daemon corre los tres
     assert ("dinamico", principal) in cortar_din.al_volver and ("vm", principal) in cortar_din.al_volver, cortar_din.al_volver  # y cuando main() vuelve, la VM ya acabó en el hilo principal
-    assert [f.__name__ for f in v.expuestas] == ["abrir_salida", "actualizar", "analizar", "cancelar", "destino", "elegir", "elegir_destino", "estado_dinamico", "recomponer",
-                                                 "requisitos", "version"]  # sin_trazas conserva los nombres
+    assert [f.__name__ for f in v.expuestas] == ["abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_destino",
+                                                 "estado_dinamico", "recomponer", "requisitos", "version"]  # sin_trazas conserva los nombres
     expuesta = {f.__name__: f for f in v.expuestas}  # por nombre: la lista crece (destino, elegir_destino, abrir_salida) y los índices cambiarían
     assert expuesta["version"]() == __version__ and expuesta["analizar"](1, 2, 3, 4, 5, 6) == sobra and expuesta["version"](1) == sobra and expuesta["analizar"]("x" * 300, True)["ok"] is False
     assert expuesta["cancelar"]() == {"ok": False, "motivo": "No hay ningún análisis en marcha"} and expuesta["cancelar"](1) == sobra  # cancelar: sin análisis, un rechazo; y sin argumentos de más
@@ -2770,8 +2787,8 @@ try:
 
     assert "error" not in resultado, resultado["error"]
     assert resultado["pie"] == f"Versión {__version__}", resultado  # el puente contestó desde dentro de la CSP
-    assert resultado["api"] == ["abrir_salida", "actualizar", "analizar", "cancelar", "destino", "elegir", "elegir_destino", "estado_dinamico", "recomponer", "requisitos",
-                                "version"], resultado  # lo único que la página ve del puente
+    assert resultado["api"] == ["abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_destino", "estado_dinamico",
+                                "recomponer", "requisitos", "version"], resultado  # lo único que la página ve del puente
     assert privado == [] and ventana.__version__ == __version__, (privado, ventana.__version__)  # la página no llegó a nada más que a lo expuesto
     assert resultado["falso_elegido"] is None and resultado["falso_visible"] is False, resultado  # el drop de mentira no fijó nada
     assert resultado["falso_aviso"] is False and "No se pudo leer la ruta" in resultado["falso_texto"], resultado  # el aviso sale en el cuadro de mensaje de la página, no en un popup
@@ -2897,8 +2914,9 @@ try:
     assert resultado["modos_analizando"] == modos(False, (True, True), CON_FICHERO | {"avance"}), resultado  # y durante el análisis estático
     # El recuadro de progreso mide lo mismo que los demás bloques (los de «Fichero» y el informe), con cualquier ancho de ventana: sin informe (estático en curso) la zona va
     # centrada y con un ancho máximo, y el recuadro de progreso tenía el de la ventana entera; con informe, todos ocupan todo el ancho
-    for momento, bloques_esperados in (("anchos_estatico", {"Fichero", "elegido", "avance"}), ("anchos_cancelado", {"Fichero", "elegido", "avance"}),
-                                       ("anchos_dinamico", {"Fichero", "elegido", "avance", "informe"})):
+    # «enlace» (comprobar un enlace, 2026-11-23) va en la zona, con el mismo ancho que los demás
+    for momento, bloques_esperados in (("anchos_estatico", {"Fichero", "enlace", "elegido", "avance"}), ("anchos_cancelado", {"Fichero", "enlace", "elegido", "avance"}),
+                                       ("anchos_dinamico", {"Fichero", "enlace", "elegido", "avance", "informe"})):
         assert list(resultado[momento]) == ["normal", "520", "1400"], resultado[momento].keys()
         for escenario, bloques in resultado[momento].items():
             assert {nombre for nombre, _ in bloques} == bloques_esperados, (momento, escenario, bloques)
