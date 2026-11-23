@@ -108,6 +108,11 @@
   #info[hidden] { display: none; }
   .info-lista { margin: 4px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
   #info p { margin: 4px 0; }
+  .info-lista.sin-vinetas { list-style: none; padding-left: 4px; }
+  .info-tecnico { display: flex; flex-direction: column; gap: 10px; }
+  .info-tecnico > summary { cursor: pointer; padding: 6px 4px; font-weight: 700; }
+  .info-tecnico[open] > summary { margin-bottom: 8px; }
+  .info-tecnico > fieldset { margin-bottom: 10px; }
   html:root #requisitos { border-radius: 10px; }
   button.principal:hover:not(:disabled) { box-shadow: inset 0 0 0 1px #fff0cf, inset 0 0 0 2px var(--resalte); }
   button.principal:active:not(:disabled) { box-shadow: inset 1px 1px 2px rgba(0, 0, 0, .3); }
@@ -600,65 +605,109 @@
         <p id="recompone-progreso" class="apagado" hidden></p>
         <div id="recompone-resultado" hidden></div>
       </fieldset>
-      <!-- Info: qué hace cada herramienta, en una línea, y qué motor elegir. Texto fijo -->
+      <!-- Info: primero lo que necesita quien no es analista (cómo se usa, qué significa el veredicto, recomponer, preguntas); lo técnico, plegado debajo. Texto fijo -->
       <div id="info" role="tabpanel" aria-labelledby="modo-info" hidden>
         <fieldset>
-          <legend>Sin ejecutar el fichero (estático)</legend>
+          <legend>Cómo se usa</legend>
+          <ol class="info-lista">
+            <li><strong>Elige el fichero</strong>: arrástralo a la ventana o pulsa «Elegir fichero…». Si es un zip con contraseña, escríbela (las muestras de malware suelen usar «infected»: hay un botón para ponerla).</li>
+            <li><strong>Pulsa «Analizar»</strong>. Primero se mira el fichero sin ejecutarlo; después se ejecuta en una máquina aislada, nunca en tu equipo. Junto al botón tienes el tiempo aproximado.</li>
+            <li><strong>Lee el veredicto</strong> y su «Qué hacer». Cada regla enseña la prueba que la disparó.</li>
+            <li><strong>Si quieres salvar algo</strong> (el programa legítimo de un instalador sospechoso, un documento sin sus macros), ve a la pestaña «Recomponer».</li>
+          </ol>
+        </fieldset>
+        <fieldset>
+          <legend>Qué significa el veredicto</legend>
+          <ul class="info-lista sin-vinetas">
+            <li><span class="alarma">MALICIOSO</span>: hay pruebas de que es malware (lo conoce una lista de malware, un antivirus o una regla). No lo abras.</li>
+            <li><span class="sospecha">SOSPECHOSO</span>: algo no cuadra (dice ser de Microsoft sin estar firmado, se parece a malware...), pero no hay prueba. No lo abras hasta saber de dónde viene.</li>
+            <li><span class="limpio"><strong>Sin indicios</strong></span>: ninguna regla encontró nada en lo que se pudo comprobar. No es una garantía de que sea seguro.</li>
+          </ul>
+          <p>Lo deciden reglas fijas, siempre las mismas para el mismo fichero; nunca una IA.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Recomponer, en tres pasos</legend>
+          <ol class="info-lista">
+            <li><strong>«Proponer…»</strong>: remAny mira lo que lleva el fichero y propone qué quitar. Todavía no escribe nada.</li>
+            <li><strong>Revisa</strong> la propuesta: puedes desmarcar lo que no quieras quitar.</li>
+            <li><strong>«Escribir la copia»</strong>: deja una copia sin lo quitado en el Escritorio (o donde elijas). El original no se toca.</li>
+          </ol>
+          <ul class="info-lista sin-vinetas">
+            <li><span class="limpio"><strong>Verificado</strong></span>: lo que queda es idéntico a lo que firmó su fabricante (íntegro, que no es lo mismo que seguro).</li>
+            <li><span class="sospecha">Sin verificar</span>: se ha quitado o desactivado lo malo, pero lo que queda no lleva una firma que lo garantice. Va en un zip con contraseña (la del original o «infected») para que nadie lo abra sin querer.</li>
+            <li><span class="alarma">No recuperable</span>: no hay nada que salvar.</li>
+          </ul>
+          <p>Las casillas: «Abrir el paquete» busca los programas que lleva dentro un instalador o una imagen de disco; «Solo lo verificado» se queda solo con lo firmado por su fabricante. Con un documento no hay casillas: se desarma y se queda entero.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Preguntas frecuentes</legend>
           <ul class="info-lista">
-            <li><strong>Identificación</strong>: huella SHA-256 y tipo real del fichero (Magika); avisa si la extensión engaña.</li>
-            <li><strong>MalwareBazaar, CIRCL y VirusTotal</strong>: dicen si el fichero ya es conocido. Solo sale su huella, nunca el fichero.</li>
-            <li><strong>Firma</strong>: si lo firma quien dice ser y si se hace pasar por un programa conocido.</li>
-            <li><strong>Microsoft Defender</strong>: el antivirus de Windows, en local.</li>
-            <li><strong>YARA</strong>: reglas que reconocen familias de malware conocidas.</li>
-            <li><strong>EMBER2024</strong>: modelo que puntúa de 0 a 1 cuánto se parece a malware, solo por su estructura.</li>
-            <li><strong>Detect It Easy</strong>: con qué se compiló y si va empaquetado.</li>
-            <li><strong>capa</strong>: qué sabe hacer el ejecutable, con su técnica de MITRE ATT&amp;CK. Es lo más lento: minutos.</li>
+            <li><strong>¿Sale mi fichero a Internet?</strong> No. Solo su huella (un resumen de 64 letras y números) y los servidores a los que intente conectarse, para preguntar si son conocidos. Con «Sin red» no sale nada.</li>
+            <li><strong>¿Puede infectar mi equipo?</strong> El fichero solo se ejecuta dentro de la máquina aislada, sin red, y esa máquina vuelve a estar limpia al acabar. En tu equipo solo se lee.</li>
+            <li><strong>¿Por qué tarda?</strong> Mirar el fichero tarda de segundos a unos minutos (lo más lento es «capa»); ejecutarlo, el tiempo que pongas más lo que tarda en arrancar la máquina.</li>
+            <li><strong>¿Qué es «Qué falta…»?</strong> Lo que el equipo necesita para usar remAny entero. Lo que se descarga lo pone «Actualizar»; las claves y la máquina aislada las pones tú, y la lista dice cómo.</li>
           </ul>
         </fieldset>
-        <fieldset>
-          <legend>Ejecutando el fichero (dinámico, en una máquina aislada y sin red)</legend>
-          <ul class="info-lista">
-            <li><strong>Máquina</strong>: la VM de VMware si la hay; si no, el Espacio aislado de Windows. Vuelve a limpia al acabar.</li>
-            <li><strong>Noriben</strong>: graba con Process Monitor los procesos, ficheros, registro y red de la muestra.</li>
-            <li><strong>CAPEsolo</strong>: el monitor de CAPE: sigue las llamadas de la muestra desde dentro de sus procesos y trae firmas de comportamiento. Solo en la VM, y solo si lo aceptas (no declara licencia).</li>
-            <li><strong>ETW</strong>: graba lo que la muestra intenta por red y sus inyecciones en otros procesos, con cualquier motor.</li>
-            <li><strong>FakeNet-NG</strong>: red falsa en la VM: contesta DNS y HTTP para que la muestra enseñe adónde quiere ir. Solo con Noriben: a CAPEsolo le corta la conexión con su monitor.</li>
-          </ul>
-        </fieldset>
-        <fieldset>
-          <legend>Qué motor elegir</legend>
-          <ul class="info-lista">
-            <li><strong>Noriben</strong> (por defecto): el más rápido y va en cualquier máquina. Para un primer análisis.</li>
-            <li><strong>CAPEsolo</strong>: si con Noriben la muestra no hace nada visible, o quieres sus llamadas y las firmas de CAPE. Va sin red falsa: ETW ve adónde intenta conectarse, pero no el contenido de sus peticiones. La primera vez tarda unos 10 min más: se instala en la VM.</li>
-            <li><strong>Ambos</strong>: para contrastar o no perderte nada. Se ejecuta dos veces, una con cada motor (a la vez se estorbarían), así que tarda el doble; el veredicto junta los dos.</li>
-          </ul>
-        </fieldset>
-        <fieldset>
-          <legend>Veredicto</legend>
-          <p>Lo dan reglas explícitas que combinan todas las capas, cada una con su prueba; nunca una IA. «Sin indicios» no es «seguro»: solo dice que ninguna regla encontró nada en lo que se pudo comprobar.</p>
-        </fieldset>
-        <fieldset>
-          <legend>Mapa de conexiones</legend>
-          <ul>
-            <li><strong>Columnas</strong>: a la izquierda los procesos de la muestra (su árbol: quién lanzó a quién), en medio los procesos de Windows que tocó y a la derecha los servidores que intentó contactar.</li>
-            <li><strong>Cada caja</strong> dice su papel: «Proceso principal: la muestra», «Soltado en %Temp%» (un fichero que la muestra dejó y ejecutó), «Lanzado por X», «Inyectado por la muestra», «Servidor contactado».</li>
-            <li><strong>Iconos</strong>: la diana es la muestra; la ventana, otro proceso; el globo, un servidor. El «!» y el color dicen el riesgo: rojo malicioso, ámbar sospechoso, gris sin datos.</li>
-            <li><strong>Flechas</strong>: lanza (gris), inyección (roja discontinua), indicio (punteada) y conexión (del color del servidor).</li>
-          </ul>
-        </fieldset>
-        <fieldset>
-          <legend>Recomponer</legend>
-          <ul>
-            <li><strong>Qué hace</strong>: saca de un fichero lo que no es malware y escribe una copia sin lo demás. Sirve para instaladores, «binders» e imágenes de disco que esconden un programa legítimo, y para documentos: a un Word, Excel o PowerPoint (también de los antiguos) le quita las macros (también las de Excel 4.0), le vacía los objetos, desactiva los campos DDE y las acciones que lanzan programas y desvía lo que se carga solo; a un PDF le desactiva el JavaScript, las acciones y los enlaces. A un documento no le quita nada más: sigue entero. De un malware puro no hay nada que salvar.</li>
-            <li><strong>«Abrir el paquete»</strong>: busca dentro los programas que lleva un ejecutable (a la vista, en base64, cifrados o en un instalador NSIS, Inno Setup, MSI, 7z o RAR) y abre las ISO, IMG, 7z y RAR enteras: cada fichero de dentro se recompone por separado. El envoltorio nunca se conserva. Con un documento no aplica.</li>
-            <li><strong>«Solo lo verificado»</strong>: se queda solo con lo que firmó su fabricante, idéntico byte a byte. Verificado quiere decir íntegro, no seguro: un malware firmado con un certificado robado lo paran las consultas en línea, no la firma. Con un documento no aplica: no lleva esa firma.</li>
-            <li><strong>Dónde queda</strong>: en el Escritorio, o en la carpeta que elijas con «Cambiar…»; al lado, un .json con lo que se quitó y por qué. Si ya había una copia, la nueva lleva un número y la de antes no se toca. No cambia el veredicto del análisis.</li>
-          </ul>
-        </fieldset>
-        <fieldset>
-          <legend>Resumen con IA (opcional)</legend>
-          <p>remAny no lleva ninguna IA. Si conectas tu Claude a remAny por MCP (ver el README), puede resumirte el informe en lenguaje llano; el veredicto sigue siendo el de remAny, y remAny comprueba que el resumen no diga otro. El informe sale hacia el proveedor del modelo: úsalo solo con ficheros que ya sean públicos.</p>
-        </fieldset>
+        <details class="info-tecnico">
+          <summary>Para saber más: las herramientas, los motores del análisis, el mapa de conexiones y el resumen con IA</summary>
+            <fieldset>
+              <legend>Sin ejecutar el fichero (estático)</legend>
+              <ul class="info-lista">
+                <li><strong>Identificación</strong>: huella SHA-256 y tipo real del fichero (Magika); avisa si la extensión engaña.</li>
+                <li><strong>MalwareBazaar, CIRCL y VirusTotal</strong>: dicen si el fichero ya es conocido. Solo sale su huella, nunca el fichero.</li>
+                <li><strong>Firma</strong>: si lo firma quien dice ser y si se hace pasar por un programa conocido.</li>
+                <li><strong>Microsoft Defender</strong>: el antivirus de Windows, en local.</li>
+                <li><strong>YARA</strong>: reglas que reconocen familias de malware conocidas.</li>
+                <li><strong>EMBER2024</strong>: modelo que puntúa de 0 a 1 cuánto se parece a malware, solo por su estructura.</li>
+                <li><strong>Detect It Easy</strong>: con qué se compiló y si va empaquetado.</li>
+                <li><strong>capa</strong>: qué sabe hacer el ejecutable, con su técnica de MITRE ATT&amp;CK. Es lo más lento: minutos.</li>
+              </ul>
+            </fieldset>
+            <fieldset>
+              <legend>Ejecutando el fichero (dinámico, en una máquina aislada y sin red)</legend>
+              <ul class="info-lista">
+                <li><strong>Máquina</strong>: la VM de VMware si la hay; si no, el Espacio aislado de Windows. Vuelve a limpia al acabar.</li>
+                <li><strong>Noriben</strong>: graba con Process Monitor los procesos, ficheros, registro y red de la muestra.</li>
+                <li><strong>CAPEsolo</strong>: el monitor de CAPE: sigue las llamadas de la muestra desde dentro de sus procesos y trae firmas de comportamiento. Solo en la VM, y solo si lo aceptas (no declara licencia).</li>
+                <li><strong>ETW</strong>: graba lo que la muestra intenta por red y sus inyecciones en otros procesos, con cualquier motor.</li>
+                <li><strong>FakeNet-NG</strong>: red falsa en la VM: contesta DNS y HTTP para que la muestra enseñe adónde quiere ir. Solo con Noriben: a CAPEsolo le corta la conexión con su monitor.</li>
+              </ul>
+            </fieldset>
+            <fieldset>
+              <legend>Qué motor elegir</legend>
+              <ul class="info-lista">
+                <li><strong>Noriben</strong> (por defecto): el más rápido y va en cualquier máquina. Para un primer análisis.</li>
+                <li><strong>CAPEsolo</strong>: si con Noriben la muestra no hace nada visible, o quieres sus llamadas y las firmas de CAPE. Va sin red falsa: ETW ve adónde intenta conectarse, pero no el contenido de sus peticiones. La primera vez tarda unos 10 min más: se instala en la VM.</li>
+                <li><strong>Ambos</strong>: para contrastar o no perderte nada. Se ejecuta dos veces, una con cada motor (a la vez se estorbarían), así que tarda el doble; el veredicto junta los dos.</li>
+              </ul>
+            </fieldset>
+            <fieldset>
+              <legend>Veredicto</legend>
+              <p>Lo dan reglas explícitas que combinan todas las capas, cada una con su prueba; nunca una IA. «Sin indicios» no es «seguro»: solo dice que ninguna regla encontró nada en lo que se pudo comprobar.</p>
+            </fieldset>
+            <fieldset>
+              <legend>Mapa de conexiones</legend>
+              <ul>
+                <li><strong>Columnas</strong>: a la izquierda los procesos de la muestra (su árbol: quién lanzó a quién), en medio los procesos de Windows que tocó y a la derecha los servidores que intentó contactar.</li>
+                <li><strong>Cada caja</strong> dice su papel: «Proceso principal: la muestra», «Soltado en %Temp%» (un fichero que la muestra dejó y ejecutó), «Lanzado por X», «Inyectado por la muestra», «Servidor contactado».</li>
+                <li><strong>Iconos</strong>: la diana es la muestra; la ventana, otro proceso; el globo, un servidor. El «!» y el color dicen el riesgo: rojo malicioso, ámbar sospechoso, gris sin datos.</li>
+                <li><strong>Flechas</strong>: lanza (gris), inyección (roja discontinua), indicio (punteada) y conexión (del color del servidor).</li>
+              </ul>
+            </fieldset>
+            <fieldset>
+              <legend>Recomponer</legend>
+              <ul>
+                <li><strong>Qué hace</strong>: saca de un fichero lo que no es malware y escribe una copia sin lo demás. Sirve para instaladores, «binders» e imágenes de disco que esconden un programa legítimo, y para documentos: a un Word, Excel o PowerPoint (también de los antiguos) le quita las macros (también las de Excel 4.0), le vacía los objetos, desactiva los campos DDE y las acciones que lanzan programas y desvía lo que se carga solo; a un PDF le desactiva el JavaScript, las acciones y los enlaces. A un documento no le quita nada más: sigue entero. De un malware puro no hay nada que salvar.</li>
+                <li><strong>«Abrir el paquete»</strong>: busca dentro los programas que lleva un ejecutable (a la vista, en base64, cifrados o en un instalador NSIS, Inno Setup, MSI, 7z o RAR) y abre las ISO, IMG, 7z y RAR enteras: cada fichero de dentro se recompone por separado. El envoltorio nunca se conserva. Con un documento no aplica.</li>
+                <li><strong>«Solo lo verificado»</strong>: se queda solo con lo que firmó su fabricante, idéntico byte a byte. Verificado quiere decir íntegro, no seguro: un malware firmado con un certificado robado lo paran las consultas en línea, no la firma. Con un documento no aplica: no lleva esa firma.</li>
+                <li><strong>Dónde queda</strong>: en el Escritorio, o en la carpeta que elijas con «Cambiar…»; al lado, un .json con lo que se quitó y por qué. Si ya había una copia, la nueva lleva un número y la de antes no se toca. No cambia el veredicto del análisis.</li>
+              </ul>
+            </fieldset>
+            <fieldset>
+              <legend>Resumen con IA (opcional)</legend>
+              <p>remAny no lleva ninguna IA. Si conectas tu Claude a remAny por MCP (ver el README), puede resumirte el informe en lenguaje llano; el veredicto sigue siendo el de remAny, y remAny comprueba que el resumen no diga otro. El informe sale hacia el proveedor del modelo: úsalo solo con ficheros que ya sean públicos.</p>
+            </fieldset>
+        </details>
       </div>
       <div id="panel-analizar" role="tabpanel" aria-labelledby="modo-analizar">
         <fieldset id="avance" hidden>
