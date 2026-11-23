@@ -15,6 +15,21 @@ assert estatico._nombre_seguro("a/b/factura.pdf") == "muestra.pdf"
 # El ajuste se lee de verdad de Windows (0 preguntar, 1 enviar las seguras, 2 nunca, 3 enviar todas)
 assert estatico.consentimiento_muestras() in (0, 1, 2, 3)
 
+# 2026-11-23: lo leído vale CONSENTIMIENTO_VIGENCIA s (una segunda lectura no arranca otro PowerShell), y PowerShell tiene tope: si no contesta, «no disponible», y ese fallo
+# también se recuerda (con Defender colgado, cada fichero de un zip no espera otra vez); pasada la vigencia, se vuelve a leer
+from unittest import mock  # noqa: E402
+
+estatico._consentimiento = (0.0, None)
+with mock.patch.object(estatico.subprocess, "run", side_effect=subprocess.TimeoutExpired("powershell", estatico.ESPERA_CONSENTIMIENTO)) as run:
+    assert estatico._puerta() == estatico._puerta() == {"estado": "no disponible", "detalle": ""} and run.call_count == 1, run.call_args_list
+    assert run.call_args.kwargs["timeout"] == estatico.ESPERA_CONSENTIMIENTO
+with mock.patch.object(estatico.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "2\n", "")) as run:
+    estatico._consentimiento = (0.0, None)
+    assert estatico.consentimiento_muestras() == estatico.consentimiento_muestras() == 2 and run.call_count == 1
+    with mock.patch.object(estatico.time, "monotonic", return_value=estatico._consentimiento[0] + 1):
+        assert estatico.consentimiento_muestras() == 2 and run.call_count == 2, "pasada la vigencia, se lee otra vez"
+estatico._consentimiento = (0.0, None)
+
 # Se anota cada orden externa que se lanza, para saber si se ha ejecutado MpCmdRun. El escaneo pasa por herramientas._lanzar (como capa y DIE: así lo cortan
 # cancelar() y cortar(), y tiene tiempo máximo), que arranca el proceso con subprocess.Popen
 lanzadas = []

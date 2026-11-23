@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
@@ -221,21 +222,42 @@ def suplantacion(datos, firma):
 MPCMDRUN = Path(os.environ["ProgramFiles"]) / "Windows Defender" / "MpCmdRun.exe"
 
 
+# Lo leído de SubmitSamplesConsent vale unos segundos (2026-11-23): se miraba antes de cada copia temporal, ~1 s cada vez (medido), y un zip de 50 ficheros perdía casi
+# un minuto. ponytail: si el usuario activa el envío automático, remAny tarda como mucho CONSENTIMIENTO_VIGENCIA s en enterarse
+CONSENTIMIENTO_VIGENCIA = 30
+ESPERA_CONSENTIMIENTO = 60  # Get-MpPreference no tenía tope: con el servicio de Defender colgado, el análisis esperaba para siempre (como defender y amenaza, ver herramientas.ESPERA)
+_consentimiento = (0.0, None)  # (hasta cuándo vale lo leído, lo leído: un número o el motivo por el que no se pudo leer)
+
+
 def consentimiento_muestras():
-    """SubmitSamplesConsent de Defender: 0 preguntar, 1 enviar las seguras, 2 no enviar nunca, 3 enviar todas."""
-    # ponytail: Get-MpPreference tarda ~3 s (arranca PowerShell y carga el módulo de Defender); mejorar: leer el valor del registro, respetando también la directiva de grupo
-    salida = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", "(Get-MpPreference).SubmitSamplesConsent"],
-        capture_output=True, text=True, check=True, creationflags=SIN_VENTANA,
-    ).stdout
-    return int(salida)
+    """SubmitSamplesConsent de Defender: 0 preguntar, 1 enviar las seguras, 2 no enviar nunca, 3 enviar todas. ValueError si no se puede leer (sin Defender, PowerShell que
+    falla o no contesta en ESPERA_CONSENTIMIENTO s). Lo leído, y también el fallo, vale CONSENTIMIENTO_VIGENCIA s: con Defender colgado, cada fichero de un zip no espera otra vez."""
+    global _consentimiento
+    hasta, leido = _consentimiento
+    if time.monotonic() >= hasta:
+        # ponytail: Get-MpPreference arranca PowerShell y carga el módulo de Defender; mejorar: leer el valor del registro, respetando también la directiva de grupo
+        try:
+            leido = int(subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", "(Get-MpPreference).SubmitSamplesConsent"],
+                capture_output=True, text=True, check=True, creationflags=SIN_VENTANA, timeout=ESPERA_CONSENTIMIENTO,
+            ).stdout)
+        except subprocess.CalledProcessError:
+            leido = "PowerShell no pudo leer el ajuste"
+        except subprocess.TimeoutExpired:
+            leido = f"PowerShell no contestó en {ESPERA_CONSENTIMIENTO} s"
+        except ValueError:
+            leido = "el ajuste no es un número"
+        _consentimiento = (time.monotonic() + CONSENTIMIENTO_VIGENCIA, leido)
+    if isinstance(leido, str):
+        raise ValueError(leido)
+    return leido
 
 
 def _puerta():
     """None si se puede usar Defender; si no, el resultado que hay que mostrar. remAny nunca cambia el ajuste."""
     try:
         consentimiento = consentimiento_muestras()
-    except (subprocess.CalledProcessError, ValueError):  # sin Defender, o PowerShell no puede leer el ajuste
+    except (subprocess.CalledProcessError, ValueError):  # sin Defender, o PowerShell no puede leer el ajuste (o no contesta)
         return {"estado": "no disponible", "detalle": ""}
     if consentimiento not in (0, 2):  # con 1 y 3, Windows enviaría el fichero a Microsoft sin preguntar
         return {"estado": "omitido", "detalle": "el envío automático de muestras está activado"}
