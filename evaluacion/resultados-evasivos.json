@@ -1,0 +1,1417 @@
+{
+ "fecha": "2026-11-23",
+ "muestras": 132,
+ "con_informe": 132,
+ "errores": 0,
+ "veredicto_con_mb": {
+  "malicioso": 132
+ },
+ "alarma_sin_mb": 67,
+ "nivel_sin_mb": {
+  "sospechoso": 66,
+  "sin indicios": 65,
+  "malicioso": 1
+ },
+ "por_regla_sin_mb": {
+  "FIRMA": 39,
+  "YARA": 16,
+  "SUPLANTACION": 15,
+  "CIRCL-CONOCIDO": 1,
+  "CERTIFICADO-MALWARE": 1
+ },
+ "filas": [
+  {
+   "sha256": "03fd3d727c6286db537d180296d23c9244708eb4183ab9f88b444d182f771549",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 150.3
+  },
+  {
+   "sha256": "04bc0dbf904d347bfa0b064bb436650fad0583b550dbd9450c8d00f4cb5a3b1b",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 673.2
+  },
+  {
+   "sha256": "06a0a243811e9c4738a9d413597659ca8d07b00f640b74adc9cb351c179b3268",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 82.2
+  },
+  {
+   "sha256": "06f6a0dc417bf0c8d1fa54754f53d37d190a3b9bf66658e00a630ae0bb56dfab",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 670.2
+  },
+  {
+   "sha256": "06fab21dc276e3ab9b5d0a1532398979fd377b080c86d74f2c53a04603a43b1d",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 72.4
+  },
+  {
+   "sha256": "0a68116d9808245af393fb2a02ecbcfd671af814e308a7ff83f8ab1a90cff848",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 157.9
+  },
+  {
+   "sha256": "0cefd7307e7d43b0a13da9e04eb89c7160d856e8335e96498f5f98a8f020e87b",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 655.5
+  },
+  {
+   "sha256": "0f7dbac6e0fae91d348b40d07682e10bb1b78e0ff4eacf33ecf26f0b6c3cd80a",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 210.6
+  },
+  {
+   "sha256": "13dd0a262149fa32eeb7a6f4af7264a65684eb524f3874ab79f7b1008892e9fd",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 326.0
+  },
+  {
+   "sha256": "144de74f4c10b312aeeb4a8569a68982a02106a3640364261189dd1390f912b5",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 145.4
+  },
+  {
+   "sha256": "15a69592874503ccd6542cd58a70e20fac83e7e795505c11b9a379bb005090da",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 108.6
+  },
+  {
+   "sha256": "199e55f534dc8c0c6986a9876e3d3050a8b1081715a86491c3bcbf6b32441c93",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 201.6
+  },
+  {
+   "sha256": "19ef4402c0c3258223747bfe264d4462b39406a08d4d41a9bc4f5d2f1283a85c",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 654.5
+  },
+  {
+   "sha256": "1a00af227d24587928c0a173564f0e014ba058cd2e9a19e258e1f06ae94f493b",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 664.6
+  },
+  {
+   "sha256": "1dbbbf166a9580e9fe3596fe5ec0a4ef20a5a5c8a57944380dd4c1ff4063cb03",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 497.8
+  },
+  {
+   "sha256": "1ed7ca5301e96e3cef201311b76ba33f842fdb34e91041177865b6e07acb7b4d",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 650.3
+  },
+  {
+   "sha256": "21bc3627dfb259dd9f09f9602796e8b315f5699fcd78df5525a8823961c192e9",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 113.7
+  },
+  {
+   "sha256": "224d54592663f9d211560fb295f3d21bb1297476a8d8df637a57a3abf7202e41",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 153.5
+  },
+  {
+   "sha256": "2393f751bf8a61d6c5145eb0d0e2e904797f633146479165170d7cfa3b15f63d",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 140.4
+  },
+  {
+   "sha256": "24c5fd88725ce2e85376f7ed43ddafee42c2c3749bee64afef8627ddc9a4cbbf",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 219.3
+  },
+  {
+   "sha256": "25cd054fe1d163a5fa1bb32a7bc23dd7139111a727a5021b49b7d764335fef7c",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 102.5
+  },
+  {
+   "sha256": "2ab49ed4e5b16aa75ef7a1b11634191eec985e75153941c8c4cff7705de493ae",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 148.8
+  },
+  {
+   "sha256": "2c2ac25b1fa7891ca502f8a4e3146973e560c467cbfc9df395842d4a07854420",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 288.4
+  },
+  {
+   "sha256": "2cc8ebea55c06981625397b04575ed0eaad9bb9f9dc896355c011a62febe49b5",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 129.7
+  },
+  {
+   "sha256": "2dfdc169dfc27462adc98dde39306de8d0526dcf4577a1a486c2eef447300689",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 104.3
+  },
+  {
+   "sha256": "308709b502a8ab2c7949b8c8dca32b63ccbe629911e933e7a025c790060be8b3",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 188.2
+  },
+  {
+   "sha256": "31fd74f2392ea8d048b0ab2c3c7ad2fc90976293c512ad4a6ff6854687e560d3",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 142.1
+  },
+  {
+   "sha256": "3373ad6983c5f596d6c022403fabc1642b957de64b3d5ea7360a11d2c862c040",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 142.9
+  },
+  {
+   "sha256": "33cab7cd9069c761a907a2498c2d496da5e9332412b13472710e774ca80c4b48",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 99.5
+  },
+  {
+   "sha256": "33cd6284e1a5c6083699ea58d6bb60a012dd0cf6746499d9c8da20076ffe525f",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 491.6
+  },
+  {
+   "sha256": "3442ef237e4be9b964e7922253482cdbe557d9c8c44c519ea6fecf1725cdeead",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 653.2
+  },
+  {
+   "sha256": "34877cb949d9465df94c8a7efd8e045ce25c835d65cc7c92ebf7cc241abf5065",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 175.7
+  },
+  {
+   "sha256": "35d5dc342061cb8009009216114fde8aec9135c934e17766df9156e9d0ff3db7",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 90.9
+  },
+  {
+   "sha256": "3f045666db57a3c000bb0a6970582ab73a5f2caaf99b0a3b4d1cf6320ada2535",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 609.7
+  },
+  {
+   "sha256": "415a4f39dd93c2ad5fd02023489352b974a9a917664240299ca4c35ca9a5a362",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 646.8
+  },
+  {
+   "sha256": "41aa04782e436345ef45dc159321d5c0e0e5cba300e55a4d1d3194e5c7c5fd97",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 651.1
+  },
+  {
+   "sha256": "41d223f5a7540d5cef87b3fd0a0e1ed42001ac2cd8ae8df8058a5f9498a34ff3",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 87.9
+  },
+  {
+   "sha256": "42fa94c4cf1b2e0f915ec24d72e2775d518b7eef8010a379e68f8bcae6f0163f",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 650.5
+  },
+  {
+   "sha256": "4317df9de2872e5db0d789083ac293df56c003337841164c7b8232b75a214691",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 83.9
+  },
+  {
+   "sha256": "449386b354a3ec20eb195cff373d42c037b706e67422b1d7f25018edfdb7255a",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 97.5
+  },
+  {
+   "sha256": "450d607d92a5908ac87edf78bdb812ac1f5e29d8f2ebbe027e699b1f230c2321",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 152.7
+  },
+  {
+   "sha256": "47d7c773c88f5119c41b22fcb4318860bdd1c331fb0d5b1fae5a2023fa02cd3f",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 100.4
+  },
+  {
+   "sha256": "4d605371799007380d724ce132ffff8c0648e146373ab66444294efc5ae266a9",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 290.3
+  },
+  {
+   "sha256": "4e339dcdc3e3a8bf5271f7f76a9c4f064d3e34cbb51f8770ff4cce910fbcbce5",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 133.1
+  },
+  {
+   "sha256": "529501ccf2b4c1880c5fe7088b9224959c4c92eb79fd2abd1ccd0d0f3d654b23",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 566.5
+  },
+  {
+   "sha256": "52cc7a5997a687831d234b231e4b77517fff0eda700592c4a4a7f8f70286a94a",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 115.8
+  },
+  {
+   "sha256": "545916cb0c7569ed136d04e3e71446bca2717a883f5f16a17f8cc32189c93d52",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 206.8
+  },
+  {
+   "sha256": "54c4edaa13a84018032ee51b68a577a3782ec7dfa0096c045cd5bb8211967404",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 475.5
+  },
+  {
+   "sha256": "551854f430801e8352f6562a48077cb04f399cdc505b42f0daaa3ad61d0e9f62",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 651.1
+  },
+  {
+   "sha256": "584646083fa5a0388820f74b73b123910d58b33fac1edd8da6de4122d8329843",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 271.8
+  },
+  {
+   "sha256": "59750ab9e440131a2e01434226be0d8b39391420d3130a4bbe129b154360b691",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 352.1
+  },
+  {
+   "sha256": "5cae5202ddcc29f19f954d81ba138f11b8a4080d05fef63c05a00b9242c06967",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 650.1
+  },
+  {
+   "sha256": "5f9656c4d140f6ee84da24a9241e4c7e8db9b98ab32e9d860731dfbab2cf7477",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 110.5
+  },
+  {
+   "sha256": "5ff5a1bf6c25061affee617272ffa06bbc22b44299e7c3535fcdfe8c1f0c34e8",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 591.8
+  },
+  {
+   "sha256": "607f36ac0cef9c4dcc39b28237db3ccbc254827de7ea3a35b09ddefa267f0e4c",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 74.8
+  },
+  {
+   "sha256": "69539120a306ca0f4f9c87e25badc8a94345668554ae511c2fe6d15caf32ef70",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 576.2
+  },
+  {
+   "sha256": "6a3d111418dae7a42e456550f2dfbbd09ac1df068f36493119c6fefac1f40e26",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 100.5
+  },
+  {
+   "sha256": "6c7619c34497f430c4f7618cfefe07d1defacfae48f6730c20f52e7a7344faa9",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 652.3
+  },
+  {
+   "sha256": "6cad154538301583429bf7ebe03f812afa33e4d2207ce54b2e488f3cc74e4eba",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 80.2
+  },
+  {
+   "sha256": "71afb06333583d75eb7e94aa67701b945065fb2741406d3752111d28d635faf0",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 145.2
+  },
+  {
+   "sha256": "7251a7bb32388600d378a860c9ec0c28f77bef5673c635e79bad4bc07de608b0",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 646.6
+  },
+  {
+   "sha256": "725324998184bb75e46e8ab9782d5888992487ad277878de10de51b0ff90887c",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 650.4
+  },
+  {
+   "sha256": "73ef49ae844b024dc84215f6a00d22e0cf9f19c244003100fdafa76ce55c3b82",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 260.0
+  },
+  {
+   "sha256": "7759ef88fc4e3eac81bac5e3e7768f8b2d2f3749a3379343c4f444975b2e0063",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 305.7
+  },
+  {
+   "sha256": "78f702d92884300dae4537bff4a3b97b97154e55cb3fa86187466751e2da31f5",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 475.7
+  },
+  {
+   "sha256": "7d78f74525a11c83c6638882b0bea5f5cc7963aaa134db19a4fe50e3d644385b",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 257.3
+  },
+  {
+   "sha256": "7dd744a06f88b9461c1c73653ff21e17d17ffeaeb63400dcac57fecc5eaf629b",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 144.9
+  },
+  {
+   "sha256": "81ef49f096ce2f6c458daaa54e9d5b23643a594327fa0c2bfc85b55eb01c00f2",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 651.4
+  },
+  {
+   "sha256": "83b1a191ee3bdd5b2180a1ea455e2f00964da29b170b843203c7f4bdb334ea5d",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 203.3
+  },
+  {
+   "sha256": "847f95f561958adb3475d70ba927c806e6e7a9f288e1e9bc90e84aad43d01ae1",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 202.8
+  },
+  {
+   "sha256": "889e20486aa636bb4691c3744afb7ab132a6ce0343afdcec69b9ff65b83921ea",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 294.1
+  },
+  {
+   "sha256": "89a76ee1536416b632ddbfa183e001a875aea23fd30757fc21c3e4605431d942",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 480.8
+  },
+  {
+   "sha256": "8ae0b7f43574970945d2a050c218373f7da4b67351798de236d1cc3fbce0e14c",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 75.9
+  },
+  {
+   "sha256": "8b7c3193946702777531c942fbb74820ea53e8a5a757e2135331cec23f924f0f",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 403.3
+  },
+  {
+   "sha256": "8ba43da7360dcfcc885b15057e33815aeea69b67a7688644c29cb378fca834e8",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 174.3
+  },
+  {
+   "sha256": "9074fd40ea6a0caa892e6361a6a4e834c2e51e6e98d1ffcda7a9a537594a6917",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "CIRCL-CONOCIDO"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 101.5
+  },
+  {
+   "sha256": "90e429cfa24c43fa784556a0866a43419a8690047e6f3e298e46ce122614c651",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 124.9
+  },
+  {
+   "sha256": "919bc08a36f97c1de97e36bde2a421a529f9ea7b3c4d5b3ef20caac888521f3d",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 353.2
+  },
+  {
+   "sha256": "99b7658dc52cedff3403e0df0b392828baa3344571593115b2349579c2b840ca",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 91.6
+  },
+  {
+   "sha256": "99c70418071eda2d6070246dac08fe6b733634c493b37a8bfbbed4a26266dc40",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 148.9
+  },
+  {
+   "sha256": "9a2d714ddd5c48722c35df8a70e97f12d46bcde05dc79b7242a7e692bd346826",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 649.8
+  },
+  {
+   "sha256": "9a657f8a9e75786f58aa9775b5b403544fc15249a22bc13165472f4ec7c20b6b",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 104.0
+  },
+  {
+   "sha256": "9cd2df6531f71945ceee3f3e855b02435a3767c51f62e6587ea8a885208c0b7a",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 649.1
+  },
+  {
+   "sha256": "9ebf52f59547e6b9c2cc08c829f4f4d8ecf6a2063bb07cdc26d6d17920ef3213",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 303.8
+  },
+  {
+   "sha256": "9f4db76352f4314f4e0a6a9fd9173b1ccbb7be69993673ba194c0a8cfab33086",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 289.3
+  },
+  {
+   "sha256": "9f95bd935ada8459dcd4a6b37a40ebad39c2c7ad024959cb73c0ba6bc814e26a",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 105.9
+  },
+  {
+   "sha256": "a4018431ceef5951f42ba74ff9a78db54d43030590b1ade030136227eee9035d",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 289.3
+  },
+  {
+   "sha256": "a525da1ab2af6c34d7a997bda66b7d99381cfece9aabbe620981fefa49d29f76",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 142.1
+  },
+  {
+   "sha256": "a8e7980ed4dbea8bb5ceeca4b5fef3c8aa3a76d1b933ca94239af3efd5ba2a3e",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 118.4
+  },
+  {
+   "sha256": "ac24f6d0da9372825d16e75a76ec2f43d185a3ab6ecbb1df6d7be482e4ea0412",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 196.4
+  },
+  {
+   "sha256": "ac2ee3bda0a9616d27341b36e0bae58c61515cf99208ec3251f93ae30f955889",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 169.2
+  },
+  {
+   "sha256": "aefaa46082749a5d322ccada8e12edec3c24e34777db26865d1f357749261e6c",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 84.1
+  },
+  {
+   "sha256": "b11380f81b0a704e8c7e84e8a37885f5879d12fbece311813a41992b3e9787f2",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 119.4
+  },
+  {
+   "sha256": "b2b8fd4b8481faa9fb7c8463fbdebb3f4a1f9b7495d2ca6530613bbf070d92c9",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 301.7
+  },
+  {
+   "sha256": "b48c831677227ef7465d3421b89748b6783d83e3f0eeaf5a918337faf8a05516",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 660.4
+  },
+  {
+   "sha256": "b7913355c3a29e9bcb4bc950dd8395b8429ec65a84e50f4ce173a313394b84d8",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 107.3
+  },
+  {
+   "sha256": "b8b352786fd665c922400a60ad622cca3e5dc949cbc02ad18b5f8c6e0635011d",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 655.4
+  },
+  {
+   "sha256": "b8f2ffd39ce3dba04dbdd3600f56ce6c0afee316f3a81b47da431dfe51ed4e43",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 101.7
+  },
+  {
+   "sha256": "bbafb0d313cb0f7a55395f950a0a1337934af072b3d4ebafc704bab60f03fdfc",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 609.0
+  },
+  {
+   "sha256": "c7715fa575c7f7345bffbd9e1233d1948f4179cd8030c91c9cd22ee27885f40f",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 113.1
+  },
+  {
+   "sha256": "ca3ebe2ce77f73faf246331eff19f8c33966520ff7c3369d83d244dfdbda0a1a",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 650.6
+  },
+  {
+   "sha256": "ca479a93803b3967353f8c5ded93d11d7081df0d246dea41c869651a07ebe539",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 138.8
+  },
+  {
+   "sha256": "ca47e13a2980817e7849ddfef70312542ed11efaeba7b1b583161c06a440baf2",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 144.2
+  },
+  {
+   "sha256": "caef6fe85c234616913702344fbbe8e57ada39cdf5003705f665f5310c3a1198",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 706.5
+  },
+  {
+   "sha256": "cea857b73ddd032c5a5da4c3c815dc68360d31ca2c2f5513f8683b170294a6af",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 651.5
+  },
+  {
+   "sha256": "d10e19cd89e28aa5a5780d2bc917e7dc49f2b15dbaa84511a039c0ad2b94b106",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 163.5
+  },
+  {
+   "sha256": "d378eafd2f24af93bfd44936867aa85d2b78434b7fd04960f7ed696f337b4389",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 419.5
+  },
+  {
+   "sha256": "d3bd11226205bd58b2193e7aaec35abd44e2e4949c87e456d877a9f01e31daac",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 299.6
+  },
+  {
+   "sha256": "d53c879f7dc2a442def16e02962dcb54d76ab427aaba122813efb31cb9daf419",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 205.0
+  },
+  {
+   "sha256": "d5dea9a51b984be9d7fa76e3e8ff89cfb97c335927331e8e348b9ee269070c1b",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 651.8
+  },
+  {
+   "sha256": "d5e4db7daf438660a0659b8eb31f5c4c2fb7c47f56440aef79d30bd1c78cf328",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 147.9
+  },
+  {
+   "sha256": "d76fca7428f6d436ab7859b9e29ad06e0571e6f36ec5007f4ac1c0d165183484",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 464.2
+  },
+  {
+   "sha256": "db7041e2f74ba1581a02e31080961dfb8ed810329fc0befd447d96ae8ef0245f",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 215.7
+  },
+  {
+   "sha256": "db888aa3ec408d6ce014b09177857edee983647d562ab55c9ca0325398d21d43",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 435.3
+  },
+  {
+   "sha256": "dd76c4658847db272b8caa3140a94a810a69aec754c29f1085f41fa6bdf53d20",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 662.1
+  },
+  {
+   "sha256": "de81eacd045a88598f16680ce01bf99837b1d8170c7fc38a18747ef10e930776",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 127.4
+  },
+  {
+   "sha256": "dec1d6a0becd2370aa172407ac5f9e83fffccba717b1456cf56ea85caf0f6c0e",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 101.8
+  },
+  {
+   "sha256": "df668ebc65fd0035faed898755e4dd1ee61f76f58b6a49448f6489765e1fbc2a",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "CERTIFICADO-MALWARE"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "malicioso",
+   "segundos": 102.6
+  },
+  {
+   "sha256": "e1c4d064c1353ba75771662a61b7b529d4a206aa3cce1d5ca6529c53ab8b0946",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 199.4
+  },
+  {
+   "sha256": "e56f39d14f0f68ddebbfa81d0ee8b579918ef2bae12ae916c373a5ab27485797",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 216.6
+  },
+  {
+   "sha256": "e671d055cf225c7a6921caec2377db13b1513cecb94af9ca3fb94924caf742dd",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 280.4
+  },
+  {
+   "sha256": "e8afbf1004ae40d87fb25005117f692b97e889a4393cc790fbd7a5e8ffea46cb",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 56.2
+  },
+  {
+   "sha256": "e9f2856e7040aeebd9a4f0107296fd2a13873e482bfafe285652687af25ab949",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 309.8
+  },
+  {
+   "sha256": "ea9f63b2c579cee274efd8a346508ebb4976b6056f6f5d11815cafd8c1474343",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "SUPLANTACION",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 410.0
+  },
+  {
+   "sha256": "eca23985908165bcc9684bf5b0b500601cf0f1861dd97192517beb0401e601f2",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 102.7
+  },
+  {
+   "sha256": "ed130e3df72984c816fe23f9f61f0ae01478840d1227015df4e44685523abbd9",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 554.2
+  },
+  {
+   "sha256": "ee8cfbf7477be7195ab9304ccc1f8a01485069894e8ec7cdd56d92181cdded16",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 139.7
+  },
+  {
+   "sha256": "eee98aabaf632f6d85b08f40401058696980c57a60bbf57ffae069e6ee1b827c",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 149.3
+  },
+  {
+   "sha256": "f111bdb2f6a49028020fe81d3ddfd6e6d7548f6eba3e45bd66b620e9c9957ee4",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 139.4
+  },
+  {
+   "sha256": "f83c9d6e5c74b428db207ecf02eb277858114ff6fb9ce7d91610dba453bd58a4",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB"
+   ],
+   "alarma_sin_mb": false,
+   "nivel_sin_mb": "sin indicios",
+   "segundos": 175.3
+  },
+  {
+   "sha256": "faa5ebf75b335b2146d7088779e313e26700f90adce41a24f423427af8095b45",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "FIRMA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 285.3
+  },
+  {
+   "sha256": "ff1f9759b3c2e3bc6d57b94cb08dbfc332e335fc1b5959a0b198d29c2e3a823f",
+   "veredicto": "malicioso",
+   "reglas": [
+    "MB",
+    "YARA"
+   ],
+   "alarma_sin_mb": true,
+   "nivel_sin_mb": "sospechoso",
+   "segundos": 289.2
+  }
+ ],
+ "errores_detalle": []
+}

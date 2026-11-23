@@ -242,3 +242,17 @@ Las tres salen «malicioso» con el estático (MalwareBazaar y EMBER2024), así 
 Los hosts se contrastan con las listas locales que haya al calcular (`listas_locales`: las del 2026-10-26), así que `RED-FICHADO` puede moverse si se actualizan. De las 40 ejecuciones de malware, 39 se recalculan desde la VM; la que CAPEsolo dejó sin informe se queda como estaba. Los legítimos son los que ya se ejecutaron el 12-11-2026 (`LEGITIMOS_DINAMICO`, en `remany-datos\experimentos\`): `calcular` los lee, no los vuelve a ejecutar.
 
 Límites: los legítimos sin firma lo son por su procedencia (instalados en el equipo de pruebas, Defender sin amenazas), no por una fuente externa, y salen de solo 12 programas. El malware son cuatro familias conocidas, no un conjunto evasivo. Se lanza con `evaluar_entero.py estatico --n 100 --sin-system32`, `anfitrion`, `sinfirma`, `dinamico` y `calcular`, que escribe `resultados-7.3-entero.json` (sin nombres ni huellas de los benignos: dirían qué hay instalado). El detalle de cada fichero, con rutas, está en `remany-datos\evaluacion-7.3\`.
+
+## Malware evasivo: lo que EMBER2024 no ve (23-11-2026)
+
+El conjunto evasivo que pide el hito 7. De las 2.747 muestras de malware de 2024-2026 que hay en `ember-entreno`, **136 puntúan por debajo de 0,63** con el modelo de remAny: EMBER2024 no las detecta. Se eligen puntuando las *features* que ya trae EMBER2024, sin abrir ninguna muestra (`evasivos-candidatos.json`); los zips se copian tal cual, cifrados. `evaluar_entero.py evasivos` pasa el estático entero de remAny (el mismo que `estatico`: Defender, firma, YARA, capa, DIE, EMBER2024 y las listas) en un Espacio aislado sin red, y `calcular-evasivos` cuenta qué capas las cogen **sin contar MalwareBazaar**, porque las muestras salen de allí y MB las tiene todas.
+
+| | Muestras (132 con informe) |
+|---|---|
+| Veredicto con MalwareBazaar | 132 «malicioso» |
+| **Alguna alarma sin MalwareBazaar** | **67 (51 %)**: 66 «sospechoso» y 1 «malicioso» |
+| Sin indicios sin MalwareBazaar | 65 |
+
+Por regla, sin MB: FIRMA (lleva firma, pero no es válida) 39, YARA 16, SUPLANTACION 15 y CERTIFICADO-MALWARE 1 (el único «malicioso»). Solas, sin otra regla: FIRMA 35, YARA 16 y SUPLANTACION 11. CIRCL-CONOCIDO sale en 1, pero es una nota, no una alarma. Mediana de 204 s por muestra (la más lenta, 707 s, casi todo capa).
+
+Lo que dice: donde EMBER2024 falla, el resto del estático coge la mitad, sobre todo por la firma rota; la otra mitad solo la da MalwareBazaar (o el dinámico, que aquí no se midió). Por eso remAny no dice «limpio» por debajo del umbral de EMBER2024. Límites: 4 de las 136 no acabaron antes del tope de 10 h del Espacio aislado y no cuentan; no hay benignos en esta tanda (las falsas alarmas de FIRMA, YARA y SUPLANTACION se midieron arriba, en la opción 2); y «evasivo» aquí quiere decir «evade a EMBER2024», no a remAny entero. Resultado por muestra (huellas y reglas) en `resultados-evasivos.json`; los informes, en `remany-datos\evaluacion-7.3\entero\evasivos\`.

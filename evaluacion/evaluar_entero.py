@@ -6,6 +6,9 @@
     python evaluar_entero.py sinfirma [--n 100]       legítimos SIN firma de los programas instalados, en este equipo (benignos-sin-firma.json)
     python evaluar_entero.py dinamico [--por-familia 5] [--motor capesolo]  el dinámico en la VM («remany vm crear»), sin red, de N muestras de cada
                                                       familia; con CAPEsolo, a dinamico-capesolo\\ y con la rama hito-6-capesolo en PYTHONPATH
+    python evaluar_entero.py evasivos [--n 136]       (2026-11-23) el estático entero, igual que «estatico», del malware EVASIVO: el de 2024-2026 de
+                                                      ember-entreno que EMBER2024 no detecta (por debajo de 0,63, puntuado con sus features ya calculadas)
+    python evaluar_entero.py calcular-evasivos        qué capas de remAny cogen ese malware, sin contar MalwareBazaar -> resultados-evasivos.json
     python evaluar_entero.py calcular                 tasas por regla y en conjunto -> resultados-7.3-entero.json (solo huellas, reglas y estados). El dinámico se
                                                       recalcula desde lo que trajo la VM, sin ejecutar nada: cada motor, los dos juntos («ambos») y las falsas
                                                       alarmas con los legítimos ya ejecutados (LEGITIMOS_DINAMICO)
@@ -37,6 +40,8 @@ CARPETA = Path(DATOS) / "evaluacion-7.3"
 ENTERO = CARPETA / "entero"
 NIVEL = {regla[0]: regla[1] for regla in veredicto.REGLAS}  # "MB" -> "malicioso"
 RESULTADOS = Path(__file__).parent / "resultados-7.3-entero.json"
+EVASIVOS = CARPETA / "evasivos.json"  # [{"sha256", "ember", "familia"}]: el malware que EMBER2024 no detecta; sus zips, en CARPETA / "evasivos"
+RESULTADOS_EVASIVOS = Path(__file__).parent / "resultados-evasivos.json"
 SIN_FIRMA = CARPETA / "benignos-sin-firma.json"  # con rutas y programas: fuera del repositorio, como benignos-variados.json (dice qué hay instalado)
 # Estado Authenticode de muchos ficheros en un solo PowerShell (uno por fichero, como estatico.verificar_firma, serían ~1 s cada uno: 2139 .exe el 2026-11-12)
 FIRMAS_PS = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content -LiteralPath '{lista}' -Encoding UTF8 | ForEach-Object {{ "
@@ -64,7 +69,9 @@ def _guardar(ruta, datos):
 
 
 def _trabajos(eval_, n_malware, n_system32):
-    """[(grupo, id)]: las n primeras muestras de malware de muestras.json y los n primeros .exe de System32."""
+    """[(grupo, id)]: las n primeras muestras de malware de muestras.json y los n primeros .exe de System32. n_system32 < 0: las n primeras de evasivos.json."""
+    if n_system32 < 0:
+        return [("evasivo", e["sha256"]) for e in json.loads((eval_ / EVASIVOS.name).read_text(encoding="utf-8"))[:n_malware]]
     system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
     trabajos = [("malware", m["sha256"]) for m in json.loads((eval_ / "muestras.json").read_text(encoding="utf-8"))["malware"][:n_malware]]
     # El mismo orden que evaluar_73 (sorted de os.listdir: mayúsculas primero, de ARP.EXE en adelante), para medir los mismos benignos
@@ -76,8 +83,8 @@ def _uno(grupo, id_, eval_, salida):
     system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
     inicio = time.monotonic()
     try:
-        if grupo == "malware":
-            with pyzipper.AESZipFile(eval_ / "malware" / f"{id_}.zip") as z:
+        if grupo in ("malware", "evasivo"):
+            with pyzipper.AESZipFile(eval_ / ("malware" if grupo == "malware" else "evasivos") / f"{id_}.zip") as z:
                 z.setpassword(b"infected")
                 nombre = z.namelist()[0]
                 ruta = Path(r"C:\muestras") / id_ / estatico._nombre_seguro(nombre)  # el nombre lo pone el atacante: el mismo arreglo que copia_temporal
@@ -181,7 +188,7 @@ def en_anfitrion(trabajos, obras):
     print(f"{datetime.now():%H:%M} hecho", flush=True)
 
 
-def lanzar_estatico(n, n_system32):
+def lanzar_estatico(n, n_system32, salida=ENTERO / "estatico"):
     """El estático entero en un Espacio aislado nuevo, como empaquetar.probar: paquete, código, muestras y datos en solo lectura, sin red. n_system32 = 0: solo el malware
     (los de System32 van mejor con en_anfitrion)."""
     import xml.etree.ElementTree as ET
@@ -189,7 +196,6 @@ def lanzar_estatico(n, n_system32):
     from empaquetar import SALIDA, wsb
     from remany import dinamico
 
-    salida = ENTERO / "estatico"
     entrada = ENTERO / "entrada"
     salida.mkdir(parents=True, exist_ok=True)
     entrada.mkdir(parents=True, exist_ok=True)
@@ -237,6 +243,40 @@ def lanzar_estatico(n, n_system32):
         wsb("stop", "--id", id_)
         dinamico._cerrar_ventana(id_)
     print(f"{datetime.now():%H:%M} hecho: {len(list(salida.glob('*.json')))} JSON en {salida}", flush=True)
+
+
+def preparar_evasivos():
+    """evasivos.json y sus zips (copiados tal cual, cifrados) desde evasivos-candidatos.json, que sale de puntuar con EMBER2024 las features ya calculadas de
+    ember-entreno: ninguna muestra se abre para elegirlas."""
+    candidatos = json.loads((CARPETA / "evasivos-candidatos.json").read_text(encoding="utf-8"))
+    origen, destino = Path(DATOS) / "ember-entreno" / "malware", CARPETA / "evasivos"
+    destino.mkdir(exist_ok=True)
+    for c in candidatos:
+        if not (destino / f"{c['sha256']}.zip").exists():
+            shutil.copy2(origen / f"{c['sha256']}.zip", destino)
+    _guardar(EVASIVOS, [{"sha256": c["sha256"], "ember": round(c["ember"], 4), "familia": c.get("familia") or None} for c in sorted(candidatos, key=lambda c: c["sha256"])])
+    return len(candidatos)
+
+
+def calcular_evasivos():
+    """Qué capas cogen el malware que EMBER2024 no detecta, sin contar MalwareBazaar (las muestras salen de allí: MB las tiene todas)."""
+    filas, errores = [], []
+    for f in sorted((ENTERO / "evasivos").glob("evasivo-*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        if "error" in d:
+            errores.append({"sha256": d["id"], "error": d["error"]})
+            continue
+        reglas = _reglas(d["informe"]["veredicto"])
+        sin_mb = [r for r in reglas if r != "MB" and NIVEL.get(r) in ("malicioso", "sospechoso")]
+        filas.append({"sha256": d["id"], "veredicto": d["informe"]["veredicto"]["veredicto"], "reglas": reglas, "alarma_sin_mb": bool(sin_mb),
+                      "nivel_sin_mb": max((NIVEL[r] for r in sin_mb), key=("sospechoso", "malicioso").index, default="sin indicios"), "segundos": d["segundos"]})
+    por_regla = Counter(r for fila in filas for r in fila["reglas"] if r != "MB")
+    resumen = {"fecha": date.today().isoformat(), "muestras": len(filas) + len(errores), "con_informe": len(filas), "errores": len(errores),
+               "veredicto_con_mb": dict(Counter(f["veredicto"] for f in filas)), "alarma_sin_mb": sum(f["alarma_sin_mb"] for f in filas),
+               "nivel_sin_mb": dict(Counter(f["nivel_sin_mb"] for f in filas)), "por_regla_sin_mb": dict(por_regla.most_common()),
+               "filas": filas, "errores_detalle": errores}
+    RESULTADOS_EVASIVOS.write_text(json.dumps(resumen, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps({k: v for k, v in resumen.items() if k not in ("filas", "errores_detalle")}, ensure_ascii=False, indent=1))
 
 
 # Dónde escribe cada motor, en ENTERO. calcular() resume todas las carpetas dinamico* que haya (la clave de su fila, con «_»). CAPEsolo va sin red falsa
@@ -434,6 +474,9 @@ if __name__ == "__main__":
     dn.add_argument("--por-familia", type=int, default=5)
     dn.add_argument("--motor", choices=tuple(CARPETAS_DINAMICO), default="noriben")
     s.add_parser("calcular")
+    ev = s.add_parser("evasivos")
+    ev.add_argument("--n", type=int, default=1000)
+    s.add_parser("calcular-evasivos")
     d = s.add_parser("dentro")
     for nombre in ("parte", "obras", "n", "n_system32"):
         d.add_argument(nombre, type=int)
@@ -443,5 +486,6 @@ if __name__ == "__main__":
     a = p.parse_args()
     {"estatico": lambda: lanzar_estatico(a.n, 0 if a.sin_system32 else a.n), "anfitrion": lambda: en_anfitrion(_trabajos(CARPETA, 0, a.n), a.obras),
      "sinfirma": lambda: en_anfitrion([("sinfirma", e["sha256"]) for e in benignos_sin_firma(a.n)], a.obras),
-     "dinamico": lambda: lanzar_dinamico(a.por_familia, a.motor), "calcular": calcular,
+     "dinamico": lambda: lanzar_dinamico(a.por_familia, a.motor), "calcular": calcular, "calcular-evasivos": calcular_evasivos,
+     "evasivos": lambda: lanzar_estatico(min(a.n, preparar_evasivos()), -1, ENTERO / "evasivos"),
      "dentro": lambda: dentro(a.parte, a.obras, a.n, a.n_system32), "uno": lambda: _uno(a.grupo, a.id, Path(a.eval_), Path(a.salida))}[a.etapa]()
