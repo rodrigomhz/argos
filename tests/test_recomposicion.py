@@ -699,6 +699,16 @@ for mala in (r"{app}\..\..\Windows\malo.exe", r"C:\Windows\malo.exe", r"\malo.ex
 herramientas._lanzar = lambda orden, espera, env=None: (ordenes.append(orden[1]), (0, "   12345  2026-11-23 10:00     {app}\\bueno..exe\n", ""))[1]
 ordenes.clear()
 assert instaladores._innounp(Path("setup.exe"), Path("dentro"))[0] == 0 and ordenes == ["-v", "-x"], ordenes  # «bueno..exe» no es «..»: se saca
+# 2026-11-23: un «..» en una línea con otro formato (que no se lee como fichero) también para; y un listado del que no se entiende nada, igual
+for salida, motivo in (("   12345  2026-11-23 10:00     {app}\\bueno.exe\n  ?? 10  {app}\\..\\..\\malo.exe\n", "se saldría de su carpeta"),
+                       ("Inno Setup archive: setup.exe\nformato nuevo que no se entiende\n", "no se entiende el listado")):
+    herramientas._lanzar = lambda orden, espera, env=None, salida=salida: (ordenes.append(orden[1]), (0, salida, ""))[1]
+    ordenes.clear()
+    try:
+        instaladores._innounp(Path("setup.exe"), Path("dentro"))
+        raise AssertionError("tenía que fallar")
+    except instaladores.ErrorInstalador as error:
+        assert motivo in str(error) and ordenes == ["-v"], (error, ordenes)
 herramientas._lanzar = lanzar_de_verdad
 
 # Cargas en base64 (los «binders» .NET guardan así lo que sueltan): como texto y como cadena UTF-16, con un ejecutable sin firma detrás

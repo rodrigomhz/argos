@@ -131,18 +131,25 @@ def _innoextract(ruta, destino):
 
 # Una línea del listado de «innounp -v»: «   7348848  2025-11-24 14:30     {app}\WizTree.exe»
 LINEA_INNOUNP = re.compile(r"^\s*\d+\s+\d{4}-\d\d-\d\d \d\d:\d\d\s+(.+?)\s*$", re.M)
+TRAMO_FUERA = re.compile(r"(^|[\\/\s])\.\.([\\/]|\s*$)", re.M)  # «..» como trozo de una ruta, en cualquier línea del listado
 INNOUNP_COMUN = ["-b", "-h", "-o", "-u"]  # por lotes (no pide contraseña ni pregunta), sin cabecera ni colores, y en UTF-8
 
 
 def _innounp(ruta, destino):
     """innounp abre los Inno Setup 6.1 en adelante, que innoextract 1.9 no sabe. innoextract limpia las rutas con «..»; de innounp no consta, así que primero se
-    lista y, si alguna ruta se saldría de destino (con «..» o absoluta), no se saca nada."""
+    lista y, si alguna ruta se saldría de destino (con «..» o absoluta), no se saca nada. Un «..» como trozo de ruta se busca en TODA la salida, también en una línea
+    con otro formato que el esperado; y un listado del que no se entiende ninguna línea tampoco se saca (2026-11-23)."""
     exe = herramientas.ruta("innounp")
     try:
         codigo, salida, errores = herramientas._lanzar([exe, "-v", *INNOUNP_COMUN, str(ruta)], ESPERA)
         if codigo != 0:
             return codigo, salida, errores
-        for nombre in LINEA_INNOUNP.findall(salida):
+        nombres = LINEA_INNOUNP.findall(salida)
+        if not nombres:
+            raise ErrorInstalador("no se entiende el listado de innounp: no se saca nada")
+        if fuera := TRAMO_FUERA.search(salida):
+            raise ErrorInstalador(f"una ruta del instalador se saldría de su carpeta ({fuera.group(0).strip()}): no se saca nada")
+        for nombre in nombres:
             if ".." in re.split(r"[\\/]", nombre) or re.match(r"[a-zA-Z]:|[\\/]", nombre):
                 raise ErrorInstalador(f"una ruta del instalador se saldría de su carpeta ({nombre}): no se saca nada")
         return herramientas._lanzar([exe, "-x", *INNOUNP_COMUN, "-q", "-y", f"-d{destino}", str(ruta)], ESPERA)
