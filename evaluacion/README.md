@@ -107,6 +107,22 @@ Se lanza con `evaluar_73.py evaluar --variados 100` (19 min 30 s medidos). Escri
 
 La clave gratuita admite 4 consultas por minuto, así que tarda unos 68 minutos (medido: 261 consultas). Lo ya preguntado se guarda en `remany-datos\evaluacion-7.3\vt-cache.json` y relanzarlo sigue por donde iba. `calibracion-vt.json` lleva solo huellas y cuentas.
 
+### Hosts: el umbral de RED-VT-ALTO (23-11-2026)
+
+`calibrar_vt_red.py` pregunta a VirusTotal, con el mismo código que remAny (`enlinea.virustotal_red`: solo sale el dominio o la IP), por 200 hosts: **100 servidores de malware** sacados al azar, con semilla fija, de las listas locales de abuse.ch (40 dominios y 40 IP de mando de ThreatFox y 20 hosts de descarga de URLhaus) y **100 legítimos** escritos a mano: sitios muy visitados, los de Windows y Microsoft y, sobre todo, los difíciles, los servicios legítimos que el malware usa para esconderse (GitHub, Discord, Telegram, Pastebin, Dropbox, Mega, CDN, nubes, servicios de «cuál es mi IP», DNS dinámico, escritorio remoto, DNS públicos). Los 200 tenían datos.
+
+| Umbral (motores) | Servidores de malware detectados (100) | Legítimos marcados (100) |
+|---|---|---|
+| 1 | 99 | 15 |
+| 2 | 95 | 1 |
+| 3 | 89 | 1 |
+| 4 | 82 | 0 |
+| **5 (el actual, el mismo que para ficheros)** | **72** | **0** |
+| 6 | 65 | 0 |
+| 10 | 38 | 0 |
+
+Los legítimos con alguna detección son casi todos de un motor (DNS públicos, servicios de IP, Telegram, Mega, Steam, AnyDesk, PyPI, el inicio de sesión de Microsoft); el más alto, `dl.dropboxusercontent.com`, con 3. **Se queda 5**: con 4 se detectarían 10 más sin ninguna falsa alarma aquí, pero a un solo motor del legítimo más alto, y con 100 legítimos eso no da margen. RED-VT-ALTO no va sola: esos mismos servidores están en URLhaus o ThreatFox (de ahí salieron), y RED-MALWARE y RED-FICHADO los dan como «malicioso»; VirusTotal es la segunda opinión para lo que aún no está en las listas. Límite: los de malware salen de las listas de abuse.ch, así que son servidores ya fichados (con detecciones más altas que uno recién montado). Detalle por host en `calibracion-vt-red.json`.
+
 ### Malware reciente (04-11-2026)
 
 Para no medir solo familias conocidas, `calibrar_vt_recientes.py` pide a MalwareBazaar las 100 últimas recepciones (`get_recent`, `selector=100`) y se queda con los **28 ejecutables** (`file_type == exe`); no baja ningún fichero. Pregunta sus huellas a VirusTotal con la misma caché y el mismo ritmo que `calibrar_vt.py`.

@@ -1,0 +1,1556 @@
+{
+  "umbral_actual": 5,
+  "con_datos": {
+    "malware": 100,
+    "benignos": 100
+  },
+  "sin_datos": {
+    "malware": 0,
+    "benignos": 0
+  },
+  "benignos_con_alguno": [
+    [
+      "dl.dropboxusercontent.com",
+      3
+    ],
+    [
+      "pypi.org",
+      1
+    ],
+    [
+      "login.microsoftonline.com",
+      1
+    ],
+    [
+      "azureedge.net",
+      1
+    ],
+    [
+      "objects.githubusercontent.com",
+      1
+    ],
+    [
+      "api.telegram.org",
+      1
+    ],
+    [
+      "mega.nz",
+      1
+    ],
+    [
+      "ip-api.com",
+      1
+    ],
+    [
+      "steamcommunity.com",
+      1
+    ],
+    [
+      "anydesk.com",
+      1
+    ],
+    [
+      "8.8.8.8",
+      1
+    ],
+    [
+      "8.8.4.4",
+      1
+    ],
+    [
+      "1.1.1.1",
+      1
+    ],
+    [
+      "9.9.9.9",
+      1
+    ],
+    [
+      "208.67.220.220",
+      1
+    ]
+  ],
+  "tabla": [
+    {
+      "umbral": 1,
+      "malware_detectado": 99,
+      "benignos_marcados": 15
+    },
+    {
+      "umbral": 2,
+      "malware_detectado": 95,
+      "benignos_marcados": 1
+    },
+    {
+      "umbral": 3,
+      "malware_detectado": 89,
+      "benignos_marcados": 1
+    },
+    {
+      "umbral": 4,
+      "malware_detectado": 82,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 5,
+      "malware_detectado": 72,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 6,
+      "malware_detectado": 65,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 7,
+      "malware_detectado": 58,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 8,
+      "malware_detectado": 51,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 9,
+      "malware_detectado": 44,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 10,
+      "malware_detectado": 38,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 11,
+      "malware_detectado": 33,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 12,
+      "malware_detectado": 31,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 13,
+      "malware_detectado": 17,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 14,
+      "malware_detectado": 12,
+      "benignos_marcados": 0
+    },
+    {
+      "umbral": 15,
+      "malware_detectado": 8,
+      "benignos_marcados": 0
+    }
+  ],
+  "hosts": {
+    "malware": [
+      {
+        "host": "uqmsyasksaoaiqso.xyz",
+        "cuenta": [
+          13,
+          92
+        ]
+      },
+      {
+        "host": "zanakillakill.cc",
+        "cuenta": [
+          8,
+          92
+        ]
+      },
+      {
+        "host": "securequoteme.com",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "donutbets.net",
+        "cuenta": [
+          6,
+          92
+        ]
+      },
+      {
+        "host": "edgscan.live",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "tristan.sexy",
+        "cuenta": [
+          9,
+          92
+        ]
+      },
+      {
+        "host": "boymoder.ddns.net",
+        "cuenta": [
+          9,
+          92
+        ]
+      },
+      {
+        "host": "syosaiagugksyyye.xyz",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "nathanallard.life",
+        "cuenta": [
+          2,
+          92
+        ]
+      },
+      {
+        "host": "norvenor5.qi3mavel.in.net",
+        "cuenta": [
+          4,
+          92
+        ]
+      },
+      {
+        "host": "ewoasiiiaggammko.xyz",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "aientertainmentcompany.com",
+        "cuenta": [
+          9,
+          92
+        ]
+      },
+      {
+        "host": "zaerkos.rest",
+        "cuenta": [
+          22,
+          92
+        ]
+      },
+      {
+        "host": "bedpocket.xyz",
+        "cuenta": [
+          15,
+          92
+        ]
+      },
+      {
+        "host": "caltvora.cc",
+        "cuenta": [
+          6,
+          92
+        ]
+      },
+      {
+        "host": "pine.beatdropkec.com",
+        "cuenta": [
+          17,
+          92
+        ]
+      },
+      {
+        "host": "yyqewussumqweisi.xyz",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "inqix.com",
+        "cuenta": [
+          9,
+          92
+        ]
+      },
+      {
+        "host": "charlotteawning.com",
+        "cuenta": [
+          7,
+          92
+        ]
+      },
+      {
+        "host": "articio.top",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "j.gam99.org",
+        "cuenta": [
+          3,
+          92
+        ]
+      },
+      {
+        "host": "mauriciolizcano.com.co",
+        "cuenta": [
+          14,
+          92
+        ]
+      },
+      {
+        "host": "rest.echofetch.cc",
+        "cuenta": [
+          10,
+          92
+        ]
+      },
+      {
+        "host": "zythdolm.cn",
+        "cuenta": [
+          18,
+          92
+        ]
+      },
+      {
+        "host": "lot.psgiran.news",
+        "cuenta": [
+          13,
+          92
+        ]
+      },
+      {
+        "host": "apexstorm6link.solavern.garden",
+        "cuenta": [
+          11,
+          92
+        ]
+      },
+      {
+        "host": "auth.predatordeuce.cc",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "instant-healthonline.com",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "aprilrecactivepro.org",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "robertjonesrealty.com",
+        "cuenta": [
+          15,
+          92
+        ]
+      },
+      {
+        "host": "u.dax96.org",
+        "cuenta": [
+          8,
+          92
+        ]
+      },
+      {
+        "host": "goodsport2023.win",
+        "cuenta": [
+          14,
+          92
+        ]
+      },
+      {
+        "host": "fencecompanycharleston.com",
+        "cuenta": [
+          14,
+          92
+        ]
+      },
+      {
+        "host": "rx.aloytoto.org",
+        "cuenta": [
+          5,
+          92
+        ]
+      },
+      {
+        "host": "vn47n.icu",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "cincycarpetcleaning.com",
+        "cuenta": [
+          13,
+          92
+        ]
+      },
+      {
+        "host": "x2uegexhalau7yn5aa6pkmq6vxx54p7hpda5fie66lhz2vlul65sjzyd.onion",
+        "cuenta": [
+          5,
+          92
+        ]
+      },
+      {
+        "host": "lmat.sa.com",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "origin-apk.obwhatsappdownload.com",
+        "cuenta": [
+          5,
+          92
+        ]
+      },
+      {
+        "host": "onboarding.radiantfluxstudio.com",
+        "cuenta": [
+          15,
+          92
+        ]
+      },
+      {
+        "host": "62.164.177.228",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "216.126.225.243",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "89.106.1.118",
+        "cuenta": [
+          8,
+          92
+        ]
+      },
+      {
+        "host": "38.22.89.117",
+        "cuenta": [
+          14,
+          92
+        ]
+      },
+      {
+        "host": "3.39.249.68",
+        "cuenta": [
+          7,
+          92
+        ]
+      },
+      {
+        "host": "107.175.49.181",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "67.217.228.3",
+        "cuenta": [
+          3,
+          92
+        ]
+      },
+      {
+        "host": "54.232.140.167",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "62.113.112.169",
+        "cuenta": [
+          2,
+          92
+        ]
+      },
+      {
+        "host": "182.126.209.7",
+        "cuenta": [
+          4,
+          92
+        ]
+      },
+      {
+        "host": "194.182.87.116",
+        "cuenta": [
+          9,
+          92
+        ]
+      },
+      {
+        "host": "192.253.227.88",
+        "cuenta": [
+          6,
+          92
+        ]
+      },
+      {
+        "host": "144.172.106.142",
+        "cuenta": [
+          5,
+          92
+        ]
+      },
+      {
+        "host": "111.248.192.128",
+        "cuenta": [
+          2,
+          92
+        ]
+      },
+      {
+        "host": "2.27.5.37",
+        "cuenta": [
+          2,
+          92
+        ]
+      },
+      {
+        "host": "31.220.93.222",
+        "cuenta": [
+          2,
+          92
+        ]
+      },
+      {
+        "host": "5.101.84.202",
+        "cuenta": [
+          13,
+          92
+        ]
+      },
+      {
+        "host": "169.58.248.162",
+        "cuenta": [
+          8,
+          92
+        ]
+      },
+      {
+        "host": "185.145.145.67",
+        "cuenta": [
+          4,
+          92
+        ]
+      },
+      {
+        "host": "103.118.244.128",
+        "cuenta": [
+          3,
+          92
+        ]
+      },
+      {
+        "host": "38.55.193.25",
+        "cuenta": [
+          4,
+          92
+        ]
+      },
+      {
+        "host": "45.83.28.88",
+        "cuenta": [
+          8,
+          92
+        ]
+      },
+      {
+        "host": "50.114.115.192",
+        "cuenta": [
+          3,
+          92
+        ]
+      },
+      {
+        "host": "76.164.192.173",
+        "cuenta": [
+          6,
+          92
+        ]
+      },
+      {
+        "host": "192.3.73.139",
+        "cuenta": [
+          5,
+          92
+        ]
+      },
+      {
+        "host": "157.254.167.56",
+        "cuenta": [
+          3,
+          92
+        ]
+      },
+      {
+        "host": "158.94.208.152",
+        "cuenta": [
+          13,
+          92
+        ]
+      },
+      {
+        "host": "45.92.1.165",
+        "cuenta": [
+          18,
+          92
+        ]
+      },
+      {
+        "host": "45.139.104.222",
+        "cuenta": [
+          10,
+          92
+        ]
+      },
+      {
+        "host": "80.31.136.21",
+        "cuenta": [
+          4,
+          92
+        ]
+      },
+      {
+        "host": "154.91.52.181",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "34.44.231.26",
+        "cuenta": [
+          3,
+          92
+        ]
+      },
+      {
+        "host": "104.248.81.151",
+        "cuenta": [
+          4,
+          92
+        ]
+      },
+      {
+        "host": "144.172.100.157",
+        "cuenta": [
+          7,
+          92
+        ]
+      },
+      {
+        "host": "18.166.222.99",
+        "cuenta": [
+          4,
+          92
+        ]
+      },
+      {
+        "host": "142.93.58.98",
+        "cuenta": [
+          7,
+          92
+        ]
+      },
+      {
+        "host": "4.236.165.30",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "64.81.30.35",
+        "cuenta": [
+          6,
+          92
+        ]
+      },
+      {
+        "host": "173.212.242.81",
+        "cuenta": [
+          5,
+          92
+        ]
+      },
+      {
+        "host": "202.144.135.78",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "125.25.107.120",
+        "cuenta": [
+          3,
+          92
+        ]
+      },
+      {
+        "host": "211.21.108.140",
+        "cuenta": [
+          7,
+          92
+        ]
+      },
+      {
+        "host": "182.121.151.11",
+        "cuenta": [
+          10,
+          92
+        ]
+      },
+      {
+        "host": "da607p7qeops0oicos80wrfem8nncpm6k.oast.pro",
+        "cuenta": [
+          7,
+          92
+        ]
+      },
+      {
+        "host": "222.141.127.225",
+        "cuenta": [
+          12,
+          92
+        ]
+      },
+      {
+        "host": "42.232.231.31",
+        "cuenta": [
+          10,
+          92
+        ]
+      },
+      {
+        "host": "144.48.135.104",
+        "cuenta": [
+          2,
+          92
+        ]
+      },
+      {
+        "host": "mc.heyiwei.net",
+        "cuenta": [
+          17,
+          92
+        ]
+      },
+      {
+        "host": "47.76.159.198",
+        "cuenta": [
+          4,
+          92
+        ]
+      },
+      {
+        "host": "219.157.213.59",
+        "cuenta": [
+          6,
+          92
+        ]
+      },
+      {
+        "host": "175.165.80.178",
+        "cuenta": [
+          8,
+          92
+        ]
+      },
+      {
+        "host": "105.186.85.167",
+        "cuenta": [
+          10,
+          92
+        ]
+      },
+      {
+        "host": "42.233.105.2",
+        "cuenta": [
+          4,
+          92
+        ]
+      },
+      {
+        "host": "178.204.32.56",
+        "cuenta": [
+          4,
+          92
+        ]
+      },
+      {
+        "host": "113.231.22.75",
+        "cuenta": [
+          5,
+          92
+        ]
+      },
+      {
+        "host": "91.124.130.216",
+        "cuenta": [
+          6,
+          92
+        ]
+      },
+      {
+        "host": "115.53.209.73",
+        "cuenta": [
+          9,
+          92
+        ]
+      },
+      {
+        "host": "178.141.131.166",
+        "cuenta": [
+          7,
+          92
+        ]
+      },
+      {
+        "host": "115.63.115.7",
+        "cuenta": [
+          8,
+          92
+        ]
+      },
+      {
+        "host": "115.49.211.162",
+        "cuenta": [
+          11,
+          92
+        ]
+      }
+    ],
+    "benignos": [
+      {
+        "host": "google.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "youtube.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "facebook.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "wikipedia.org",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "amazon.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "instagram.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "linkedin.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "reddit.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "netflix.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "bing.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "yahoo.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "apple.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "whatsapp.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "x.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "twitch.tv",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "ebay.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "zoom.us",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "spotify.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "paypal.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "adobe.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "elpais.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "rtve.es",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "bbc.co.uk",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "nytimes.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "stackoverflow.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "mozilla.org",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "python.org",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "pypi.org",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "npmjs.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "debian.org",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "microsoft.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "windowsupdate.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "update.microsoft.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "login.microsoftonline.com",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "office.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "live.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "msftconnecttest.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "ctldl.windowsupdate.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "settings-win.data.microsoft.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "dns.msftncsi.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "go.microsoft.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "aka.ms",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "visualstudio.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "azureedge.net",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "windows.net",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "msedge.net",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "skype.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "xboxlive.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "onedrive.live.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "sharepoint.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "github.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "raw.githubusercontent.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "objects.githubusercontent.com",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "gist.github.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "gitlab.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "bitbucket.org",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "discord.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "cdn.discordapp.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "discordapp.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "telegram.org",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "api.telegram.org",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "t.me",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "pastebin.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "dropbox.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "dl.dropboxusercontent.com",
+        "cuenta": [
+          3,
+          92
+        ]
+      },
+      {
+        "host": "drive.google.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "docs.google.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "storage.googleapis.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "s3.amazonaws.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "cloudfront.net",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "akamaihd.net",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "fastly.net",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "cloudflare.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "jsdelivr.net",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "unpkg.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "mediafire.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "mega.nz",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "onedrive.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "ipinfo.io",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "api.ipify.org",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "ip-api.com",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "icanhazip.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "checkip.amazonaws.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "ngrok.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "duckdns.org",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "no-ip.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "steamcommunity.com",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "store.steampowered.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "anydesk.com",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "teamviewer.com",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "8.8.8.8",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "8.8.4.4",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "1.1.1.1",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "1.0.0.1",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "9.9.9.9",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "208.67.222.222",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "208.67.220.220",
+        "cuenta": [
+          1,
+          92
+        ]
+      },
+      {
+        "host": "4.2.2.2",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "94.140.14.14",
+        "cuenta": [
+          0,
+          92
+        ]
+      },
+      {
+        "host": "76.76.2.0",
+        "cuenta": [
+          0,
+          92
+        ]
+      }
+    ]
+  }
+}
