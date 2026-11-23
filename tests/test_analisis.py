@@ -172,6 +172,25 @@ try:
         except ErrorAnalisis as error:
             assert str(error) == texto_error, error
     assert avisos == []
+    # 5b. 2026-11-23: una bomba zip (o un zip con demasiados ficheros) se rechaza antes de leer nada, por lo que declara cada fichero; con los topes de verdad, dos.zip pasa
+    from remany import identificacion  # noqa: E402
+
+    leidos = []
+    for topes, motivo in (({"TOPE_ZIP_BYTES": 10}, "y 0 MB descomprimido, más del tope (500 ficheros y 0 MB)"), ({"TOPE_ZIP_FICHEROS": 1}, "lleva 2 ficheros")):
+        with mock.patch.multiple(identificacion, **topes):
+            try:
+                analisis.analizar(texto, "infected", sin_red=True, avisar=avisar)
+                raise AssertionError("tendría que haber fallado")
+            except ErrorAnalisis as error:
+                assert "bomba zip" in str(error) and "no se abre" in str(error) and motivo in str(error), error
+    assert avisos == []
+    with mock.patch.object(pyzipper.AESZipFile, "read", lambda *a, **k: leidos.append(a) or b""), mock.patch.object(identificacion, "TOPE_ZIP_BYTES", 10):
+        try:
+            list(identificacion.miembros_zip(texto, "infected"))
+        except identificacion.ZipDemasiadoGrande:
+            pass
+    assert leidos == [], "no se lee ningún fichero antes de comprobar los topes"
+    assert [n for n, _ in identificacion.miembros_zip(texto, "infected")] == ["uno.txt", "dos.txt"]
 
     # 6. Las secciones limitadas calculan solo lo pedido: sin el estático no se toca nada de él, y al revés
     with contextlib.ExitStack() as pila:

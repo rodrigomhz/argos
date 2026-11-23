@@ -6,6 +6,15 @@ from magika import Magika
 
 from remany import listas
 
+# Topes de un zip de muestras (2026-11-23), los mismos que documentos.TOPE_BYTES: todo va a memoria, y una bomba zip (pocos KB que se descomprimen en GB, un truco para
+# tumbar escáneres) colgaba la ventana. Se mira lo que declara cada fichero antes de leer nada; zipfile no da más bytes de los declarados (y comprueba el CRC)
+TOPE_ZIP_BYTES = 1024 ** 3
+TOPE_ZIP_FICHEROS = 500
+
+
+class ZipDemasiadoGrande(ValueError):
+    """El zip pasa de TOPE_ZIP_BYTES descomprimido o de TOPE_ZIP_FICHEROS: no se abre. El mensaje es para el usuario."""
+
 
 def _bloques(f):
     while bloque := f.read(1024 * 1024):
@@ -57,13 +66,16 @@ def identificar(ruta):
 
 
 def miembros_zip(ruta_zip, clave):
-    """(nombre dentro del zip, bytes) de cada fichero del zip. Todo en memoria: nada se escribe al disco."""
+    """(nombre dentro del zip, bytes) de cada fichero del zip. Todo en memoria: nada se escribe al disco. ZipDemasiadoGrande, antes de leer nada, si pasa de los topes."""
     with pyzipper.AESZipFile(ruta_zip) as z:
         z.setpassword(clave.encode())
-        for info in z.infolist():
-            if info.is_dir():
-                continue
-            # ponytail: cada fichero entero en memoria (falla si no cabe en la RAM, p. ej. una bomba zip); mejorar: z.open() en bloques y un tope de tamaño
+        ficheros = [info for info in z.infolist() if not info.is_dir()]
+        total = sum(info.file_size for info in ficheros)
+        if len(ficheros) > TOPE_ZIP_FICHEROS or total > TOPE_ZIP_BYTES:
+            cuantos = f"{len(ficheros)} {'fichero' if len(ficheros) == 1 else 'ficheros'}"
+            raise ZipDemasiadoGrande(f"el zip diría que lleva {cuantos} y {total / 1024 ** 2:.0f} MB descomprimido, más del tope ({TOPE_ZIP_FICHEROS} ficheros "
+                                     f"y {TOPE_ZIP_BYTES // 1024 ** 2} MB): puede ser una bomba zip, y no se abre")
+        for info in ficheros:
             yield info.filename, z.read(info)
 
 

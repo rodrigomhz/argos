@@ -41,6 +41,8 @@ def miembros(ruta, clave):
         raise ErrorAnalisis("contraseña incorrecta") from None
     except pyzipper.BadZipFile:  # ojo: no es zipfile.BadZipFile, pyzipper lleva su propia copia
         raise ErrorAnalisis("el fichero no es un zip válido o está roto") from None
+    except identificacion.ZipDemasiadoGrande as error:  # una bomba zip, o algo que no cabe en memoria
+        raise ErrorAnalisis(str(error)) from None
 
 
 def _anotador(informe, indice, avisar):
