@@ -247,12 +247,12 @@ Límites: los legítimos sin firma lo son por su procedencia (instalados en el e
 
 El conjunto evasivo que pide el hito 7. De las 2.747 muestras de malware de 2024-2026 que hay en `ember-entreno`, **136 puntúan por debajo de 0,63** con el modelo de remAny: EMBER2024 no las detecta. Se eligen puntuando las *features* que ya trae EMBER2024, sin abrir ninguna muestra (`evasivos-candidatos.json`); los zips se copian tal cual, cifrados. `evaluar_entero.py evasivos` pasa el estático entero de remAny (el mismo que `estatico`: Defender, firma, YARA, capa, DIE, EMBER2024 y las listas) en un Espacio aislado sin red, y `calcular-evasivos` cuenta qué capas las cogen **sin contar MalwareBazaar**, porque las muestras salen de allí y MB las tiene todas.
 
-| | Muestras (132 con informe) |
+| | Muestras (las 136, con informe) |
 |---|---|
-| Veredicto con MalwareBazaar | 132 «malicioso» |
-| **Alguna alarma sin MalwareBazaar** | **67 (51 %)**: 66 «sospechoso» y 1 «malicioso» |
-| Sin indicios sin MalwareBazaar | 65 |
+| Veredicto con MalwareBazaar | 136 «malicioso» |
+| **Alguna alarma sin MalwareBazaar** | **67 (49 %)**: 66 «sospechoso» y 1 «malicioso» |
+| Sin indicios sin MalwareBazaar | 69 |
 
 Por regla, sin MB: FIRMA (lleva firma, pero no es válida) 39, YARA 16, SUPLANTACION 15 y CERTIFICADO-MALWARE 1 (el único «malicioso»). Solas, sin otra regla: FIRMA 35, YARA 16 y SUPLANTACION 11. CIRCL-CONOCIDO sale en 1, pero es una nota, no una alarma. Mediana de 204 s por muestra (la más lenta, 707 s, casi todo capa).
 
-Lo que dice: donde EMBER2024 falla, el resto del estático coge la mitad, sobre todo por la firma rota; la otra mitad solo la da MalwareBazaar (o el dinámico, que aquí no se midió). Por eso remAny no dice «limpio» por debajo del umbral de EMBER2024. Límites: 4 de las 136 no acabaron antes del tope de 10 h del Espacio aislado y no cuentan; no hay benignos en esta tanda (las falsas alarmas de FIRMA, YARA y SUPLANTACION se midieron arriba, en la opción 2); y «evasivo» aquí quiere decir «evade a EMBER2024», no a remAny entero. Resultado por muestra (huellas y reglas) en `resultados-evasivos.json`; los informes, en `remany-datos\evaluacion-7.3\entero\evasivos\`.
+Lo que dice: donde EMBER2024 falla, el resto del estático coge la mitad (49 %), sobre todo por la firma rota; la otra mitad solo la da MalwareBazaar (o el dinámico, que aquí no se midió). Por eso remAny no dice «limpio» por debajo del umbral de EMBER2024. Las 4 últimas no acabaron antes del tope de 10 h del Espacio aislado y se pasaron aparte el mismo día (ninguna dio alarma sin MB). Límites: no hay benignos en esta tanda (las falsas alarmas de FIRMA, YARA y SUPLANTACION se midieron arriba, en la opción 2); y «evasivo» aquí quiere decir «evade a EMBER2024», no a remAny entero. Resultado por muestra (huellas y reglas) en `resultados-evasivos.json`; los informes, en `remany-datos\evaluacion-7.3\entero\evasivos\`.
