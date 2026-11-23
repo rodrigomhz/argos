@@ -306,7 +306,7 @@ try:
     ventana.precalentar = lambda: precalentados.append(threading.current_thread().name)
     # 1. El puente: la versión, y de público solo lo que la página puede llamar (un método «_privado» o nuevo sin pensar sería una puerta más desde la página)
     assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir",
-                                                                                         "elegir_destino", "estado_dinamico", "recomponer", "requisitos", "version"]
+                                                                                         "elegir_destino", "estado_dinamico", "guardar_informe", "recomponer", "requisitos", "version"]
     assert ventana.Puente(VentanaFalsa()).version() == __version__
     # 1b. Comprobar un enlace (2026-11-23): lo mal escrito se rechaza sin preguntar a nadie; a analisis.indicadores le llega la forma normal como URL y sin_red solo si es
     # True de verdad; el nivel es el de veredicto.riesgo_host; una IP privada no se consulta (sin nivel); y un fallo es un rechazo sin traza
@@ -325,6 +325,30 @@ try:
     assert privada["ok"] and privada["nivel"] is None and "privada" in privada["fila"]["motivo"], privada
     with mock.patch.object(ventana.analisis, "indicadores", mock.Mock(side_effect=OSError("C:\\Users\\alguien"))), mock.patch.object(ventana.registro, "exception"):
         assert enlace("evil.example") == {"ok": False, "motivo": "No se pudo comprobar (la traza está en el registro de remAny)"}
+    # 1c. Guardar el informe (2026-11-23): Python arma el documento con su CSP y una cabecera; un «</style>» en los estilos no cierra la etiqueta; la ruta la da el diálogo
+    # (con el nombre propuesto sin lo que Windows no admite), cancelar no escribe nada y lo que no es texto, o pasa del tope, se rechaza sin abrir el diálogo
+    with tempfile.TemporaryDirectory() as carpeta_informe:
+        dialogos = []
+
+        class DialogoGuardar(VentanaFalsa):
+            def create_file_dialog(self, tipo, **opciones):
+                dialogos.append((tipo, opciones))
+                return dialogos_respuesta.pop(0)
+
+        dialogos_respuesta = [(str(Path(carpeta_informe) / "x.html"),), None]
+        guardar = ventana.Puente(DialogoGuardar()).guardar_informe
+        r = guardar('<section id="informe"><p>&lt;script&gt;</p></section>', "p { color: red } </style><script>x()</script>", 'a<b>:"c".exe')
+        escrito = (Path(carpeta_informe) / "x.html").read_text(encoding="utf-8")
+        assert r == {"ok": True, "ruta": str(Path(carpeta_informe) / "x.html")}, r
+        assert escrito.startswith('<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
+                                  "style-src 'unsafe-inline'; img-src data:\">"), escrito[:200]
+        assert "</style><script>" not in escrito and "<\\/style><script>" in escrito and escrito.count("</style>") == 1, escrito
+        assert "<title>a&lt;b&gt;:&quot;c&quot;.exe · informe de remAny" in escrito and 'Informe de remAny' in escrito and '<p>&lt;script&gt;</p>' in escrito
+        assert dialogos[0][0] == ventana.webview.FileDialog.SAVE and dialogos[0][1]["save_filename"] == "a_b___c_.exe-informe-remany.html", dialogos
+        assert guardar("<p/>", "", "y") == {"ok": True, "ruta": None} and len(list(Path(carpeta_informe).iterdir())) == 1, "cancelado: no se escribe nada"
+        for raro in ((None, "", "n"), ("", 5, "n"), ("x" * (ventana.TOPE_INFORME + 1), "", "n")):
+            assert guardar(*raro) == {"ok": False, "motivo": "El informe no es válido"}
+        assert len(dialogos) == 2, "lo rechazado no abre el diálogo"
     # 1b. Dónde deja la recomposición la copia: el Escritorio, salvo que se elija otra carpeta con el diálogo de Windows (la fija Python, no la página); «Abrir la carpeta»
     # solo enseña la última copia escrita, y sin ninguna se niega
     pd = ventana.Puente(VentanaFalsa())
@@ -1853,7 +1877,7 @@ try:
     assert len(cortar_din.hilos) == 6 and set(cortar_din.hilos) == {(q, h) for q in ("herramientas", "dinamico", "vm") for h in (hilo_closed, principal)}, cortar_din.hilos  # el mismo hilo daemon corre los tres
     assert ("dinamico", principal) in cortar_din.al_volver and ("vm", principal) in cortar_din.al_volver, cortar_din.al_volver  # y cuando main() vuelve, la VM ya acabó en el hilo principal
     assert [f.__name__ for f in v.expuestas] == ["abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_destino",
-                                                 "estado_dinamico", "recomponer", "requisitos", "version"]  # sin_trazas conserva los nombres
+                                                 "estado_dinamico", "guardar_informe", "recomponer", "requisitos", "version"]  # sin_trazas conserva los nombres
     expuesta = {f.__name__: f for f in v.expuestas}  # por nombre: la lista crece (destino, elegir_destino, abrir_salida) y los índices cambiarían
     assert expuesta["version"]() == __version__ and expuesta["analizar"](1, 2, 3, 4, 5, 6) == sobra and expuesta["version"](1) == sobra and expuesta["analizar"]("x" * 300, True)["ok"] is False
     assert expuesta["cancelar"]() == {"ok": False, "motivo": "No hay ningún análisis en marcha"} and expuesta["cancelar"](1) == sobra  # cancelar: sin análisis, un rechazo; y sin argumentos de más
@@ -2796,7 +2820,7 @@ try:
     assert "error" not in resultado, resultado["error"]
     assert resultado["pie"] == f"Versión {__version__}", resultado  # el puente contestó desde dentro de la CSP
     assert resultado["api"] == ["abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_destino", "estado_dinamico",
-                                "recomponer", "requisitos", "version"], resultado  # lo único que la página ve del puente
+                                "guardar_informe", "recomponer", "requisitos", "version"], resultado  # lo único que la página ve del puente
     assert privado == [] and ventana.__version__ == __version__, (privado, ventana.__version__)  # la página no llegó a nada más que a lo expuesto
     assert resultado["falso_elegido"] is None and resultado["falso_visible"] is False, resultado  # el drop de mentira no fijó nada
     assert resultado["falso_aviso"] is False and "No se pudo leer la ruta" in resultado["falso_texto"], resultado  # el aviso sale en el cuadro de mensaje de la página, no en un popup

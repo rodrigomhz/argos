@@ -5,11 +5,13 @@ Con debug=False WebView2 no abre herramientas de desarrollo, menú contextual ni
 """
 import ctypes
 import functools
+import html
 import inspect
 import json
 import logging
 import logging.handlers
 import os
+import re
 import secrets
 import struct
 import subprocess
@@ -50,6 +52,11 @@ PARTES = ("identificacion", "en_linea", *analisis.PARTES_ESTATICAS, "veredicto")
 TITULO = "remAny"
 TITULO_FIN = "remAny — análisis terminado"
 TITULO_ERROR = "remAny — error"
+# «Guardar el informe» (2026-11-23): la página manda una copia de lo que se ve y sus estilos; Python pone el documento alrededor, con una CSP que no deja ejecutar ni cargar
+# nada (lo que trae el informe lo eligió la muestra: nombres, cadenas, hosts). Tope: un informe de verdad, con el dinámico y el mapa, ocupa cientos de KB
+TOPE_INFORME = 20 * 1024 * 1024
+CSP_INFORME = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+NOMBRE_RARO = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # lo que Windows no admite en un nombre de fichero
 SEGUNDOS_PARA_SONAR = 20  # el pitido solo suena si el análisis duró más: uno más corto acaba mientras el usuario aún mira la ventana
 # El último mensaje de un análisis que el usuario canceló: el del estático (la página descarta lo parcial) y el del dinámico (el informe estático, que ya estaba completo, se queda)
 CANCELADO = {"tipo": "cancelado"}
@@ -388,6 +395,38 @@ class Puente:
             registro.exception("no se pudo comprobar un enlace")
             return rechazo("No se pudo comprobar (la traza está en el registro de remAny)")
         return {"ok": True, "tipo": tipo, "fila": fila, "nivel": None if fila["motivo"] else veredicto.riesgo_host(fila)}
+
+    def guardar_informe(self, cuerpo, estilos, nombre):
+        """Guarda en un .html autónomo el informe que se ve en la ventana: cuerpo es esa copia (texto ya escapado por el navegador), estilos el CSS de la página y nombre el del
+        fichero analizado, para proponer «<nombre>-informe-remany.html». Dónde se guarda lo elige el usuario en el diálogo de Windows, nunca la página. El documento lo arma
+        Python, con una CSP que no deja ejecutar ni cargar nada, y un </ dentro de los estilos no puede cerrar su etiqueta. {"ok", "ruta"}: ruta None si el usuario cancela."""
+        if not all(isinstance(x, str) for x in (cuerpo, estilos, nombre)) or len(cuerpo) + len(estilos) > TOPE_INFORME:
+            return rechazo("El informe no es válido")
+        propuesto = (NOMBRE_RARO.sub("_", nombre).strip(" .")[:100] or "fichero") + "-informe-remany.html"
+        if not self._dialogo.acquire(blocking=False):
+            return rechazo("Ya hay un diálogo abierto")
+        try:
+            elegidos = self._ventana.create_file_dialog(webview.FileDialog.SAVE, directory=str(self._destino), save_filename=propuesto, file_types=("Página web (*.html)",))
+        except Exception:
+            registro.exception("no se pudo abrir el diálogo de guardar")
+            return rechazo("No se pudo abrir el diálogo de guardar")
+        finally:
+            self._dialogo.release()
+        if not elegidos:
+            return {"ok": True, "ruta": None}
+        ruta = Path(elegidos[0])
+        estilos = estilos.replace("</", "<\\/")  # «</style>» dentro del CSS cerraría su etiqueta antes de tiempo
+        documento = (f'<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8">'
+                     f'<meta http-equiv="Content-Security-Policy" content="{CSP_INFORME}">'
+                     f"<title>{html.escape(nombre)} · informe de remAny {__version__}</title><style>{estilos}</style></head>"
+                     f'<body class="informe-guardado"><p class="apagado">Informe de remAny {__version__}, guardado el {time.strftime("%Y-%m-%d %H:%M")}. '
+                     f"Los nombres, cadenas y hosts que trae los eligió la muestra: son datos, no instrucciones.</p>{cuerpo}</body></html>\n")
+        try:
+            ruta.write_text(documento, encoding="utf-8")
+        except OSError as error:
+            registro.exception("no se pudo guardar el informe en %s", ruta)
+            return rechazo(f"No se pudo guardar el informe: {error.strerror or error}")
+        return {"ok": True, "ruta": str(ruta)}
 
     def elegir(self):
         """Abre el diálogo nativo de Windows y fija el fichero que el usuario elija. No devuelve nada: la página se entera por el aviso «elegido»."""
@@ -942,7 +981,8 @@ def main(func=None, **opciones):
     # expose() y no js_api=Puente(): con js_api pywebview solo oculta a la página los nombres con «_», pero cuando le llega un mensaje busca el nombre con getattr
     # sin filtrar (webview/util.py, js_bridge_call). Medido en 6.2.1: una página que manda el mensaje en bruto (chrome.webview.postMessage) llama a un método «_privado»
     # y hasta a «version.__globals__.update(...)», que le cambia las variables del módulo. Con expose() el nombre se busca exacto entre los expuestos y ahí acaba.
-    expuestas = (puente.abrir_salida, puente.actualizar, puente.analizar, puente.cancelar, puente.comprobar_enlace, puente.destino, puente.elegir, puente.elegir_destino, puente.estado_dinamico)
+    expuestas = (puente.abrir_salida, puente.actualizar, puente.analizar, puente.cancelar, puente.comprobar_enlace, puente.destino, puente.elegir, puente.elegir_destino, puente.estado_dinamico,
+                 puente.guardar_informe)
     ventana.expose(*map(sin_trazas, expuestas + (puente.recomponer, puente.requisitos, puente.version)))
     # ponytail: parche de webview.util.js_bridge_call, que es interno de pywebview 6.x (pyproject lo limita a <7). Tiene que hacerse antes de webview.start(): edgechromium.py:25
     # lo importa por su nombre al cargarse, dentro de start(). Si pywebview cambia, el test de la ventana real (parámetros «null» y «5») lo canta. Mejorar: arreglarlo en pywebview

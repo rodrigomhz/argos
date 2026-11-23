@@ -498,8 +498,9 @@
   html:root .estado-barra { border-top: 2px solid #43c9e8; background: linear-gradient(#f8f8f8, #e2e2e2); box-shadow: 0 -2px 10px rgba(0, 0, 0, .08); }
   html:root #resumen { border-right-color: #d0d0d0; box-shadow: 1px 0 #fff; }
   html:root #aviso { background: rgba(40, 40, 40, .22); }
-  html:root .cuadro { border: 2px solid #fff; border-radius: 18px; background: linear-gradient(#fff, #ededed); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
-  html:root .cuadro-titulo { color: #4d4d4d; text-shadow: none; border-bottom: 1px solid #d0d0d0; }
+  /* overflow: hidden recorta la barra del título a las esquinas redondeadas; sin él asomaba por arriba (el margen -3px y las esquinas de 8px eran del estilo de antes). 2026-11-23 */
+  html:root .cuadro { overflow: hidden; border: 2px solid #fff; border-radius: 18px; background: linear-gradient(#fff, #ededed); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
+  html:root .cuadro-titulo { height: 30px; margin: 0; padding: 0 14px; border-radius: 0; color: #4d4d4d; text-shadow: none; border-bottom: 1px solid #d0d0d0; }
   html:root .cuadro-icono { box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .85), 0 2px 4px rgba(0, 0, 0, .25); }
   html:root ::-webkit-scrollbar { width: 14px; height: 14px; }
   html:root ::-webkit-scrollbar-track { background: #e7e7e7; }
@@ -512,6 +513,7 @@
   #informe { scroll-margin-top: 64px; } /* que al bajar hasta él no quede tapado por las pestañas pegadas */
   .detalle-tecnico > summary { cursor: pointer; padding: 6px 2px; font-weight: 700; color: var(--titulo-grupo); }
   .detalle-tecnico[open] { display: flex; flex-direction: column; gap: 10px; }
+  body.informe-guardado { display: block; height: auto; padding: 16px; } /* el .html de «Guardar el informe»: solo el informe, sin la ventana alrededor */
 </style>
 </head>
 <body>
@@ -753,6 +755,8 @@
               <p id="fin-titular" class="titular"></p>
               <p id="fin-din"></p>
             </div>
+            <!-- Una copia del informe en un .html, para enseñarlo o adjuntarlo (2026-11-23): Python pone el documento y su CSP, y el usuario elige dónde -->
+            <div class="botones"><button id="guardar-informe" type="button" hidden>Guardar el informe…</button></div>
           </div>
         </fieldset>
         <section id="informe" aria-label="Informe" hidden>
@@ -1551,7 +1555,22 @@
     cajaEnCurso.hidden = true;
     cajaFin.hidden = false;
     $("avance").hidden = false;
+    $("guardar-informe").hidden = cancelado || !ficheros.some(Boolean);  // solo con un informe que guardar
   }
+
+  // «Guardar el informe…»: una copia de lo que se ve (todo desplegado, con todos los ficheros de un zip) y los estilos de la página; Python arma el documento con su CSP y
+  // abre el diálogo. XMLSerializer da el texto ya escapado: los nombres y cadenas que eligió la muestra salen como texto
+  $("guardar-informe").addEventListener("click", async () => {
+    const copia = informe.cloneNode(true);
+    copia.hidden = false;
+    for (const d of copia.querySelectorAll("details")) d.open = true;
+    for (const p of copia.querySelectorAll(".informe-fichero")) p.hidden = false;
+    copia.querySelector("#pestanas")?.remove();
+    const estilos = [...document.querySelectorAll("style")].map((s) => s.textContent).join("\n");
+    const r = await llamar("guardar_informe", new XMLSerializer().serializeToString(copia), estilos, $("nombre").textContent || "fichero");
+    if (!r || !r.ok) return mostrarAviso("error", (r && r.motivo) || "No se pudo guardar el informe");
+    if (r.ruta) estadoBarra.textContent = `Informe guardado en ${r.ruta}`;
+  });
 
   // --- Análisis dinámico: la muestra se ejecuta en una máquina aislada, la VM de VMware o un Espacio aislado de Windows (Python manda las fases, con la máquina de cada una, y al final lo que hizo según Noriben).
   // Todo lo que trae el «fin» sale de la carpeta de resultados, que la ha podido escribir la propia muestra: se pinta como el resto, solo con createElement, textContent y append de cadenas.
@@ -2059,7 +2078,8 @@
     try {
       return await window.pywebview.api[nombre](...argumentos);
     } catch (error) {
-      return { ok: false, motivo: "No se pudo hablar con remAny" };
+      // Lo normal: una ventana abierta antes de actualizar remAny, cuya página pide algo que el programa en marcha aún no tiene. La traza la tiene pywebview
+      return { ok: false, motivo: "No se pudo hablar con remAny. Cierra la ventana y vuelve a abrirla; si sigue pasando, mira el registro de remAny." };
     }
   }
   botonElegir.addEventListener("click", () => llamar("elegir"));
