@@ -168,7 +168,8 @@ def vm_no_debia_analizar(*args, **kwargs):
     raise AssertionError("vm.analizar no debía llamarse")
 
 
-parches_fuera = [mock.patch.object(ctypes.windll.user32, "FlashWindowEx", flash_falso), mock.patch.object(winsound, "MessageBeep", pitido_falso),
+HISTORIAL_PRUEBA = Path(tempfile.mkdtemp(prefix="remany-test-historial-"))  # el historial de la prueba, nunca el de remany-datos
+parches_fuera = [mock.patch.object(ventana, "HISTORIAL", HISTORIAL_PRUEBA), mock.patch.object(ctypes.windll.user32, "FlashWindowEx", flash_falso), mock.patch.object(winsound, "MessageBeep", pitido_falso),
                  mock.patch.object(dinamico, "disponible", lambda: (True, "")),  # que la prueba no dependa de si este equipo tiene wsb y las herramientas del invitado
                  mock.patch.object(vm, "disponible", vm_no_disponible), mock.patch.object(vm, "analizar", vm_no_debia_analizar),
                  mock.patch.object(vm, "cancelar", lambda: llamadas_vm.append("cancelar")), mock.patch.object(vm, "reanudar", lambda: llamadas_vm.append("reanudar")),
@@ -305,8 +306,8 @@ try:
     precalentados = []
     ventana.precalentar = lambda: precalentados.append(threading.current_thread().name)
     # 1. El puente: la versión, y de público solo lo que la página puede llamar (un método «_privado» o nuevo sin pensar sería una puerta más desde la página)
-    assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir",
-                                                                                         "elegir_destino", "estado_dinamico", "guardar_informe", "recomponer", "requisitos", "version"]
+    assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["abrir_historial", "abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir",
+                                                                                         "elegir_destino", "estado_dinamico", "guardar_informe", "historial", "recomponer", "requisitos", "version"]
     assert ventana.Puente(VentanaFalsa()).version() == __version__
     # 1b. Comprobar un enlace (2026-11-23): lo mal escrito se rechaza sin preguntar a nadie; a analisis.indicadores le llega la forma normal como URL y sin_red solo si es
     # True de verdad; el nivel es el de veredicto.riesgo_host; una IP privada no se consulta (sin nivel); y un fallo es un rechazo sin traza
@@ -349,6 +350,29 @@ try:
         for raro in ((None, "", "n"), ("", 5, "n"), ("x" * (ventana.TOPE_INFORME + 1), "", "n")):
             assert guardar(*raro) == {"ok": False, "motivo": "El informe no es válido"}
         assert len(dialogos) == 2, "lo rechazado no abre el diálogo"
+    # 1d. Historial (2026-11-23): se guarda lo que vio la página con el peor veredicto (el del dinámico sustituye al del estático), se lista del más nuevo al más viejo, se
+    # vuelve a mandar tal cual tras {"tipo": "historial"}, solo con un id que dio historial() y con el puente libre, y se quedan los TOPE_HISTORIAL últimos
+    uno = [{"tipo": "inicio", "partes": []}, {"tipo": "parte", "indice": 0, "parte": "veredicto", "valor": {"veredicto": "sospechoso"}}, {"tipo": "terminado", "ficheros": 1}]
+    dos = [{"tipo": "parte", "indice": 0, "parte": "veredicto", "valor": {"veredicto": "sin indicios"}}, {"tipo": "dinamico", "fase": "fin", "veredicto": {"veredicto": "malicioso"}}]
+    ventana.guardar_en_historial("uno.exe", uno)
+    ventana.guardar_en_historial("dos.exe", dos)
+    entradas = ventana.Puente(VentanaFalsa()).historial()["entradas"]
+    assert [(e["nombre"], e["nivel"]) for e in entradas] == [("dos.exe", "malicioso"), ("uno.exe", "sospechoso")], entradas
+    reabierto = ventana.Puente(VentanaFalsa())
+    enviados = []
+    reabierto._enviar = enviados.append
+    assert reabierto.abrir_historial(entradas[1]["id"]) == {"ok": True} and not reabierto._ocupado
+    assert enviados == [{"tipo": "historial", "nombre": "uno.exe", "fecha": entradas[1]["fecha"]}, *uno], enviados
+    for malo in ("..\\..\\x", entradas[1]["id"] + ".json", "20261123-000000-000000", None, 5):
+        assert reabierto.abrir_historial(malo)["ok"] is False, malo
+    reabierto._ocupado = True
+    assert reabierto.abrir_historial(entradas[1]["id"]) == {"ok": False, "motivo": "Hay una tarea en marcha: espera a que termine"}
+    for n in range(ventana.TOPE_HISTORIAL + 3):
+        ventana.guardar_en_historial(f"{n}.exe", uno)
+    assert len(list(HISTORIAL_PRUEBA.glob("*.json"))) == ventana.TOPE_HISTORIAL
+    assert ventana.Puente(VentanaFalsa()).historial()["entradas"][0]["nombre"] == f"{ventana.TOPE_HISTORIAL + 2}.exe"
+    for viejo in HISTORIAL_PRUEBA.glob("*.json"):
+        viejo.unlink()
     # 1b. Dónde deja la recomposición la copia: el Escritorio, salvo que se elija otra carpeta con el diálogo de Windows (la fija Python, no la página); «Abrir la carpeta»
     # solo enseña la última copia escrita, y sin ninguna se niega
     pd = ventana.Puente(VentanaFalsa())
@@ -883,6 +907,8 @@ try:
                 assert final == {"tipo": "dinamico", "fase": "no_disponible", "maquina": None,
                                  "texto": "VM de VMware: VM-NO-DISPONIBLE. Espacio aislado de Windows: MOTIVO-DE-PRUEBA"}, final  # solo los porqués (los dos): «no disponible en este equipo» lo pone la página
                 assert capa_corrida == [True] and rehechos == [veredicto.decidir(informe_motor)], rehechos  # con capa ya hecha...
+                guardado = json.loads(sorted(HISTORIAL_PRUEBA.glob("*.json"))[-1].read_text(encoding="utf-8"))  # y el análisis queda en el historial, tal como lo vio la página
+                assert guardado["mensajes"][0]["tipo"] == "inicio" and guardado["mensajes"][-1]["fase"] == "no_disponible" and "veredictos" in guardado["mensajes"][-1], guardado
                 assert not any("capa" in t for t in rehechos[0]["no_comprobado"]), rehechos  # ...y sin capa «en curso» en lo no comprobado
                 assert sin_llamar == [] and not any(m["tipo"] == "error" or m.get("fase") == "error" for m in recibidos), (sin_llamar, recibidos)
                 assert not p4._ocupado and errores.lineas == []
@@ -1876,8 +1902,8 @@ try:
     assert hilo_closed is not None and hilo_closed.daemon, cortar_din.hilos
     assert len(cortar_din.hilos) == 6 and set(cortar_din.hilos) == {(q, h) for q in ("herramientas", "dinamico", "vm") for h in (hilo_closed, principal)}, cortar_din.hilos  # el mismo hilo daemon corre los tres
     assert ("dinamico", principal) in cortar_din.al_volver and ("vm", principal) in cortar_din.al_volver, cortar_din.al_volver  # y cuando main() vuelve, la VM ya acabó en el hilo principal
-    assert [f.__name__ for f in v.expuestas] == ["abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_destino",
-                                                 "estado_dinamico", "guardar_informe", "recomponer", "requisitos", "version"]  # sin_trazas conserva los nombres
+    assert [f.__name__ for f in v.expuestas] == ["abrir_historial", "abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_destino",
+                                                 "estado_dinamico", "guardar_informe", "historial", "recomponer", "requisitos", "version"]  # sin_trazas conserva los nombres
     expuesta = {f.__name__: f for f in v.expuestas}  # por nombre: la lista crece (destino, elegir_destino, abrir_salida) y los índices cambiarían
     assert expuesta["version"]() == __version__ and expuesta["analizar"](1, 2, 3, 4, 5, 6) == sobra and expuesta["version"](1) == sobra and expuesta["analizar"]("x" * 300, True)["ok"] is False
     assert expuesta["cancelar"]() == {"ok": False, "motivo": "No hay ningún análisis en marcha"} and expuesta["cancelar"](1) == sobra  # cancelar: sin análisis, un rechazo; y sin argumentos de más
@@ -2819,8 +2845,8 @@ try:
 
     assert "error" not in resultado, resultado["error"]
     assert resultado["pie"] == f"Versión {__version__}", resultado  # el puente contestó desde dentro de la CSP
-    assert resultado["api"] == ["abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_destino", "estado_dinamico",
-                                "guardar_informe", "recomponer", "requisitos", "version"], resultado  # lo único que la página ve del puente
+    assert resultado["api"] == ["abrir_historial", "abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_destino", "estado_dinamico",
+                                "guardar_informe", "historial", "recomponer", "requisitos", "version"], resultado  # lo único que la página ve del puente
     assert privado == [] and ventana.__version__ == __version__, (privado, ventana.__version__)  # la página no llegó a nada más que a lo expuesto
     assert resultado["falso_elegido"] is None and resultado["falso_visible"] is False, resultado  # el drop de mentira no fijó nada
     assert resultado["falso_aviso"] is False and "No se pudo leer la ruta" in resultado["falso_texto"], resultado  # el aviso sale en el cuadro de mensaje de la página, no en un popup
@@ -3241,6 +3267,7 @@ print("RESULTADO" + json.dumps({"avisos": avisos, "renderer": webview.renderer, 
 finally:
     for parche in parches_fuera:
         parche.stop()
+    shutil.rmtree(HISTORIAL_PRUEBA, ignore_errors=True)
     # configurar_registro dejó abierto tmp/registro/remany-ventana.log (en los loggers remany y pywebview), y Windows no borra un fichero abierto:
     # sin cerrarlo, rmtree fallaba en silencio y quedaba una carpeta remany-test-ventana-* en TEMP por cada ejecución
     for nombre in ("remany", "pywebview"):

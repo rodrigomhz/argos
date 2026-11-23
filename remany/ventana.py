@@ -20,6 +20,7 @@ import threading
 import time
 import urllib.parse
 import winsound
+from datetime import datetime
 from http.client import HTTPException
 from importlib.resources import files
 from pathlib import Path
@@ -57,6 +58,12 @@ TITULO_ERROR = "remAny — error"
 TOPE_INFORME = 20 * 1024 * 1024
 CSP_INFORME = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
 NOMBRE_RARO = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # lo que Windows no admite en un nombre de fichero
+# Historial (2026-11-23): los mensajes que recibió la página en cada análisis que acabó con informe, para volver a enseñarlo sin repetir el análisis. Los últimos
+# TOPE_HISTORIAL, en remany-datos\historial (en este equipo y nada más: llevan nombres y rutas de las muestras); uno que pase de TOPE_INFORME no se guarda
+HISTORIAL = DATOS / "historial"
+TOPE_HISTORIAL = 20
+ID_HISTORIAL = re.compile(r"\d{8}-\d{6}-\d{6}")  # el nombre de cada fichero, sin .json: lo pone Python, y abrir_historial solo acepta eso
+NIVELES = ("sin indicios", "sospechoso", "malicioso")
 SEGUNDOS_PARA_SONAR = 20  # el pitido solo suena si el análisis duró más: uno más corto acaba mientras el usuario aún mira la ventana
 # El último mensaje de un análisis que el usuario canceló: el del estático (la página descarta lo parcial) y el del dinámico (el informe estático, que ya estaba completo, se queda)
 CANCELADO = {"tipo": "cancelado"}
@@ -98,6 +105,31 @@ def vigilar_soltados():
 
 def rechazo(motivo):
     return {"ok": False, "motivo": motivo}
+
+
+def guardar_en_historial(nombre, mensajes):
+    """Guarda en HISTORIAL los mensajes de un análisis que acabó con informe y deja solo los TOPE_HISTORIAL últimos. Un fallo se registra y sigue: el historial nunca
+    estropea un análisis. El nivel es el peor veredicto: el último que recibió la página de cada fichero (el del dinámico, si lo hubo, sustituye al del estático)."""
+    try:
+        por_fichero = {}
+        for m in mensajes:
+            if m.get("tipo") == "parte" and m.get("parte") == "veredicto" and isinstance(m.get("valor"), dict):
+                por_fichero[m.get("indice")] = m["valor"].get("veredicto")
+            if m.get("tipo") == "dinamico" and isinstance(m.get("veredicto"), dict):
+                por_fichero = {0: m["veredicto"].get("veredicto")}
+            if m.get("tipo") == "dinamico" and isinstance(m.get("veredictos"), list):
+                por_fichero = {i: v.get("veredicto") for i, v in enumerate(m["veredictos"]) if isinstance(v, dict)}
+        nivel = max((v for v in por_fichero.values() if v in NIVELES), key=NIVELES.index, default="sin veredicto")
+        ahora = datetime.now()
+        texto = json.dumps({"fecha": f"{ahora:%Y-%m-%d %H:%M}", "nombre": nombre, "nivel": nivel, "mensajes": mensajes}, ensure_ascii=False)
+        if len(texto) > TOPE_INFORME:
+            return
+        HISTORIAL.mkdir(parents=True, exist_ok=True)
+        (HISTORIAL / f"{ahora:%Y%m%d-%H%M%S-%f}.json").write_text(texto, encoding="utf-8")
+        for viejo in sorted(HISTORIAL.glob("*.json"), reverse=True)[TOPE_HISTORIAL:]:
+            viejo.unlink(missing_ok=True)
+    except Exception:
+        registro.exception("no se pudo guardar el análisis en el historial")
 
 
 class _Cancelado(Exception):
@@ -327,6 +359,7 @@ class Puente:
         self._cancelado = threading.Event()  # el usuario pulsó «Cancelar» en el análisis en marcha
         self._cancelador = None  # el hilo de cancelar(), que corta lo que haya en marcha (si ya es None, nadie canceló)
         self._dialogo = threading.Lock()  # un solo diálogo abierto a la vez
+        self._grabacion = None  # los mensajes del análisis en marcha, para el historial (None: no se graba)
         self._hilo = None
         self._motor = "noriben"  # el motor del dinámico que pidió la página en el último «Analizar» (ver analizar)
         # Dónde deja la recomposición la copia sin malware: el Escritorio, salvo que el usuario elija otra carpeta con el diálogo de Windows. La fija Python,
@@ -419,7 +452,7 @@ class Puente:
         documento = (f'<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8">'
                      f'<meta http-equiv="Content-Security-Policy" content="{CSP_INFORME}">'
                      f"<title>{html.escape(nombre)} · informe de remAny {__version__}</title><style>{estilos}</style></head>"
-                     f'<body class="informe-guardado"><p class="apagado">Informe de remAny {__version__}, guardado el {time.strftime("%Y-%m-%d %H:%M")}. '
+                     f'<body class="informe-guardado"><p class="apagado">Informe de remAny {__version__}, guardado el {datetime.now():%Y-%m-%d %H:%M}. '
                      f"Los nombres, cadenas y hosts que trae los eligió la muestra: son datos, no instrucciones.</p>{cuerpo}</body></html>\n")
         try:
             ruta.write_text(documento, encoding="utf-8")
@@ -574,6 +607,8 @@ class Puente:
         """Manda un mensaje a la página: remany.recibir(<JSON>). El valor va SIEMPRE por json.dumps, nunca formateado a mano dentro del JS: el nombre de un fichero
         o de un miembro de un zip es del atacante, y json.dumps (ASCII puro) escapa las comillas, los saltos de línea, \\u2028 y todo lo demás."""
         cerrada = self._ventana.events.closed.is_set
+        if (grabacion := self._grabacion) is not None:  # lo mismo que ve la página, para el historial (append no se pisa con el hilo de capa)
+            grabacion.append(mensaje)
         if cerrada():
             return
         try:
@@ -597,6 +632,7 @@ class Puente:
         """
         comienzo = time.monotonic()
         self._titular(TITULO)  # empieza otro análisis: fuera el «terminado» del anterior
+        self._grabacion = []
         try:
             self._enviar({"tipo": "inicio", "partes": list(PARTES)})
             # Con dinámico, capa (la parte lenta) se deja aparte: el informe sale y la máquina aislada arranca sin esperarla, y corre a la vez en otro hilo
@@ -635,6 +671,43 @@ class Puente:
         # Antes de mandar el final a la página: en cuanto lo vea puede empezar otro análisis, y su _titular(TITULO) no puede pisarse con el «terminado» de este
         self._avisar_fin(final, time.monotonic() - comienzo)
         self._enviar(final)
+        grabado, self._grabacion = self._grabacion, None
+        if final["tipo"] in ("terminado", "dinamico"):  # con informe: el estático acabó (un error o una cancelación del estático no dejan nada que enseñar)
+            guardar_en_historial(Path(ruta).name, grabado)
+
+    def historial(self):
+        """Los análisis guardados, del más nuevo al más viejo: [{"id", "fecha", "nombre", "nivel"}]. Uno ilegible no se enseña."""
+        entradas = []
+        for fichero in sorted(HISTORIAL.glob("*.json"), reverse=True) if HISTORIAL.is_dir() else ():
+            try:
+                datos = json.loads(fichero.read_text(encoding="utf-8"))
+                entradas.append({"id": fichero.stem, "fecha": str(datos["fecha"]), "nombre": str(datos["nombre"]), "nivel": str(datos["nivel"])})
+            except (OSError, ValueError, KeyError, TypeError):
+                registro.warning("entrada del historial ilegible: %s", fichero.name)
+        return {"ok": True, "entradas": entradas}
+
+    def abrir_historial(self, id_):
+        """Vuelve a mandar a la página los mensajes de un análisis guardado, precedidos de {"tipo": "historial", "nombre", "fecha"}: lo pinta igual que la primera vez,
+        sin ejecutar nada. Ocupa el puente mientras dura, como un análisis. El id lo dio historial(): otro texto no se acepta (no es una ruta que mande la página)."""
+        if not isinstance(id_, str) or not ID_HISTORIAL.fullmatch(id_):
+            return rechazo("Esa entrada del historial no existe")
+        try:
+            datos = json.loads((HISTORIAL / f"{id_}.json").read_text(encoding="utf-8"))
+            mensajes = datos["mensajes"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return rechazo("No se pudo leer esa entrada del historial")
+        with self._cerrojo:
+            if self._ocupado:
+                return rechazo("Hay una tarea en marcha: espera a que termine")
+            self._ocupado = True
+        try:
+            self._enviar({"tipo": "historial", "nombre": str(datos.get("nombre", "")), "fecha": str(datos.get("fecha", ""))})
+            for mensaje in mensajes:
+                self._enviar(mensaje)
+        finally:
+            with self._cerrojo:
+                self._ocupado = False
+        return {"ok": True}
 
     def _titular(self, titulo):
         """Pone el título de la ventana. Un fallo se registra y sigue: el título no puede estropear el análisis."""
@@ -981,8 +1054,8 @@ def main(func=None, **opciones):
     # expose() y no js_api=Puente(): con js_api pywebview solo oculta a la página los nombres con «_», pero cuando le llega un mensaje busca el nombre con getattr
     # sin filtrar (webview/util.py, js_bridge_call). Medido en 6.2.1: una página que manda el mensaje en bruto (chrome.webview.postMessage) llama a un método «_privado»
     # y hasta a «version.__globals__.update(...)», que le cambia las variables del módulo. Con expose() el nombre se busca exacto entre los expuestos y ahí acaba.
-    expuestas = (puente.abrir_salida, puente.actualizar, puente.analizar, puente.cancelar, puente.comprobar_enlace, puente.destino, puente.elegir, puente.elegir_destino, puente.estado_dinamico,
-                 puente.guardar_informe)
+    expuestas = (puente.abrir_historial, puente.abrir_salida, puente.actualizar, puente.analizar, puente.cancelar, puente.comprobar_enlace, puente.destino, puente.elegir,
+                 puente.elegir_destino, puente.estado_dinamico, puente.guardar_informe, puente.historial)
     ventana.expose(*map(sin_trazas, expuestas + (puente.recomponer, puente.requisitos, puente.version)))
     # ponytail: parche de webview.util.js_bridge_call, que es interno de pywebview 6.x (pyproject lo limita a <7). Tiene que hacerse antes de webview.start(): edgechromium.py:25
     # lo importa por su nombre al cargarse, dentro de start(). Si pywebview cambia, el test de la ventana real (parámetros «null» y «5») lo canta. Mejorar: arreglarlo en pywebview

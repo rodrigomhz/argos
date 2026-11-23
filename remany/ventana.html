@@ -98,10 +98,10 @@
   button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px #fff0cf, inset 0 0 0 2px var(--resalte); }
   button:active:not(:disabled) { padding: 4px 13px 2px 15px; background: linear-gradient(#cdcac3, #e3e3db 20%, #e5e5de); box-shadow: inset 1px 1px 2px rgba(0, 0, 0, .3); }
   button.principal { font-weight: 700; box-shadow: inset 0 0 0 2px #7ba2e7; } /* el botón por defecto lleva un borde azul por dentro */
-  #requisitos { max-width: min(640px, 90vw); padding: 12px 16px; border: 1px solid var(--borde-grupo); border-radius: 4px; background: var(--grupo); }
-  #requisitos::backdrop { background: rgba(0, 0, 0, .35); }
-  #requisitos h2 { margin: 0 0 6px; font-size: 1.1em; }
-  #requisitos ul { margin: 8px 0 12px; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  #requisitos, #historial { max-width: min(640px, 90vw); padding: 12px 16px; border: 1px solid var(--borde-grupo); border-radius: 4px; background: var(--grupo); }
+  #requisitos::backdrop, #historial::backdrop { background: rgba(0, 0, 0, .35); }
+  #requisitos h2, #historial h2 { margin: 0 0 6px; font-size: 1.1em; }
+  #requisitos ul, #historial ul { margin: 8px 0 12px; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
   .requisito-falta { color: #a4262c; }
   .requisito-opcional { color: #6b6b6b; }
   .cuerpo.modo-info #zona > fieldset, .cuerpo.modo-info #actualizacion { display: none; } /* la pestaña Info no es de ningún fichero */
@@ -118,7 +118,10 @@
   .info-tecnico > summary { cursor: pointer; padding: 6px 4px; font-weight: 700; }
   .info-tecnico[open] > summary { margin-bottom: 8px; }
   .info-tecnico > fieldset { margin-bottom: 10px; }
-  html:root #requisitos { border-radius: 10px; }
+  html:root #requisitos, html:root #historial { border-radius: 10px; }
+  #historial ul { max-height: 55vh; overflow: auto; }
+  #historial li { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid #ddd; }
+  #historial li .nombre-historial { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   button.principal:hover:not(:disabled) { box-shadow: inset 0 0 0 1px #fff0cf, inset 0 0 0 2px var(--resalte); }
   button.principal:active:not(:disabled) { box-shadow: inset 1px 1px 2px rgba(0, 0, 0, .3); }
   button:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
@@ -532,6 +535,7 @@
       <div class="mantenimiento">
         <label class="casilla" title="No bajar la lista de CIRCL (1 GB) al actualizar"><input id="sincircl" type="checkbox"><span>Sin CIRCL</span></label>
         <button id="actualizar" type="button" disabled title="Pone al día las reglas, las listas, las herramientas y el modelo">Actualizar</button>
+        <button id="historial-boton" type="button" disabled title="Los últimos análisis: vuelve a enseñar su informe sin repetirlos">Historial…</button>
         <button id="comprobacion" type="button" disabled title="Qué tiene este equipo para usar remAny entero y, de lo que falta, qué hacer">Qué falta…</button>
       </div>
     </div>
@@ -603,6 +607,13 @@
         </fieldset>
       </div>
       <!-- La lista de comprobación, en una ventana emergente (dialog nativo): la abre el botón «Qué falta…» de la zona del fichero -->
+      <!-- El historial (2026-11-23): los últimos análisis que acabaron con informe (Python: Puente.historial y abrir_historial) -->
+      <dialog id="historial" aria-labelledby="titulo-historial">
+        <h2 id="titulo-historial">Últimos análisis</h2>
+        <p class="ayuda">«Abrir» vuelve a enseñar el informe tal como salió, sin repetir el análisis. Se guardan los 20 últimos, solo en este equipo.</p>
+        <ul id="lista-historial"></ul>
+        <form method="dialog" class="botones"><button class="principal" type="submit">Cerrar</button></form>
+      </dialog>
       <dialog id="requisitos" aria-labelledby="titulo-requisitos">
         <h2 id="titulo-requisitos">Qué necesita remAny</h2>
         <p class="ayuda">Lo que se descarga lo pone «Actualizar»; las claves y la máquina para el dinámico las pones tú.</p>
@@ -838,7 +849,7 @@
   const recomponeAbrir = $("recompone-abrir"), recomponeVerificados = $("recompone-verificados"), recomponeEjecutar = $("recompone-ejecutar");
   const recomponeDestino = $("recompone-destino"), botonRecomponeCambiar = $("recompone-cambiar");
   const botonModoAnalizar = $("modo-analizar"), botonModoRecomponer = $("modo-recomponer"), opcionesAnalisis = $("opciones-analisis"), panelAnalizar = $("panel-analizar");
-  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, recomponeEjecutar, botonRecomponeCambiar, $("clave-infected"), botonModoAnalizar, botonModoRecomponer];
+  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, $("historial-boton"), clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, recomponeEjecutar, botonRecomponeCambiar, $("clave-infected"), botonModoAnalizar, botonModoRecomponer];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
   const ENTROPIA_ALTA = 7;
@@ -859,6 +870,7 @@
     veredicto: "Veredicto",
   };
   let partes = [];       // las partes de cada fichero, en el orden en que llegan (las manda Python al empezar)
+  let deHistorial = null;  // {nombre, fecha} si el informe que se ve salió del historial y no de un análisis de ahora
   let detalleAbierto = false;  // «Detalle técnico» del informe: plegado hasta que el usuario lo abra; luego, como lo deje
   let ficheros = [];     // por índice (un fichero suelto o cada miembro de un zip): { nombre, datos: {parte: valor}, llegadas: Set, panel, pestana, bloques: [...] }
   let enCurso = null;    // { fichero, parte, desde }: la parte que se está calculando (siempre la primera que falta, porque llegan en orden)
@@ -1556,6 +1568,10 @@
     cajaFin.hidden = false;
     $("avance").hidden = false;
     $("guardar-informe").hidden = cancelado || !ficheros.some(Boolean);  // solo con un informe que guardar
+    if (deHistorial) {
+      tituloAvance.textContent = "Informe del historial";
+      finTitular.textContent = `Análisis del ${deHistorial.fecha}: ${deHistorial.nombre}`;
+    }
   }
 
   // «Guardar el informe…»: una copia de lo que se ve (todo desplegado, con todos los ficheros de un zip) y los estilos de la página; Python arma el documento con su CSP y
@@ -1567,7 +1583,8 @@
     for (const p of copia.querySelectorAll(".informe-fichero")) p.hidden = false;
     copia.querySelector("#pestanas")?.remove();
     const estilos = [...document.querySelectorAll("style")].map((s) => s.textContent).join("\n");
-    const r = await llamar("guardar_informe", new XMLSerializer().serializeToString(copia), estilos, $("nombre").textContent || "fichero");
+    const nombre = deHistorial ? deHistorial.nombre : $("nombre").textContent;
+    const r = await llamar("guardar_informe", new XMLSerializer().serializeToString(copia), estilos, nombre || "fichero");
     if (!r || !r.ok) return mostrarAviso("error", (r && r.motivo) || "No se pudo guardar el informe");
     if (r.ruta) estadoBarra.textContent = `Informe guardado en ${r.ruta}`;
   });
@@ -1969,6 +1986,7 @@
   const recibir = (m) => {
     switch (m.tipo) {
       case "elegido":
+        deHistorial = null;
         $("nombre").textContent = limpiar(m.nombre);
         $("tamano").textContent = tamano(m.bytes);
         $("campo-clave").hidden = !m.es_zip;
@@ -1990,6 +2008,9 @@
       case "rechazado":
       case "aviso":
         mostrarAviso(m.tipo, m.texto);
+        break;
+      case "historial":  // lo que sigue es un análisis guardado que Python vuelve a mandar, no uno nuevo
+        deHistorial = { nombre: m.nombre, fecha: m.fecha };
         break;
       case "inicio":
         inicioAnalisis = Date.now();
@@ -2125,6 +2146,7 @@
     const dinamico = ejecutarDin.checked;
     pedido = { dinamico, conClave: !$("campo-clave").hidden && clave.value !== "" };
     const motor = $("campo-motor").hidden ? "noriben" : $("motor-din").value;
+    deHistorial = null;
     const r = await llamar("analizar", clave.value, sinRed.checked, dinamico, dinamico ? Number.parseInt(segundos.value, 10) : Number(segundos.defaultValue), motor);
     if (!r || !r.ok) mostrarAviso("rechazado", (r && r.motivo) || "No se pudo analizar");
   });
@@ -2202,11 +2224,33 @@
   }
   $("comprobacion").addEventListener("click", () => $("requisitos").showModal());
 
+  // «Historial…»: los últimos análisis; «Abrir» le pide a Python que vuelva a mandar sus mensajes, y el informe se pinta como la primera vez
+  const NIVEL_CLASE = { malicioso: "alarma", sospechoso: "sospecha", "sin indicios": "limpio" };
+  $("historial-boton").addEventListener("click", async () => {
+    const r = await llamar("historial");
+    const lista = $("lista-historial");
+    if (!r || !r.ok) lista.replaceChildren(el("li", "alarma", (r && r.motivo) || "No se pudo leer el historial"));
+    else if (!r.entradas.length) lista.replaceChildren(el("li", "apagado", "Todavía no hay ningún análisis guardado."));
+    else lista.replaceChildren(...r.entradas.map((e) => {
+      const abrir = el("button", null, "Abrir");
+      abrir.type = "button";
+      abrir.addEventListener("click", async () => {
+        $("historial").close();
+        elegirModo("analizar");
+        const a = await llamar("abrir_historial", e.id);
+        if (!a || !a.ok) mostrarAviso("error", (a && a.motivo) || "No se pudo abrir esa entrada del historial");
+      });
+      return el("li", null, el("span", "apagado", e.fecha), el("span", "nombre-historial", e.nombre), el("span", NIVEL_CLASE[e.nivel] || "apagado", e.nivel), abrir);
+    }));
+    $("historial").showModal();
+  });
+
   vaciarInforme("Elige o suelta un fichero para analizarlo: su informe aparecerá aquí.");
   // El puente (window.pywebview.api) no existe hasta que pywebview avisa con este evento
   window.addEventListener("pywebviewready", async () => {
     botonElegir.disabled = false;
     botonEnlace.disabled = false;
+    $("historial-boton").disabled = false;
     botonActualizar.disabled = false;
     $("comprobacion").disabled = false;
     try {
