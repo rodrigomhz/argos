@@ -256,3 +256,16 @@ El conjunto evasivo que pide el hito 7. De las 2.747 muestras de malware de 2024
 Por regla, sin MB: FIRMA (lleva firma, pero no es válida) 39, YARA 16, SUPLANTACION 15 y CERTIFICADO-MALWARE 1 (el único «malicioso»). Solas, sin otra regla: FIRMA 35, YARA 16 y SUPLANTACION 11. CIRCL-CONOCIDO sale en 1, pero es una nota, no una alarma. Mediana de 204 s por muestra (la más lenta, 707 s, casi todo capa).
 
 Lo que dice: donde EMBER2024 falla, el resto del estático coge la mitad (49 %), sobre todo por la firma rota; la otra mitad solo la da MalwareBazaar (o el dinámico, que aquí no se midió). Por eso remAny no dice «limpio» por debajo del umbral de EMBER2024. Las 4 últimas no acabaron antes del tope de 10 h del Espacio aislado y se pasaron aparte el mismo día (ninguna dio alarma sin MB). Límites: no hay benignos en esta tanda (las falsas alarmas de FIRMA, YARA y SUPLANTACION se midieron arriba, en la opción 2); y «evasivo» aquí quiere decir «evade a EMBER2024», no a remAny entero. Resultado por muestra (huellas y reglas) en `resultados-evasivos.json`; los informes, en `remany-datos\evaluacion-7.3\entero\evasivos\`.
+
+## Reglas propias para scripts (23-11-2026)
+
+Un `.js` descargador de manual (`WScript.Shell` que lanza PowerShell oculto con `IEX ... DownloadString`) salía «sin indicios» en el estático: YARA Forge, Defender al escanear el fichero, capa y EMBER2024 no decían nada. Desde entonces remAny lleva sus propias reglas (`remany/scripts.yar`: descargar y ejecutar en PowerShell, PowerShell en base64, JScript o VBScript que descarga y ejecuta, herramientas de Windows que bajan algo, base64 que se carga en memoria), solo para lo que no es un ejecutable de Windows. Se midieron con un script de la sesión, fuera del repositorio:
+
+| | Resultado |
+|---|---|
+| Muestras inofensivas fabricadas (.js, .vbs, .bat, .hta, .cmd, .ps1 y un .lnk simulado en memoria) | **9 de 9** |
+| Scripts legítimos de este equipo (Windows, Program Files, AppData: 35.044 .js, 1.028 .ps1, 695 .psd1, 521 .lnk, 297 .psm1, 230 .bat, 198 .cmd, 135 .vbs, 3 .wsf) | **4 de 38.151** (0,01 %) |
+
+Las 4 son el mismo fichero en cuatro versiones de nvm (`install_tools.bat`), que lleva la orden oficial de Chocolatey: `iex ((New-Object System.Net.WebClient).DownloadString('https://chocolatey.org/install.ps1'))`. Es exactamente lo que la regla describe (bajar un script de Internet y ejecutarlo), así que se deja: sale «sospechoso», nunca «malicioso». La primera versión de las reglas daba 24: los manifiestos de módulos de PowerShell, que listan juntos los nombres `Invoke-Expression` e `Invoke-WebRequest`, instaladores que descargan en una línea y ejecutan en otra (vcpkg, PowerShellGet) y la lista de palabras clave de un resaltador de sintaxis dentro de un `.js` de VS Code; por eso ahora la descarga y la ejecución tienen que ir en la misma orden, y las de JScript o VBScript exigen la llamada de verdad con su nombre de objeto.
+
+Límites: las muestras de acierto son fabricadas, no malware real (no se ha bajado ningún script de MalwareBazaar); un script ofuscado (cadenas partidas, nombres de objeto construidos) no coincide, y para eso sigue estando el dinámico. Escribir el .lnk de prueba en el disco hizo saltar a Defender (`TrojanDownloader:PowerShell/Ploprolo.K`), así que se simula en memoria.
