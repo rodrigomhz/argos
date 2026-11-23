@@ -242,6 +242,13 @@ Antes de analizar, remAny comprueba (como mucho una vez cada 24 horas) si hay da
 
 La ventana tiene un solo estilo: claro, con tarjetas redondeadas, canales grises y acentos cian y naranja. No usa imágenes, logos ni fuentes externas: todo son degradados y formas CSS, así que la CSP sigue cerrada y se empaqueta sin nada más. Hasta el 2026-11-12 había un selector de tema (con el estilo Windows XP de antes); se quitó, y con él `ventana.json`, que ya no se lee ni se escribe.
 
+**Desde el 2026-11-23**, para quien no es analista:
+
+- **El informe va al grano.** Al acabar, la ventana baja sola hasta el veredicto (con «Qué hacer» y la prueba de cada regla). La identificación, las listas, la firma, Defender, YARA, EMBER2024, capa, las secciones y las importaciones van plegadas en «Detalle técnico», y lo de arriba (la zona de soltar y las notas) se compacta. Las pestañas se quedan pegadas arriba al bajar.
+- **«Guardar el informe…»** (junto a «Análisis terminado») deja una copia en un `.html` autónomo, con todo desplegado, para enseñarlo o adjuntarlo; desde el navegador se imprime a PDF. La página manda lo que se ve y sus estilos, y Python arma el documento con una CSP que no deja ejecutar ni cargar nada (lo que trae el informe lo eligió la muestra) y lo guarda donde elijas.
+- **«Historial…»** (arriba, junto a «Qué falta…») guarda los 20 últimos análisis que acabaron con informe en `remany-datos\historial` (solo en este equipo: llevan nombres de muestras) y «Abrir» vuelve a enseñar el informe tal como salió, sin repetir el análisis: Python reenvía a la página los mismos mensajes.
+- **Sin máquina aislada**, el informe ya no espera a capa: sale en cuanto acaba lo demás, y el veredicto se rehace cuando capa termina (antes se quedaba el provisional, con capa «en curso»).
+
 ## Recomponer (experimental)
 
 `remany recompone` es un paso aparte del análisis: solo se ejecuta cuando lo pides, coge un fichero o un zip y escribe una copia sin lo malicioso. **Nunca cambia el veredicto del análisis.** Es la rama A del diseño: con `--sin-red` funciona sin conexión y da siempre el mismo resultado con la misma entrada (sin él, como en el resto de remAny, comprueba si hay datos nuevos y pregunta la huella de cada componente: ver «Modo conectado»). Está en la terminal y en la ventana: en la pestaña «Recomponer» (sin analizar antes), «Recomponer…» propone con casillas y escribe solo lo que confirmes. Hace cuatro cosas:
