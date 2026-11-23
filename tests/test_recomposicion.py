@@ -248,17 +248,17 @@ with tempfile.TemporaryDirectory() as t:
     assert contenido(tmp) == ["programa.exe"]
 estatico.consentimiento_muestras = lambda: 2
 
-# 8. Una salida que ya existe: error, el fichero existente queda intacto y no se escribe nada más
+# 8. Una salida que ya existe no se toca: la copia nueva lleva un número (antes, recomponer dos veces el mismo fichero daba error)
 for existente in ("programa-recompuesto.json", "programa-recompuesto.exe"):
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         entrada = tmp / "programa.exe"
         entrada.write_bytes(caso_b())
         (tmp / existente).write_bytes(b"lo mio, no lo toques")
-        mensaje = falla(lambda: recomposicion.recomponer(entrada, None, [], True))
-        assert existente in mensaje, mensaje
+        hecho = recomposicion.recomponer(entrada, None, [], True)
+        assert [Path(s).name for s in hecho["salidas"]] == ["programa-recompuesto-2.exe", "programa-recompuesto-2.json"], hecho["salidas"]
         assert (tmp / existente).read_bytes() == b"lo mio, no lo toques"
-        assert contenido(tmp) == sorted(["programa.exe", existente])
+        assert contenido(tmp) == sorted(["programa.exe", existente, "programa-recompuesto-2.exe", "programa-recompuesto-2.json"])
 
 # 9. Una evidencia simulada (YARA) en un miembro: aparece en la propuesta; sin cambios no se escribe nada
 estatico.yara = lambda datos: [("regla_falsa", "regla de prueba")] if datos == b"marca" else []
@@ -355,7 +355,7 @@ with tempfile.TemporaryDirectory() as t:
     por_nombre = {c["nombre"]: c for c in r["componentes"]}
     assert r["estado"] == "SIN VERIFICAR" and r["propuesta"] == [], r
     assert por_nombre["factura.docm"]["decision"] == "desarmado" and por_nombre["factura.docm"]["nombre_despues"] == "factura-sin-macros.docx"
-    assert por_nombre["factura.docx"]["decision"] == "conservado" and por_nombre["factura.docx"]["motivo"].startswith("documento de Office sin macros")
+    assert por_nombre["factura.docx"]["decision"] == "conservado" and por_nombre["factura.docx"]["motivo"].startswith("documento de Office sin nada activo")
     with pyzipper.AESZipFile(tmp / "paquete-recompuesto.zip") as z:
         z.setpassword(CLAVE.encode())
         assert z.namelist() == ["factura-sin-macros.docx", "factura.docx", "leeme.txt"], z.namelist()
@@ -484,9 +484,9 @@ with tempfile.TemporaryDirectory() as t:
     # tras el nombre, entre paréntesis, qué programa es (su bloque de versión: «Python 3.12.x», según el Python del equipo)
     assert re.search(r"  programa\.exe \(Python [\d.]+\): recortado \(512 bytes fuera de la zona de firma \(512 tras la tabla\)\); sin evidencias; verificado", texto), texto
     assert "Estado: SIN VERIFICAR" in texto and "paquete-recompuesto.zip" in texto and texto.endswith("La reconstrucción no cambia el veredicto del análisis.\n")
-    # Repetirla no sobrescribe: sale con un mensaje, sin traza
+    # Repetirla no sobrescribe: la copia nueva lleva un número
     texto, error = orden(str(tmp / "paquete.zip"), "--clave", CLAVE)
-    assert error.startswith("error: ya existe"), error
+    assert error is None and "paquete-recompuesto-2.zip" in texto, (texto, error)
     texto, error = orden(str(tmp / "paquete.zip"), "--clave", CLAVE, "--quitar", "no-existe")
     assert error.startswith("error: --quitar 'no-existe'") and "programa.exe" in error, error
     (tmp / "programa.exe").write_bytes(caso_b())
@@ -503,7 +503,12 @@ with tempfile.TemporaryDirectory() as t:
     programa = r"(?: \([^)]*\))?"
     assert error is None and re.search(r"  instalador\.exe" + programa + r": quitado \(el envoltorio no se conserva: queda fuera sin evidencias\)", texto), texto
     assert re.search(r"  " + re.escape(nombre_firmado) + programa + r": conservado \(zona de firma limpia\); sin evidencias; verificado", texto), texto
-    assert re.search(r"  " + re.escape(nombre_otro) + programa + r": quitado \(no está verificado: fuera por --solo-verificados\)", texto), texto
+    assert re.search(r"  " + re.escape(nombre_otro) + programa + r": quitado \(" + re.escape(recomposicion.SIN_VERIFICAR_FUERA) + r"\)", texto), texto
+    # La propuesta con «Solo lo verificado» dice lo mismo que lo que se escribe: lo no verificado ya sale quitado (antes salía como que se quedaba)
+    con_solo = {c["nombre"]: c for c in recomposicion.propuesta(tmp / "instalador.exe", None, True, abrir=True, solo_verificados=True)["componentes"]}
+    sin_solo = {c["nombre"]: c for c in recomposicion.propuesta(tmp / "instalador.exe", None, True, abrir=True)["componentes"]}
+    assert con_solo[nombre_otro]["decision"] == "quitado" and con_solo[nombre_otro]["motivo"] == recomposicion.SIN_VERIFICAR_FUERA, con_solo[nombre_otro]
+    assert sin_solo[nombre_otro]["decision"] != "quitado" and con_solo[nombre_firmado]["decision"] != "quitado", sin_solo[nombre_otro]
     assert "Estado: VERIFICADO (íntegro: idéntico a lo que firmó «Python Software Foundation»" in texto and "instalador-recompuesto.zip" in texto, texto
     texto, error = orden(str(tmp / "instalador.exe"))
     assert error is None and "lleva dentro 2 ejecutables a la vista o en base64: «remany recompone --abrir» los recompone por separado" in texto and "Estado: SIN CAMBIOS" in texto, texto
@@ -573,7 +578,7 @@ if instaladores.siete():
         p = recomposicion.propuesta(tmp / "setup.exe", None, True, abrir=True)
         assert [(c["nombre"], c["decision"], c["verificado"]) for c in p["componentes"]] == [
             ("setup.exe", "quitado", False), ("lanzador.exe", "conservado", False), ("programa.exe", "conservado", True)], p
-        assert "instalador 7z abierto con 7-Zip: 2 ejecutables y 1 ficheros más que no son ejecutables y no se conservan" in p["componentes"][0]["motivo"], p
+        assert "instalador 7z abierto con 7-Zip: 2 ejecutables y 1 fichero más que no es un ejecutable y no se conserva" in p["componentes"][0]["motivo"], p
         # c) Con --solo-verificados sale solo el firmado, idéntico; y lo mismo dentro de un zip cifrado (--clave)
         r = recomposicion.recomponer(tmp / "setup.exe", None, [], True, abrir=True, solo_verificados=True)
         assert r["estado"] == "VERIFICADO", r

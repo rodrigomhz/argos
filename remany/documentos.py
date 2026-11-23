@@ -306,10 +306,14 @@ def _nombrar(nombres, tope=3):
     return ", ".join(n[:80] for n in nombres[:tope]) + (f" y {len(nombres) - tope} más" if len(nombres) > tope else "")
 
 
-def _texto_queda(queda):
-    if not queda:
-        return SIN_MIRAR
-    return "queda contenido activo que remAny aún no quita: " + "; ".join(f"{clase} ({_nombrar(q)})" for clase, q in sorted(queda.items())) + "; " + SIN_MIRAR
+def _texto_queda(queda, excel):
+    """Lo que queda sin quitar, y en un libro de Excel, que de las fórmulas solo se miran las DDE (en Word o PowerPoint no hay fórmulas: no se dice). "" si nada."""
+    partes = ["queda contenido activo que remAny aún no quita: " + "; ".join(f"{clase} ({_nombrar(q)})" for clase, q in sorted(queda.items()))] if queda else []
+    return "; ".join(partes + ([SIN_MIRAR] if excel else []))
+
+
+def _es_excel(paquete):
+    return any(c.startswith("xl/") for c in paquete["claves"])
 
 
 def _sin_inerte(queda):
@@ -342,7 +346,8 @@ def _sin_macros(paquete, nombre):
     externas.update(acciones)
     neutros = {c: v for c, v in neutros.items() if contenido.get(c) != v}  # lo ya vacío (un documento que remAny ya desarmó) no se vuelve a tocar
     if not macros and not neutros and not plantillas and not externas:
-        return None, nombre, "documento de Office sin macros; " + _texto_queda(_sin_inerte(queda))
+        resto = _texto_queda(_sin_inerte(queda), _es_excel(paquete))
+        return None, nombre, "documento de Office sin macros; " + resto if resto else "documento de Office sin nada activo"
     if macros and any(tipo.lower() in COMPLEMENTOS for _, _, tipo in paquete["tipos"]):
         raise ValueError("es un complemento, que solo sirve por sus macros (en un zip se quita entero con --quitar)")
 
@@ -433,7 +438,7 @@ def _sin_macros(paquete, nombre):
             del resto[ACTIVEX]  # con la clase anulada en todas sus definiciones no se crea ningún control: lo que quede son sus datos guardados, inertes
         else:
             resto[ACTIVEX] = [c for c in resto[ACTIVEX] if c not in neutros]
-    return resultado, final, "; ".join(hecho) + "; " + _texto_queda(resto)
+    return resultado, final, "; ".join(hecho + [t for t in [_texto_queda(resto, _es_excel(paquete))] if t])
 
 
 # Documentos antiguos (.doc, .xls, .ppt): un fichero compuesto de OLE, un sistema de ficheros en miniatura (almacenes y flujos repartidos en sectores). No se rehace

@@ -80,12 +80,12 @@ antiguo = documentos.desarmar(bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 504, "
 assert antiguo[:2] == (None, "informe.doc") and "fichero compuesto de OLE que no se puede desarmar" in antiguo[2], antiguo
 
 # 2. Un documento sin macros se queda como está, y lo dice
-assert documentos.desarmar(docx, "carta.docx") == (None, "carta.docx", "documento de Office sin macros; " + documentos.SIN_MIRAR)
+assert documentos.desarmar(docx, "carta.docx") == (None, "carta.docx", "documento de Office sin nada activo")
 
 # 3. Con macros: sale el mismo documento sin ellas, con el tipo y el nombre de un .docx
 limpio, nombre, motivo = documentos.desarmar(docm, "factura.docm")
 pesan = len(MACROS) + len(abrir(docm)["word/vbaData.xml"])
-assert nombre == "factura.docx" and motivo.startswith(f"macros VBA fuera (word/vbaData.xml, word/vbaProject.bin; {pesan} bytes); "), (nombre, motivo)
+assert nombre == "factura.docx" and motivo == f"macros VBA fuera (word/vbaData.xml, word/vbaProject.bin; {pesan} bytes)", (nombre, motivo)
 dentro = abrir(limpio)
 assert sorted(dentro) == sorted(abrir(docx)), sorted(dentro)  # ni el proyecto, ni su .rels, ni vbaData.xml; todo lo demás, sí
 assert all(dentro[parte] == datos for parte, datos in abrir(docx).items() if parte not in ("[Content_Types].xml", "word/_rels/document.xml.rels")), "las partes que no son índices no se tocan"
@@ -195,7 +195,7 @@ limpio, _, motivo = documentos.desarmar(variante(dict(activo)), "x.docm")
 assert limpio is not None, motivo
 for dicho in ("objetos OLE vaciados (word/embeddings/oleobject1.bin)", "plantilla remota quitada (http://203.0.113.9/plantilla.dotm)",
               "controles ActiveX desactivados (word/activex/activex1.xml)", "contenido de fuera desviado a una ruta local que no existe (\\\\203.0.113.9\\recurso\\marco.htm)",
-              documentos.SIN_MIRAR):
+              ):
     assert dicho in motivo, (dicho, motivo)
 assert "queda contenido activo" not in motivo, motivo  # todo lo de este documento se sabe neutralizar
 assert "example.com" not in motivo and "macros de Excel" not in motivo and "objetos OLE incrustados (" not in motivo, motivo
@@ -211,17 +211,17 @@ assert "queda contenido activo que remAny aún no quita: controles ActiveX (word
 # Sin macros: el objeto OLE también se vacía (el exploit del editor de ecuaciones, CVE-2017-11882, va así) y el documento no cambia de nombre
 sin_macros_con_ole = empaquetar([("[Content_Types].xml", tipos(DOCX, f'<Default Extension="bin" ContentType="{OLE}"/>')), RAIZ, ("word/document.xml", TEXTO), ("word/embeddings/a.bin", b"OLE")])
 vaciado, nombre_ole, motivo_ole = documentos.desarmar(sin_macros_con_ole, "x.docx")
-assert nombre_ole == "x.docx" and abrir(vaciado)["word/embeddings/a.bin"] == documentos.OLE_VACIO and motivo_ole == "objetos OLE vaciados (word/embeddings/a.bin); " + documentos.SIN_MIRAR, motivo_ole
+assert nombre_ole == "x.docx" and abrir(vaciado)["word/embeddings/a.bin"] == documentos.OLE_VACIO and motivo_ole == "objetos OLE vaciados (word/embeddings/a.bin)", motivo_ole
 # Un documento importado al abrir (altChunk): un RTF (así llevan el exploit 9 de 15 .docx reales) pasa a ser un RTF vacío; uno de un tipo que no se sabe
 # vaciar se queda y se cuenta
 importado = empaquetar([("[Content_Types].xml", tipos(DOCX, '<Default Extension="rtf" ContentType="application/rtf"/>')), RAIZ, ("word/document.xml", TEXTO),
                         ("word/_rels/document.xml.rels", rels(("rId9", R + "aFChunk", "ake.rtf"))), ("word/ake.rtf", b"{\\rtf1 aqui iria el exploit}")])
 vaciado, _, motivo_chunk = documentos.desarmar(importado, "carta.docx")
 assert abrir(vaciado)["word/ake.rtf"] == b"{\\rtf1}" and b"aFChunk" in abrir(vaciado)["word/_rels/document.xml.rels"], motivo_chunk
-assert motivo_chunk == "documentos importados al abrir vaciados (word/ake.rtf); " + documentos.SIN_MIRAR, motivo_chunk
+assert motivo_chunk == "documentos importados al abrir vaciados (word/ake.rtf)", motivo_chunk
 raro = empaquetar([("[Content_Types].xml", tipos(DOCX)), RAIZ, ("word/document.xml", TEXTO), ("word/_rels/document.xml.rels", rels(("rId9", R + "aFChunk", "trozo.docx"))),
                    ("word/trozo.docx", b"PK otro documento")])
-assert documentos.desarmar(raro, "x.docx") == (None, "x.docx", "documento de Office sin macros; queda contenido activo que remAny aún no quita: documentos importados al abrir (altChunk) (word/trozo.docx); " + documentos.SIN_MIRAR)
+assert documentos.desarmar(raro, "x.docx") == (None, "x.docx", "documento de Office sin macros; queda contenido activo que remAny aún no quita: documentos importados al abrir (altChunk) (word/trozo.docx)")
 # Sin macros, una plantilla remota sola también se quita
 plantilla = empaquetar([("[Content_Types].xml", tipos(DOCX)), RAIZ, ("word/document.xml", TEXTO),
                         ("word/_rels/document.xml.rels", rels(("rId6", R + "settings", "settings.xml"))), ("word/settings.xml", activo["word/settings.xml"]),
@@ -257,7 +257,7 @@ cuerpo = (B + instr(b" DD") + instr(b'EAUTO c:\\\\windows\\\\system32\\\\cmd.exe
 con_dde = empaquetar([("[Content_Types].xml", tipos(DOCX)), RAIZ, ("word/document.xml", cuerpo)])
 sin_dde, _, motivo_dde = documentos.desarmar(con_dde, "x.docx")
 texto_dde = abrir(sin_dde)["word/document.xml"]
-assert motivo_dde == "campos DDE desactivados (word/document.xml); " + documentos.SIN_MIRAR, motivo_dde
+assert motivo_dde == "campos DDE desactivados (word/document.xml)", motivo_dde
 assert b"DD" not in texto_dde.replace(b"QUOTE 68 68 69", b"") and b"cmd" not in texto_dde and b"x.exe" not in texto_dde, texto_dde
 assert texto_dde.count(b'QUOTE ""') == 3 and b" PAGE " in texto_dde and b"<w:t>Factura</w:t>" in texto_dde and b"QUOTE 68 68 69" in texto_dde, texto_dde
 assert documentos.desarmar(sin_dde, "x.docx")[0] is None, "desactivados, ya no se vuelven a tocar"
@@ -286,7 +286,7 @@ sin_accion, _, motivo_accion = documentos.desarmar(presentacion, "x.pptx")
 dentro_p = abrir(sin_accion)
 assert b'action="ppaction://noaction"' in dentro_p["ppt/slides/slide1.xml"] and b"ppaction://program" not in dentro_p["ppt/slides/slide1.xml"], dentro_p
 assert b"cmd.exe" not in dentro_p["ppt/slides/_rels/slide1.xml.rels"] and b"https://example.com/" in dentro_p["ppt/slides/_rels/slide1.xml.rels"], dentro_p
-assert motivo_accion == "acciones que lanzan un programa desactivadas (ppt/slides/slide1.xml); " + documentos.SIN_MIRAR, motivo_accion
+assert motivo_accion == "acciones que lanzan un programa desactivadas (ppt/slides/slide1.xml)", motivo_accion
 assert documentos.desarmar(sin_accion, "x.pptx")[0] is None
 
 # 8. Una parte de macros se va aunque otra relación cualquiera le apunte, y esa relación se va con ella (no queda apuntando a nada);

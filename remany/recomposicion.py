@@ -20,6 +20,8 @@ from remany import analisis, documentos, estatico, herramientas, incrustados, in
 
 SEGURIDAD = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
 NOTA = "la reconstrucción no cambia el veredicto del análisis"
+# El motivo de lo que quita --solo-verificados (en la ventana, «Solo lo verificado»): sin malware a la vista, pero sin la firma de su fabricante que lo garantice
+SIN_VERIFICAR_FUERA = "no está verificado por la firma de su fabricante: fuera por --solo-verificados («Solo lo verificado»)"
 # Sin red, lo verificado no se contrasta por su huella: medido el 2026-11-17 con evaluar_recomposicion.py, un Amadey firmado con un certificado válido
 # («Global Microtrading PTE. LTD», de GoGetSSL) salió VERIFICADO en la VM sin red; conectado, MalwareBazaar y VirusTotal (41 de 71) lo habrían parado
 AVISO_SIN_RED = ("sin red no se ha consultado la huella de lo verificado: un programa malicioso firmado con un certificado válido (comprado o robado) "
@@ -245,17 +247,20 @@ def _ficha(nombre, antes, decision, final, motivo, queda_como, informe):
 
 
 def _escribir(ruta, clave, suelto, verificado, finales, resultado, carpeta=None):
-    """Escribe el manifiesto y la salida en `carpeta` (None: junto a la entrada). Nunca sobrescribe: si alguna ya existe, error antes de escribir nada."""
-    base = f"{ruta.stem}-recompuesto"
+    """Escribe el manifiesto y la salida en `carpeta` (None: junto a la entrada). Nunca sobrescribe: si ya hay una copia de antes, la nueva lleva un número
+    (<nombre>-recompuesto-2...; recomponer dos veces el mismo fichero daba error, 2026-11-23). Si aun así aparece entre medias, error ("x": crear o fallar)."""
     carpeta = Path(carpeta).absolute() if carpeta else ruta.parent  # absoluta: es la ruta que se enseña
     if not carpeta.is_dir():
         raise ErrorRecomposicion(f"la carpeta de salida no existe: {carpeta}")
-    manifiesto = carpeta / (base + ".json")
     # Un fichero suelto solo sale en claro si está verificado; lo demás va cifrado para que nadie lo ejecute por accidente
-    salida = carpeta / (base + (ruta.suffix if suelto and verificado else ".zip"))
-    ya = [s.name for s in (salida, manifiesto) if s.exists()]
-    if ya:
-        raise ErrorRecomposicion(f"ya existe {', '.join(ya)}: remAny no sobrescribe; bórralo o muévelo y repite")
+    extension = ruta.suffix if suelto and verificado else ".zip"
+    for n in range(1, 1000):
+        base = f"{ruta.stem}-recompuesto" + (f"-{n}" if n > 1 else "")
+        salida, manifiesto = carpeta / (base + extension), carpeta / (base + ".json")
+        if not salida.exists() and not manifiesto.exists():
+            break
+    else:
+        raise ErrorRecomposicion(f"ya hay 999 copias recompuestas de {ruta.name} en {carpeta}: borra alguna y repite")
     resultado["salidas"] = [str(salida), str(manifiesto)]
     if suelto and verificado:
         with open(salida, "xb") as f:
@@ -361,7 +366,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
         if contenedor and contenedor[1]:
             tipo, ficheros, bloqueados = contenedor
             piezas = [(nombre_entrada, entero)] + ficheros
-            nota_envoltorio = f"; contenedor {tipo} abierto con 7-Zip: {len(ficheros)} ficheros" + (
+            nota_envoltorio = f"; contenedor {tipo} abierto con 7-Zip: {len(ficheros)} {'fichero' if len(ficheros) == 1 else 'ficheros'}" + (
                 f" ({len(bloqueados)} más los bloqueó Defender al sacarlos)" if bloqueados else "")
         else:
             dentro, codificados = incrustados.buscar(entero), incrustados.codificados(entero) + incrustados.cifrados(entero)
@@ -377,8 +382,9 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
             if instalador and instalador[1]:  # sin ejecutables no cuenta como instalador: p. ej. un lanzador con un zip de scripts pegado (el remany.exe de pip)
                 tipo, ejecutables, resto = instalador
                 con = "" if tipo == "zip" else " con innoextract" if tipo.startswith("Inno Setup") else " con 7-Zip"
-                nota_envoltorio = f"; instalador {tipo} abierto{con}: {len(ejecutables)} ejecutables" + (
-                    f" y {len(resto)} ficheros más que no son ejecutables y no se conservan" if resto else "")
+                nota_envoltorio = f"; instalador {tipo} abierto{con}: {len(ejecutables)} {'ejecutable' if len(ejecutables) == 1 else 'ejecutables'}" + (
+                    (f" y 1 fichero más que no es un ejecutable y no se conserva" if len(resto) == 1 else
+                     f" y {len(resto)} ficheros más que no son ejecutables y no se conservan") if resto else "")
                 # El primero es el propio fichero, el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
             a_la_vista = [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro] + codificados + soltados
             nota_envoltorio += nota_soltados
@@ -447,7 +453,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
     if solo_verificados:  # lo que no se puede verificar se va, lo haya nombrado el usuario o no: lo que sale es solo lo que firmó su fabricante
         for ficha in fichas:
             if ficha["decision"] != "quitado" and not ficha["verificado"]:
-                ficha.update(decision="quitado", motivo="no está verificado: fuera por --solo-verificados", nombre_despues=None, sha256_despues=None, bytes_despues=None)
+                ficha.update(decision="quitado", motivo=SIN_VERIFICAR_FUERA, nombre_despues=None, sha256_despues=None, bytes_despues=None)
     # finales: (nombre, bytes) de lo que queda
     finales = [(queda_como, final) for (_, _, _, final, _, queda_como), ficha in zip(decididos, fichas) if ficha["decision"] != "quitado"]
 
@@ -473,9 +479,11 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
     return resultado
 
 
-def propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None):
-    """El informe de recomposición de una entrada sin escribir nada: qué componentes propone quitar y en qué estado quedaría. ErrorRecomposicion si no se puede."""
-    resultado = _medir(ruta, clave, [], sin_red, avisar, abrir=abrir or bool(ejecutar), ejecutar=ejecutar)
+def propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False):
+    """El informe de recomposición de una entrada sin escribir nada: qué componentes propone quitar y en qué estado quedaría. ErrorRecomposicion si no se puede.
+    solo_verificados: como en recomponer; lo que esa opción quitará sale ya como quitado, para que la propuesta diga lo mismo que luego se escribe (la ventana
+    proponía «se arregla sin perder nada» con un PDF y al escribir lo quitaba entero, 2026-11-23)."""
+    resultado = _medir(ruta, clave, [], sin_red, avisar, abrir=abrir or bool(ejecutar), solo_verificados=solo_verificados, ejecutar=ejecutar)
     propuestos = set(resultado["propuesta"])
     if propuestos:
         for ficha in resultado["componentes"]:

@@ -11,6 +11,7 @@ import logging
 import logging.handlers
 import os
 import secrets
+import struct
 import subprocess
 import sys
 import threading
@@ -26,7 +27,7 @@ import webview
 import webview.util
 from webview.dom import _dnd_state
 
-from remany import DATOS, __version__, actualiza, analisis, ember, enlinea, herramientas, limpieza, mapa, migrar_datos, nombres_de_clave, recomposicion, requisitos, veredicto
+from remany import DATOS, __version__, actualiza, analisis, documentos, ember, enlinea, herramientas, limpieza, mapa, migrar_datos, nombres_de_clave, recomposicion, requisitos, veredicto
 from remany import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 from remany import vm as modulo_vm  # y este por lo mismo que aquel: los dos motores del dinámico se nombran igual
 
@@ -121,6 +122,25 @@ def formato_zip(ruta):
     except Exception:  # un zip roto, con una compresión que no se conoce...: no se sabe qué es, y se elige igual
         pass
     return None
+
+
+def es_documento(ruta, formato):
+    """True si `ruta` es un documento que la recomposición desarma (un Office moderno, uno antiguo o un PDF): para él no aplican «Abrir el paquete» ni «Solo lo
+    verificado» (un documento no lleva la firma de su fabricante: con esa casilla se quitaría entero). Un MSI también es un fichero compuesto, pero es un paquete."""
+    if formato == OFFICE:
+        return True
+    try:
+        with open(ruta, "rb") as f:
+            cabeza = f.read(1024)
+        if b"%PDF-" in cabeza:
+            return True
+        if cabeza[:8] == documentos.CFB:
+            with open(ruta, "rb") as f:
+                flujos = {e[0].lower() for e in documentos._Compuesto(f.read(64 * 1024 * 1024)).entradas}  # ponytail: el directorio, leído de los primeros 64 MB
+            return bool(flujos & {"worddocument", "workbook", "book", "powerpoint document"})
+    except (OSError, ValueError, IndexError, struct.error):
+        pass
+    return False
 
 
 def escritorio():
@@ -486,7 +506,9 @@ class Puente:
                 return self._rechazar("Hay una tarea en marcha: espera a que termine")
             self._elegido = ruta
         # ("tipo" ya es el del mensaje: lo que es el zip va en "formato")
-        self._enviar({"tipo": "elegido", "nombre": os.path.basename(ruta), "bytes": tamano, "es_zip": es_zip and formato is None, "formato": formato})
+        # "documento": la pestaña Recomponer lo desarma y no le ofrece «Abrir el paquete» ni «Solo lo verificado» (es_documento)
+        self._enviar({"tipo": "elegido", "nombre": os.path.basename(ruta), "bytes": tamano, "es_zip": es_zip and formato is None, "formato": formato,
+                      "documento": es_documento(ruta, formato)})
         return True
 
     def _rechazar(self, texto):
@@ -752,7 +774,7 @@ class Puente:
 
             def hacer(abrir, maquina=maquina):
                 if quitar is None:
-                    return recomposicion.propuesta(ruta, clave, sin_red, abrir=abrir, ejecutar=maquina, avisar=self._aviso_recompone)
+                    return recomposicion.propuesta(ruta, clave, sin_red, abrir=abrir, ejecutar=maquina, avisar=self._aviso_recompone, solo_verificados=solo_verificados)
                 return recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone, abrir=abrir, solo_verificados=solo_verificados,
                                                 carpeta=self._destino, ejecutar=maquina)
 

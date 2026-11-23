@@ -27,7 +27,8 @@ assert nombre == "factura.pdf" and len(desarmado) == len(activo), motivo
 assert sum(a != b for a, b in zip(activo, desarmado)) == 7, "una letra por cada clave (OpenAction, AA, JavaScript, JS, Launch, URI ×2) y nada más"
 assert b"/oPENACTION" not in desarmado and b"/openAction" in desarmado and b"/uRI" in desarmado and b"/jS" in desarmado and b"/launch" in desarmado
 assert not pdf._activas(desarmado), pdf._activas(desarmado)
-assert motivo == "PDF: contenido activo desactivado en su sitio (AA ×1, JS ×1, JavaScript ×1, Launch ×1, OpenAction ×1, URI ×2); los enlaces ya no llevan a ningún sitio", motivo
+assert motivo == ("PDF: desactivado en su sitio, sin borrar nada: acciones automáticas (AA ×1), código JavaScript (JS ×1, JavaScript ×1), lanzar programas (Launch ×1), "
+                  "acción al abrir (OpenAction ×1), enlaces (URI ×2); los enlaces ya no llevan a ningún sitio"), motivo
 assert pdf.desarmar(desarmado, "factura.pdf")[0] is None, "lo ya desarmado no se vuelve a tocar"
 
 # 3. Una clave escrita con escapes (/J#61vaScript es /JavaScript): se cambia su primera letra, también si es el escape (#4A -> #6A)

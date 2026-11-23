@@ -388,7 +388,7 @@ try:
     entregar(texto)
     puente._soltar(evento(texto))
     assert puente._elegido == texto
-    assert w.mensajes() == [{"tipo": "elegido", "nombre": "a.txt", "bytes": 10, "es_zip": False, "formato": None}]
+    assert w.mensajes() == [{"tipo": "elegido", "nombre": "a.txt", "bytes": 10, "es_zip": False, "formato": None, "documento": False}]
 
     # 3c. es_zip se decide por el contenido, no por la extensión
     zip_ok = zip_aes("cifrado.dat", {"uno.txt": b"hola"})
@@ -412,6 +412,18 @@ try:
                 z.writestr(miembro, contenido)
         return str(ruta)
 
+    # Un documento para la recomposición (es_documento): un PDF y un Office antiguo (por sus flujos), no un MSI ni otro fichero compuesto cualquiera
+    (tmp / "aviso.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+    assert ventana.es_documento(tmp / "aviso.pdf", None) and not ventana.es_documento(tmp / "a.txt", None)
+    from remany import documentos as modulo_documentos
+    for nombre_flujo, es in (("WordDocument", True), ("Workbook", True), ("PowerPoint Document", True), ("\x05SummaryInformation", False)):
+        nom = nombre_flujo.encode("utf-16-le") + b"\0\0"
+        compuesto = bytearray(modulo_documentos.OLE_VACIO)
+        entrada = 512 * 2 + 128  # la segunda entrada del directorio (la primera es la raíz): un flujo vacío con ese nombre, colgando de la raíz
+        compuesto[entrada:entrada + 68] = nom.ljust(64, b"\0") + len(nom).to_bytes(2, "little") + bytes([2, 1])
+        compuesto[512 * 2 + 76:512 * 2 + 80] = (1).to_bytes(4, "little")  # la raíz apunta a ella
+        (tmp / "viejo.bin").write_bytes(bytes(compuesto))
+        assert ventana.es_documento(tmp / "viejo.bin", None) is es, nombre_flujo
     OPENDOC_TEXTO = b"application/vnd.oasis.opendocument.text"
     docx = zip_plano("informe.docx", {"[Content_Types].xml": b"<Types/>", "word/document.xml": b"<w:document/>"})
     odt = zip_plano("informe.odt", {"mimetype": OPENDOC_TEXTO, "content.xml": b"<office/>"}, almacenar_primero="mimetype")
@@ -424,7 +436,8 @@ try:
     for ruta_doc, formato in esperados.items():
         assert p_zip._fijar(ruta_doc)
         [m] = w_zip.mensajes()
-        assert m == {"tipo": "elegido", "nombre": os.path.basename(ruta_doc), "bytes": os.path.getsize(ruta_doc), "es_zip": False, "formato": formato}, m
+        assert m == {"tipo": "elegido", "nombre": os.path.basename(ruta_doc), "bytes": os.path.getsize(ruta_doc), "es_zip": False, "formato": formato,
+                     "documento": formato == ventana.OFFICE}, m  # solo el de Office lo desarma la recomposición
         assert pyzipper.is_zipfile(ruta_doc) and ventana.formato_zip(ruta_doc) == formato  # por dentro SÍ son zips: por eso hace falta mirar dentro
     # lo que se parece pero no es: un zip cualquiera, un odt con otro mimetype, un apk sin classes.dex (sería un JAR por su manifiesto) y sin nada de eso, un manifiesto suelto en otra carpeta
     parecidos = {
@@ -503,7 +516,7 @@ try:
     # 3g. El diálogo nativo: lo que elige el usuario se fija; cancelar no cambia nada; si falla, mensaje (sin traza) y el puente sigue vivo
     w.dialogo = (otro,)
     assert puente.elegir() is None and puente._elegido == otro and w.dialogos == 1
-    assert w.mensajes() == [{"tipo": "elegido", "nombre": "b.txt", "bytes": 5, "es_zip": False, "formato": None}]
+    assert w.mensajes() == [{"tipo": "elegido", "nombre": "b.txt", "bytes": 5, "es_zip": False, "formato": None, "documento": False}]
     w.dialogo = None
     puente.elegir()
     assert puente._elegido == otro and w.mensajes() == []
@@ -990,7 +1003,7 @@ try:
         dentro_u.set()
         assert seguir_u.wait(20)
 
-    def propuesta_u(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None):
+    def propuesta_u(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False):
         dentro_u.set()
         assert seguir_u.wait(20)
         return {"estado": "SIN CAMBIOS", "componentes": [], "propuesta": [], "salidas": [], "no_escrito": None, "nota": "x"}
@@ -1602,7 +1615,7 @@ try:
     assert r["ok"] is False and "elegido" in r["motivo"] and sin_elegido._hilo is None, r
     propuesta = {"estado": "VERIFICADO", "componentes": [], "propuesta": [], "salidas": [], "no_escrito": None, "nota": "x"}
     pedidos = []
-    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None: pedidos.append(("propuesta", ruta, clave, sin_red, abrir)) or propuesta):
+    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False: pedidos.append(("propuesta", ruta, clave, sin_red, abrir)) or propuesta):
         assert p6.recomponer("infected", True) == {"ok": True}
         p6._hilo.join(10)
         w6.mensajes()
@@ -1624,7 +1637,7 @@ try:
     # Rama B, la casilla «Ejecutarlo en la máquina aislada»: va a la misma máquina que el dinámico (elegir_maquina) y, si no hay ninguna, error claro sin ejecutar
     maquinas = []
     with mock.patch.object(ventana, "elegir_maquina", lambda: ("vm", None, "")), \
-            mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None: maquinas.append((abrir, ejecutar, avisar is not None)) or propuesta):
+            mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False: maquinas.append((abrir, ejecutar, avisar is not None)) or propuesta):
         assert p6.recomponer("infected", True, None, True, True, True) == {"ok": True}
         p6._hilo.join(10)
     assert maquinas == [(True, "vm", True)], maquinas
@@ -1640,7 +1653,7 @@ try:
     # cualquier otro error (la contraseña mala) sale como error, sin reintentar
     abiertas = []
 
-    def propuesta_sin_abrir(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None):
+    def propuesta_sin_abrir(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False):
         abiertas.append(abrir)
         if abrir:
             raise recomposicion.AbrirNoAplica("con --clave, --abrir necesita un zip con un solo fichero", "el zip lleva 2 ficheros")
@@ -1652,7 +1665,7 @@ try:
     final = w6.mensajes()[-1]
     assert abiertas == [True, False] and final["fase"] == "fin" and final["resultado"]["sin_abrir"] == "«Abrir el paquete» no aplica aquí: el zip lleva 2 ficheros. Se ha tratado el fichero tal cual.", final
     abiertas.clear()
-    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None: abiertas.append(abrir) or (_ for _ in ()).throw(recomposicion.ErrorRecomposicion("contraseña incorrecta"))):
+    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False: abiertas.append(abrir) or (_ for _ in ()).throw(recomposicion.ErrorRecomposicion("contraseña incorrecta"))):
         assert p6.recomponer("", True, None, True, True) == {"ok": True}
         p6._hilo.join(10)
     final = w6.mensajes()[-1]
@@ -1660,7 +1673,7 @@ try:
     # mientras dura, el puente queda ocupado; un error de la recomposición sale como fase «error» y lo libera
     dentro_rec, seguir_rec = threading.Event(), threading.Event()
 
-    def propuesta_lenta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None):
+    def propuesta_lenta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False):
         dentro_rec.set()
         assert seguir_rec.wait(20)
         return propuesta
@@ -2041,11 +2054,12 @@ try:
                                 {"nombre": "nota.txt", "evidencias": [], "decision": "conservado", "motivo": "sin pruebas"}],
                 "propuesta": [HOSTIL], "salidas": [], "no_escrito": None, "nota": HOSTIL,
             }
-            escrito_hostil = {**propuesta_hostil, "salidas": [str(tmp / "salida.zip"), str(tmp / "salida.json")]}
+            escrito_hostil = {**propuesta_hostil, "salidas": [str(tmp / "salida.zip"), str(tmp / "salida.json")],  # lo marcado sale quitado, como lo escribe remAny
+                              "componentes": [{**propuesta_hostil["componentes"][0], "decision": "quitado"}, propuesta_hostil["componentes"][1]]}
             rec_pedidos = []
             rec_dentro, rec_seguir = threading.Event(), threading.Event()
 
-            def propuesta_lenta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None):  # se queda a medias hasta que el test la suelta: así se ve la página en plena tarea
+            def propuesta_lenta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False):  # se queda a medias hasta que el test la suelta: así se ve la página en plena tarea
                 rec_dentro.set()
                 assert rec_seguir.wait(30), "el test no soltó la recomposición"
                 return propuesta_hostil
@@ -2632,6 +2646,13 @@ try:
                 resultado["formatos_nota"][json.dumps(valor_formato)] = w.evaluate_js("[...document.querySelectorAll('.dinamico .nota')].map(n => n.textContent)")
                 w.evaluate_js("document.getElementById('aviso-aceptar').click(); null")
             mandar({"tipo": "elegido", "nombre": EN_DISCO, "bytes": 10, "es_zip": False, "formato": None})  # y un fichero normal otra vez
+            # Un documento (Python lo dice en «elegido»): en Recomponer no hay casillas (no aplican) y sale la nota; al elegir otra cosa vuelven como estaban
+            casillas = "['recompone-opciones', 'recompone-documento'].map(i => document.getElementById(i).hidden).concat([document.getElementById('recompone-abrir').checked, document.getElementById('recompone-verificados').checked])"
+            resultado["doc_antes"] = w.evaluate_js(casillas)
+            mandar({"tipo": "elegido", "nombre": "factura.docx", "bytes": 10, "es_zip": False, "formato": "documento de Office", "documento": True})
+            resultado["doc_documento"] = w.evaluate_js(casillas)
+            mandar({"tipo": "elegido", "nombre": EN_DISCO, "bytes": 10, "es_zip": False, "formato": None, "documento": False})
+            resultado["doc_despues"] = w.evaluate_js(casillas)
 
             # El veredicto provisional (con los mensajes que mandaría Python, directo a la página): tras el «terminado» del estático con dinamico:true, el informe sale ya, y el veredicto de CADA pestaña lleva
             # «Provisional: falta el análisis dinámico» hasta el último mensaje del dinámico; sea cual sea (fin con el veredicto recalculado, error, no disponible o cancelado) se la quita; sin dinámico no sale nunca
@@ -2849,7 +2870,8 @@ try:
     assert resultado["cuadro_escape"] == [True, False], resultado  # Escape también lo cierra
     assert resultado["inyecciones"] == [None, 1, 0], resultado  # ni el script ni la imagen del nombre hostil existen: solo el script de la página
     assert resultado["motor"] == [en_disco, None, True], resultado  # la ruta elegida por Python; sin clave (vacía) y con el interruptor de la página
-    assert resultado["rec_propuesta"] == [[[True, HOSTIL]], "Propuesta: SIN VERIFICAR", 0], resultado["rec_propuesta"]  # una casilla, marcada, solo del componente con evidencias; sin HTML
+    # una casilla, marcada, solo del componente con evidencias; sin HTML; y en palabras, qué pasaría al escribir la copia
+    assert resultado["rec_propuesta"][::2] == [[[True, HOSTIL]], 0] and resultado["rec_propuesta"][1].startswith("Propuesta: SIN VERIFICAR. Si escribes la copia, tendrás"), resultado["rec_propuesta"]
     # el resultado es una caja como la del veredicto: su titular dice qué ha pasado, y la ruta de la copia va como texto (el .json, al lado, lo dice el texto)
     assert resultado["rec_resultado"] == ["Recompuesto, pero sin verificar: se ha quitado lo marcado y lo que queda no lleva una firma que lo garantice", [str(tmp / "salida.zip")], 0],         resultado["rec_resultado"]
     assert resultado["rec_botones"] == [False, True] and resultado["rec_pedidos"] == [(en_disco, None, [HOSTIL], True)], resultado  # se confirmó con lo marcado; el botón de confirmar se esconde
@@ -3064,6 +3086,8 @@ try:
     formatos_por_json = {json.dumps(f): f for f in ventana.FORMATOS_ZIP}
     frase_de = {ventana.OFFICE: "no tiene Office", ventana.OPENDOCUMENT: "no tiene LibreOffice ni OpenOffice", ventana.APK: "un APK no corre en Windows", ventana.JAR: "no tiene Java"}
     assert len(resultado["formatos"]) == 4 + 8 and set(frase_de) == set(ventana.FORMATOS_ZIP), resultado["formatos"].keys()
+    # [opciones ocultas, nota oculta, «Abrir el paquete», «Solo lo verificado»]: con un documento, sin opciones y con la nota; después, como estaban
+    assert [resultado["doc_antes"], resultado["doc_documento"], resultado["doc_despues"]] == [[False, True, True, True], [True, False, False, False], [False, True, True, True]], resultado
     for formato_json, estado_formato_ in resultado["formatos"].items():
         if formato_json in formatos_por_json:
             formato_ = formatos_por_json[formato_json]

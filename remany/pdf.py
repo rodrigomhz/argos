@@ -13,6 +13,10 @@ import zlib
 # Las claves que hacen algo solas o con un clic: código, acciones al abrir o al pasar por un sitio, lanzar programas, adjuntos, enlaces a fuera, formularios que
 # envían, contenido multimedia o XFA (formularios con su propio código)
 ACTIVAS = {"JavaScript", "JS", "OpenAction", "AA", "Launch", "EmbeddedFile", "EmbeddedFiles", "URI", "SubmitForm", "GoToR", "GoToE", "ImportData", "RichMedia", "XFA"}
+# Lo que es cada clave, en palabras (el motivo lo lee alguien que no conoce el formato PDF); el nombre de la clave va detrás, para quien sí
+EN_PALABRAS = {"JavaScript": "código JavaScript", "JS": "código JavaScript", "OpenAction": "acción al abrir", "AA": "acciones automáticas", "Launch": "lanzar programas",
+               "EmbeddedFile": "ficheros adjuntos", "EmbeddedFiles": "ficheros adjuntos", "URI": "enlaces", "SubmitForm": "formularios que envían datos",
+               "GoToR": "saltos a otro documento", "GoToE": "saltos a un adjunto", "ImportData": "importar datos", "RichMedia": "multimedia", "XFA": "formularios XFA"}
 NOMBRE = re.compile(rb"/((?:[A-Za-z]|#[0-9A-Fa-f]{2})(?:[^\s/\[\]<>(){}%])*)")
 FLUJO = re.compile(rb"(?<!end)stream(\r\n|\n|\r)")  # «endstream» también acaba en «stream» y un salto de línea: ese no abre nada
 TOPE = 256 * 1024 ** 2  # un PDF mayor no se lee en memoria
@@ -112,7 +116,10 @@ def desarmar(datos, nombre):
     # Segunda pasada: el mismo tamaño, y nada activo ni a la vista ni en los flujos que se reescribieron
     if len(resultado) != len(datos) or _activas(resultado, _fuera(_espacios(resultado))) or any(_activas(claro) for _, _, claro in _flujos(resultado)) and not sin_hueco:
         return None, nombre, "PDF que no se puede desarmar con garantías: tras desactivarlo aún se veía contenido activo"
-    motivo = "PDF: contenido activo desactivado en su sitio (" + ", ".join(f"{clave} ×{n}" for clave, n in sorted(hechas.items())) + ")"
+    grupos = {}
+    for clave, n in sorted(hechas.items()):
+        grupos.setdefault(EN_PALABRAS.get(clave, clave), []).append(f"{clave} ×{n}")
+    motivo = "PDF: desactivado en su sitio, sin borrar nada: " + ", ".join(f"{palabras} ({', '.join(claves)})" for palabras, claves in grupos.items())
     if "URI" in hechas:
         motivo += "; los enlaces ya no llevan a ningún sitio"
     if sin_hueco:

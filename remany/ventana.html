@@ -239,6 +239,7 @@
   .recompone-piezas .marca { display: inline-block; width: 1.4em; font-weight: 700; }
   .recompone-piezas .se-queda .marca { color: var(--limpio); }
   .recompone-piezas .se-va .marca { color: var(--alarma); }
+  .que-hacer { margin: 4px 0 6px; font-weight: 600; }
   .recompone-pista { margin: 6px 0; padding: 6px 8px; border: 1px solid #e5c365; border-radius: 4px; background: #fff7d6; }
   #recompone-resultado p { overflow-wrap: anywhere; }
   .huella { font: 11px/1.4 var(--fija); user-select: all; } /* un clic selecciona la huella entera: navigator.clipboard no existe en esta página (ver el script) */
@@ -580,17 +581,20 @@
       </fieldset>
       <fieldset id="recompone" role="tabpanel" aria-labelledby="modo-recomponer" hidden>
         <legend>Recomposición (experimental)</legend>
-        <p class="ayuda">remAny no quita nada sin ti: primero propone, marcas lo que quitar y después escribe la copia. No cambia el veredicto.</p>
-        <label class="casilla"><input id="recompone-abrir" type="checkbox" checked><span>Abrir el paquete (ejecutable, instalador, ISO, IMG, 7z o RAR): recompone por separado lo que lleva dentro; el envoltorio se va</span></label>
+        <p class="ayuda">Primero propone qué quitar; lo revisas y después escribe una copia. El original no se toca y el veredicto no cambia.</p>
+        <div id="recompone-opciones">
+        <label class="casilla"><input id="recompone-abrir" type="checkbox" checked><span>Abrir el paquete (ejecutable, instalador, MSI, ISO, IMG, 7z o RAR): recompone por separado lo que lleva dentro; el envoltorio se va</span></label>
         <label class="casilla"><input id="recompone-verificados" type="checkbox" checked><span>Solo lo verificado: quitar también todo lo que no esté firmado por su fabricante</span></label>
         <label class="casilla"><input id="recompone-ejecutar" type="checkbox"><span>Ejecutarlo en la máquina aislada (rama B): para lo que no se puede abrir; recoge lo que suelte o instale. Tarda unos minutos</span></label>
+        </div>
+        <p id="recompone-documento" class="nota" hidden>Es un documento: remAny lo desarma (le quita lo que se ejecuta solo: macros, objetos incrustados, JavaScript, campos DDE, enlaces que se abren solos) y se queda con todo lo demás. Aquí no hay opciones: un documento no es un paquete que abrir, no lleva la firma de su fabricante y la máquina aislada no tiene Office.</p>
         <p class="recompone-destino">Guardar en: <span id="recompone-destino" class="huella">el Escritorio</span>
           <button id="recompone-cambiar" type="button">Cambiar…</button></p>
         <p id="recompone-estado" role="status"></p>
         <div id="recompone-lista"></div>
         <div class="botones">
-          <button id="recompone-propuesta" type="button">Recomponer…</button>
-          <button id="recompone-confirmar" class="principal" type="button" hidden>Recomponer seleccionados</button>
+          <button id="recompone-propuesta" type="button">Proponer…</button>
+          <button id="recompone-confirmar" class="principal" type="button" hidden>Escribir la copia</button>
         </div>
         <p id="recompone-progreso" class="apagado" hidden></p>
         <div id="recompone-resultado" hidden></div>
@@ -960,6 +964,12 @@
     "sin indicios": ["limpio", "Veredicto: Sin indicios"],
   };
   const CLASE_DE_NIVEL = { malicioso: "alarma", sospechoso: "sospecha", nota: "apagado" };
+  // Lo que haría ahora alguien que no es analista, según el veredicto
+  const QUE_HACER = {
+    malicioso: "Qué hacer: no lo abras y bórralo. Si necesitas algo legítimo que pueda llevar dentro (un instalador, un programa firmado), prueba la pestaña «Recomponer».",
+    sospechoso: "Qué hacer: no lo abras hasta saber de dónde viene. Si es un programa que necesitas, bájalo de la web de su fabricante; si es un documento, «Recomponer» le quita lo que se ejecuta solo.",
+    "sin indicios": "Qué hacer: ábrelo solo si sabes de dónde viene.",
+  };
   const clasePor = (tabla, clave) => (Object.hasOwn(tabla, clave) ? tabla[clave] : "apagado");
   const reglaLi = (r) => el("li", null, el("strong", clasePor(CLASE_DE_NIVEL, r.nivel), `${r.id}: `), r.que, el("div", "prueba", `Prueba: ${r.prueba}`));
 
@@ -973,6 +983,7 @@
     return [
       el("p", `titular ${clase}`, titular),
       provisional ? el("p", "nota", "Provisional: falta el análisis dinámico") : null,  // el dinámico lo recalcula con lo que haga la muestra
+      el("p", "que-hacer", QUE_HACER[v.veredicto]),
       v.veredicto === "sin indicios" ? el("p", "nota", "Sin indicios no es una garantía de que sea seguro: solo dice que las reglas no encontraron nada en lo que se pudo comprobar.") : null,
       dadas.length ? el("ul", "reglas", ...dadas.map(reglaLi)) : null,
       notas.length ? el("p", "apagado", "Notas (no cambian el veredicto):") : null,
@@ -1142,6 +1153,7 @@
   // Las pestañas también (no se cambia de pestaña a mitad de una tarea), y Recomponer sigue deshabilitada mientras no haya un fichero elegido (#elegido sale al elegir el primero)
   function bloquear(si) {
     for (const control of CONTROLES) control.disabled = si;
+    if (documentoElegido) recomponeAbrir.disabled = recomponeVerificados.disabled = true;  // ver aplicarDocumento
     ejecutarDin.disabled = true;
     segundos.disabled = si;
     botonModoRecomponer.disabled = si || $("elegido").hidden;
@@ -1211,11 +1223,26 @@
   // --- Recomposición (experimental): primero propone y luego escribe solo lo que el usuario confirme. No cambia el veredicto ---
   let recomponeActual = null;
   let recomponeEsPropuesta = false;
+  // Un documento (Office o PDF: lo dice Python en «elegido») se desarma: «Abrir el paquete» y «Solo lo verificado» no aplican (con la segunda, un documento, que nunca
+  // lleva la firma de su fabricante, se quitaría entero). Se desmarcan y se bloquean, y al elegir otra cosa vuelven como el usuario las dejó
+  let documentoElegido = false;
+  let casillasAntes = null;
+  function aplicarDocumento() {
+    if (documentoElegido && !casillasAntes) casillasAntes = [recomponeAbrir.checked, recomponeVerificados.checked];
+    if (documentoElegido) { recomponeAbrir.checked = recomponeVerificados.checked = false; }
+    else if (casillasAntes) { [recomponeAbrir.checked, recomponeVerificados.checked] = casillasAntes; casillasAntes = null; }
+    recomponeAbrir.disabled = recomponeVerificados.disabled = documentoElegido || document.body.classList.contains("ocupado");
+    $("recompone-documento").hidden = !documentoElegido;
+    $("recompone-opciones").hidden = documentoElegido;
+    if (documentoElegido) recomponeEjecutar.checked = false;
+  }
 
   // El panel vuelve a «Listo para proponer». Que se vea o no lo decide la pestaña (elegirModo), no esto: elegir otro fichero deja al usuario en la pestaña en que estaba
   function reiniciarRecompone() {
     recomponeEstado.textContent = "Listo para proponer: remAny no quita nada hasta que lo confirmes.";
     recomponeLista.replaceChildren();
+    botonRecomponePropuesta.textContent = "Proponer…";
+    botonRecomponePropuesta.classList.add("principal");
     botonRecomponePropuesta.hidden = false;
     botonRecomponeConfirmar.hidden = true;
     recomponeProgreso.hidden = true;
@@ -1224,6 +1251,14 @@
     recomponeResultado.replaceChildren();
     recomponeActual = null;
   }
+
+  // Lo que pasaría al escribir la copia, en una frase (la propuesta)
+  const SI_ESCRIBES = {
+    VERIFICADO: "Si escribes la copia, lo que queda es idéntico a lo que firmó su fabricante (íntegro no quiere decir seguro).",
+    "SIN VERIFICAR": "Si escribes la copia, tendrás una sin lo marcado y con lo activo desactivado, pero sin una firma que la garantice (va en un zip cifrado).",
+    "SIN CAMBIOS": "No hay nada que quitar ni que arreglar: no hace falta copia.",
+    "NO RECUPERABLE": "No quedaría nada que guardar.",
+  };
 
   function estadoRecompone(estado) {
     return {
@@ -1249,8 +1284,9 @@
 
   function pintarPropuesta(resultado) {
     recomponeActual = resultado;
-    recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}` + (resultado.no_escrito ? ` — ${resultado.no_escrito}` : "") + (resultado.aviso ? `. Aviso: ${resultado.aviso}` : "")
-      + (resultado.sin_abrir ? `. ${resultado.sin_abrir}` : "");
+    const yaDicho = resultado.estado === "SIN CAMBIOS" || resultado.estado === "NO RECUPERABLE";  // su no_escrito repite lo de SI_ESCRIBES
+    recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}. ${SI_ESCRIBES[resultado.estado] || ""}` + (resultado.no_escrito && !yaDicho ? ` (${resultado.no_escrito})` : "")
+      + (resultado.aviso ? ` Aviso: ${resultado.aviso.replace("repite sin --sin-red", "desmarca «Sin red» y repite")}` : "") + (resultado.sin_abrir ? ` ${resultado.sin_abrir}` : "");
     recomponeLista.replaceChildren();
     const propuesta = new Set(resultado.propuesta || []);
     // Primero lo bueno: lo que se queda, verificado por su fabricante (lo que el usuario quería salvar)
@@ -1267,16 +1303,24 @@
     for (const c of conEvidencias) {
       const casilla = el("input");
       casilla.type = "checkbox";
-      casilla.checked = propuesta.has(c.nombre);
+      casilla.checked = propuesta.has(c.nombre) || c.decision === "quitado";
+      casilla.disabled = c.decision === "quitado" && !propuesta.has(c.nombre);  // lo quita «Solo lo verificado» de todas formas: desmarcarlo no lo salvaría
       casilla.value = c.nombre;
       recomponeLista.append(el("div", "recompone-componente",
         el("label", "casilla", casilla, el("span", null, "Quitar")),
         el("div", null, el("strong", null, queEs(c)), " ", el("span", "nombre-pieza", c.nombre)),
         el("div", "apagado", c.evidencias.length ? `Por qué: ${c.evidencias.join("; ")}` : `Sospecha (propone, no decide): ${c.sospechas.join("; ")}`)));
     }
-    if (conEvidencias.length && recomponeVerificados.checked) {
-      recomponeLista.append(el("p", "apagado", "Con «Solo lo verificado», todo lo que no esté verificado se quita aunque no lo marques."));
+    // Lo que se va solo por «Solo lo verificado»: sin malware a la vista, pero sin la firma de su fabricante
+    const envoltorio = resultado.componentes.filter((c) => c.decision === "quitado" && !conEvidencias.includes(c) && /^el envoltorio no se conserva/.test(c.motivo || ""));
+    const sinFirma = resultado.componentes.filter((c) => c.decision === "quitado" && !conEvidencias.includes(c) && !envoltorio.includes(c));
+    if (sinFirma.length) {
+      recomponeLista.append(el("h4", null, `Se quita por «Solo lo verificado» (${sinFirma.length})`));
+      for (const c of sinFirma) recomponeLista.append(el("p", "apagado", el("strong", null, c.programa || c.nombre), c.programa ? el("span", "nombre-pieza", ` (${c.nombre})`) : null,
+                                                           " — no lleva la firma de su fabricante"));
+      recomponeLista.append(el("p", "apagado", "Para quedártelo sin verificar, desmarca «Solo lo verificado» y vuelve a proponer."));
     }
+    for (const c of envoltorio) recomponeLista.append(el("p", "apagado", "El envoltorio, ", el("strong", null, c.nombre), ", no se conserva: es lo que lanzaría todo lo de dentro."));
     // Lo que remAny cambia por su cuenta porque no se pierde nada del fichero: lo activo de un documento y los bytes de más en la zona de firma
     const solos = resultado.componentes.filter((c) => c.decision === "desarmado" || c.decision === "recortado");
     if (solos.length) recomponeLista.append(el("h4", null, `Se arregla sin perder nada (${solos.length})`));
@@ -1292,9 +1336,12 @@
     if (!conEvidencias.length && !solos.length && !verificados.length) recomponeLista.append(el("p", "apagado", "No hay componentes con evidencias que quitar, ni macros ni zona de firma que recortar."));
     recomponeResultado.hidden = true;
     botonRecomponePropuesta.hidden = false;
-    botonRecomponeConfirmar.hidden = false;
+    botonRecomponePropuesta.textContent = "Volver a proponer";
+    botonRecomponePropuesta.classList.remove("principal");
+    botonRecomponeConfirmar.hidden = resultado.estado === "SIN CAMBIOS" || resultado.estado === "NO RECUPERABLE";  // no hay copia que escribir
     recomponeProgreso.hidden = true;
     estadoBarra.textContent = "Propuesta de recomposición preparada";
+    recomponeEstado.scrollIntoView({ block: "start", behavior: "smooth" });
   }
 
   // El resultado de recomponer, como el de un análisis: una caja con su círculo y su color (verde: sin malware y verificado; ámbar: sin verificar; rojo: nada
@@ -1322,7 +1369,13 @@
     botonRecomponeConfirmar.hidden = true;
     botonRecomponePropuesta.hidden = false;
     recomponeEstado.textContent = "";
-    const [clase, titular] = TITULARES_RECOMPONE[resultado.estado] || ["apagado", resultado.estado];
+    let [clase, titular] = TITULARES_RECOMPONE[resultado.estado] || ["apagado", resultado.estado];
+    if (resultado.estado === "SIN VERIFICAR" && !resultado.componentes.some((c) => c.decision === "quitado")) {  // nada quitado: solo se desactivó lo activo
+      titular = "Arreglado, pero sin verificar: se ha desactivado lo que se ejecutaba solo y no lleva una firma que lo garantice";
+    }
+    if (resultado.estado === "NO RECUPERABLE" && !resultado.componentes.some((c) => c.evidencias && c.evidencias.length)) {  // nada era malware: lo quitó «Solo lo verificado»
+      [clase, titular] = ["sospecha", "No queda nada verificado que guardar: lo que lleva no tiene la firma de su fabricante. Para quedártelo sin verificar, desmarca «Solo lo verificado»"];
+    }
     const quedan = resultado.componentes.filter((c) => c.decision !== "quitado"), van = resultado.componentes.filter((c) => c.decision === "quitado");
     const escrito = resultado.salidas && resultado.salidas.length;
     let abrir = null;
@@ -1343,11 +1396,14 @@
         : "El zip va cifrado (con la contraseña del original, o «infected») para que nadie lo abra por accidente. Al lado, el .json dice qué se quitó y por qué.") : null,
       abrir,
       resultado.sin_abrir ? el("p", "nota", resultado.sin_abrir) : null,
-      resultado.aviso ? el("p", "nota", `Aviso: ${resultado.aviso}`) : null,
-      el("p", "nota", resultado.nota))));
+      resultado.aviso ? el("p", "nota", `Aviso: ${resultado.aviso.replace("repite sin --sin-red", "desmarca «Sin red» y repite")}`) : null,
+      el("p", "nota", resultado.nota ? resultado.nota.charAt(0).toUpperCase() + resultado.nota.slice(1) + "." : ""))));
     recomponeResultado.hidden = false;
     recomponeProgreso.hidden = true;
+    botonRecomponePropuesta.textContent = "Volver a proponer";
+    botonRecomponePropuesta.classList.remove("principal");
     estadoBarra.textContent = "Recomposición terminada";
+    recomponeResultado.scrollIntoView({ block: "start", behavior: "smooth" });
   }
 
   function recomponeRecibido(m) {
@@ -1808,6 +1864,8 @@
         notaFormato.hidden = !formatoElegido;
         notaFormato.textContent = formatoElegido ? `${formatoElegido[0].toUpperCase()}${formatoElegido.slice(1)}: se analiza como un fichero` : "";
         $("elegido").hidden = false;
+        documentoElegido = m.documento === true;
+        aplicarDocumento();
         botonModoRecomponer.disabled = document.body.classList.contains("ocupado");  // ya hay fichero: Recomponer se puede usar (salvo en una tarea), sin analizar antes
         actualizarNotaDin();  // lo que se explica del dinámico depende de si es un zip
         vaciarInforme("Pulsa «Analizar» para ver el informe de este fichero.");
