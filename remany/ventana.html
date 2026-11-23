@@ -1839,6 +1839,11 @@
       terminar(false, "Análisis dinámico: no disponible en este equipo");
       seccionDinamica([fila("Estado", apagado(m.texto))]);
       informe.hidden = false;
+      // Python esperó a capa y rehízo el veredicto de cada fichero con ella: sustituye al provisional, que aún la tenía «en curso»
+      if (Array.isArray(m.veredictos)) {
+        m.veredictos.forEach((v, i) => { if (v && ficheros[i]) ficheros[i].datos.veredicto = v; });
+        resumenEstatico = textoTerminado();
+      }
       sinProvisional();
       estadoBarra.textContent = limpiar(`${resumenEstatico}; análisis dinámico: no disponible en este equipo`);
     } else if (m.fase === "cancelado") {

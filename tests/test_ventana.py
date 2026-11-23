@@ -836,12 +836,17 @@ try:
                 sin_llamar.append(fichero)
                 raise AssertionError("dinamico.analizar no debía llamarse sin Espacio aislado")
 
+            capa_corrida = []
+            informe_motor = {"nombre": "uno.exe", "capa": analisis.CAPA_EN_CURSO}
+
             def motor_con_veredicto(ruta, clave=None, sin_red=False, secciones=analisis.SECCIONES, avisar=None, capa_aparte=None):
                 avisar(0, "nombre", "uno.exe")
                 informe_estatico = notepad_falso()  # con el veredicto de verdad (veredicto.decidir sobre el estático, sin dinámico)
                 for parte in PARTES:
                     avisar(0, parte, informe_estatico[parte])
-                yield {"nombre": "uno.exe"}
+                # capa va aparte también sin máquina: la ventana la espera antes del final y rehace el veredicto con ella (2026-11-23)
+                capa_aparte.append(lambda: (capa_corrida.append(True), informe_motor.update(capa={"estado": "ok", "detalle": "", "capacidades": []})))
+                yield informe_motor
 
             with mock.patch.object(dinamico, "disponible", lambda: (False, "MOTIVO-DE-PRUEBA")), mock.patch.object(dinamico, "analizar", no_debia_llamarse), \
                     mock.patch.object(analisis, "informes", motor_con_veredicto):
@@ -850,8 +855,11 @@ try:
                 *_, veredicto_estatico, terminado, final = recibidos
                 assert veredicto_estatico["parte"] == "veredicto" and "análisis dinámico (Espacio aislado): no se ejecutó" in veredicto_estatico["valor"]["no_comprobado"], veredicto_estatico
                 assert terminado == {"tipo": "terminado", "ficheros": 1, "dinamico": True}, terminado
+                rehechos = final.pop("veredictos")
                 assert final == {"tipo": "dinamico", "fase": "no_disponible", "maquina": None,
                                  "texto": "VM de VMware: VM-NO-DISPONIBLE. Espacio aislado de Windows: MOTIVO-DE-PRUEBA"}, final  # solo los porqués (los dos): «no disponible en este equipo» lo pone la página
+                assert capa_corrida == [True] and rehechos == [veredicto.decidir(informe_motor)], rehechos  # con capa ya hecha...
+                assert not any("capa" in t for t in rehechos[0]["no_comprobado"]), rehechos  # ...y sin capa «en curso» en lo no comprobado
                 assert sin_llamar == [] and not any(m["tipo"] == "error" or m.get("fase") == "error" for m in recibidos), (sin_llamar, recibidos)
                 assert not p4._ocupado and errores.lineas == []
 
@@ -954,8 +962,8 @@ try:
         # y sin Espacio aislado de verdad (dinamico.disponible dice que no) tampoco hay fallo: título de fin y no de error (sin_espacio5 fallaría si se llamase)
         with mock.patch.object(dinamico, "disponible", lambda: (False, "MOTIVO-DE-PRUEBA")), mock.patch.object(dinamico, "analizar", sin_espacio5):
             hecho = correr5(motor_que_tarda(1), "", True, True, 30)
-        assert hecho[-3:-1] == [FIN, PARPADEO] and hecho[-1] == ("pagina", {"tipo": "dinamico", "fase": "no_disponible", "maquina": None,
-                                                                          "texto": "VM de VMware: VM-NO-DISPONIBLE. Espacio aislado de Windows: MOTIVO-DE-PRUEBA"}), hecho
+        assert hecho[-3:-1] == [FIN, PARPADEO] and hecho[-1][0] == "pagina" and {k: v for k, v in hecho[-1][1].items() if k != "veredictos"} == {
+            "tipo": "dinamico", "fase": "no_disponible", "maquina": None, "texto": "VM de VMware: VM-NO-DISPONIBLE. Espacio aislado de Windows: MOTIVO-DE-PRUEBA"}, hecho
         assert ("pitido",) not in hecho and ERROR not in hecho, hecho
 
         # un fallo del título, del parpadeo o del pitido se registra y no estropea nada: lo demás se hace y el final llega a la página

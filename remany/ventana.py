@@ -669,7 +669,11 @@ class Puente:
         try:
             maquina, motor, motivo = elegir_maquina()
             if maquina is None:
-                return {"tipo": "dinamico", "fase": "no_disponible", "texto": motivo, "maquina": None}  # la página ya dice «no disponible en este equipo»: aquí van solo los porqués
+                # Sin máquina no queda nada más que esperar: el informe ya está a la vista (salió sin esperar a capa) y aquí se espera a capa y se rehace el veredicto de cada
+                # fichero con ella; si no, se quedaba el provisional, con capa «en curso» en «No se pudo comprobar» (2026-11-23)
+                esperar_capa()
+                return {"tipo": "dinamico", "fase": "no_disponible", "texto": motivo, "maquina": None,  # la página ya dice «no disponible en este equipo»: aquí van solo los porqués
+                        "veredictos": [veredicto.decidir(informe) for informe in informes]}
             if clave is not None and len(informes) != 1:  # analiza.py (el del invitado) ejecuta UN fichero: con varios no sabría cuál
                 return {"tipo": "dinamico", "fase": "error", "maquina": maquina,
                         "texto": f"No se lanzó el análisis dinámico: el zip trae {len(informes)} ficheros y solo se admite uno"}
