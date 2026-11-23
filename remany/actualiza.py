@@ -36,6 +36,9 @@ ZIP_DIE = r"die_win64_(?:portable_)?[\d.]+(?:_x64)?\.zip"
 # innoextract abre los instaladores Inno Setup para «recompone --abrir» (7-Zip no sabe)
 API_INNOEXTRACT = "https://api.github.com/repos/dscharrer/innoextract/releases/latest"
 ZIP_INNOEXTRACT = r"innoextract-[\d.]+-windows\.zip"
+# innounp (la versión de Jürgen Rathlev, licencia MIT) abre los Inno Setup 6.1 en adelante, que innoextract 1.9 no sabe; la 2.71.4 (2026-10-11), hasta el 7.1.1
+API_INNOUNP = "https://api.github.com/repos/jrathlev/InnoUnpacker-Windows-GUI/releases/latest"
+ZIP_INNOUNP = r"innounp-2\.zip"
 # capa (Mandiant, Apache-2.0) llega con remAny por pip (flare-capa), pero el paquete no trae sus reglas ni sus firmas FLIRT: se bajan de los repositorios
 # oficiales y SIEMPRE del tag de la librería instalada, porque unas reglas más nuevas pueden usar funciones que esta librería no entiende. {} = el tag, p. ej. v9.4.0
 URL_REGLAS_CAPA = "https://codeload.github.com/mandiant/capa-rules/zip/refs/tags/{}"
@@ -211,7 +214,8 @@ def pendiente_herramienta(herramienta, nombre, api, patron, espera):
         motivo = f"tu copia es la {anotada.read_text()}"
     else:
         return None
-    return Pendiente(f"{nombre} {version}", motivo, paquete["size"], paquete["browser_download_url"], carpeta, version, instalar)
+    huella = (paquete.get("digest") or "").removeprefix("sha256:") or None  # la SHA-256 que publica GitHub del fichero (las releases viejas no la traen)
+    return Pendiente(f"{nombre} {version}", motivo, paquete["size"], paquete["browser_download_url"], carpeta, version, instalar, huella)
 
 
 def pendiente_capa():
@@ -405,6 +409,7 @@ def comprobar(sin_circl, espera=ESPERA):
     # Las herramientas, al final: si una falla (p. ej. Defender bloquea la descarga), lo demás ya está al día
     pendientes.append(pendiente_herramienta("die", "Detect It Easy", API_DIE, ZIP_DIE, espera))
     pendientes.append(pendiente_herramienta("innoextract", "innoextract", API_INNOEXTRACT, ZIP_INNOEXTRACT, espera))
+    pendientes.append(pendiente_herramienta("innounp", "innounp", API_INNOUNP, ZIP_INNOUNP, espera))
     pendientes.append(pendiente_capa())
     pendientes.append(pendiente_modelo())
     # Las del análisis dinámico, las últimas: Process Monitor es la única que pregunta a un servidor más

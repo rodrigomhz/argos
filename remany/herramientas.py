@@ -10,7 +10,7 @@ CARPETA = DATOS / "herramientas"
 # La ventana es un .exe de GUI (sin consola): los hijos de consola (capa, DIE, taskkill) no deben abrir una ventana negra
 SIN_VENTANA = subprocess.CREATE_NO_WINDOW
 # Carpeta de cada herramienta descargada → su ejecutable: la baja «remany actualiza». capa no está: viene con remAny por pip y solo se bajan sus reglas y firmas (datos_capa)
-EJECUTABLES = {"die": "diec.exe", "innoextract": "innoextract.exe"}
+EJECUTABLES = {"die": "diec.exe", "innoextract": "innoextract.exe", "innounp": "innounp.exe"}
 # Segundos que se le deja a cada una antes de darla por colgada.
 # DIE (medido con notepad.exe): 0,8 s en caliente, 26 s la primera vez tras descargarla.
 # capa (medido con notepad.exe): 124 s la primera vez, porque construye su caché de reglas, y 89 s en caliente. El 2026-11-04: 56 s con notepad.exe y 324 s con mstsc.exe

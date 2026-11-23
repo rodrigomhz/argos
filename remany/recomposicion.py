@@ -381,7 +381,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
                     raise ErrorRecomposicion(str(error)) from None
             if instalador and instalador[1]:  # sin ejecutables no cuenta como instalador: p. ej. un lanzador con un zip de scripts pegado (el remany.exe de pip)
                 tipo, ejecutables, resto = instalador
-                con = "" if tipo == "zip" else " con innoextract" if tipo.startswith("Inno Setup") else " con 7-Zip"
+                con = "" if tipo == "zip" else f" con {instaladores.inno_con(tipo.split()[2])}" if tipo.startswith("Inno Setup") else " con 7-Zip"
                 nota_envoltorio = f"; instalador {tipo} abierto{con}: {len(ejecutables)} {'ejecutable' if len(ejecutables) == 1 else 'ejecutables'}" + (
                     (f" y 1 fichero más que no es un ejecutable y no se conserva" if len(resto) == 1 else
                      f" y {len(resto)} ficheros más que no son ejecutables y no se conservan") if resto else "")

@@ -327,6 +327,10 @@ actualiza.ultima_release = lambda api, patron, espera: ("3.21", {"size": 7, "bro
 (carpeta / "version.txt").write_text("3.10")
 viejo = actualiza.pendiente_herramienta("die", "Detect It Easy", actualiza.API_DIE, actualiza.ZIP_DIE, 5)
 assert viejo.nombre == "Detect It Easy 3.21" and viejo.motivo == "tu copia es la 3.10" and viejo.instalador is actualiza.instalar and viejo.destino == carpeta
+assert viejo.huella is None, "una release sin «digest» (como la de innoextract, de 2020) se baja sin huella"
+# 2026-11-23: si GitHub publica la SHA-256 del fichero («digest»), la descarga se comprueba con ella
+actualiza.ultima_release = lambda api, patron, espera: ("3.21", {"size": 7, "browser_download_url": "https://ejemplo/die.zip", "digest": "sha256:" + "ab" * 32})
+assert actualiza.pendiente_herramienta("die", "Detect It Easy", actualiza.API_DIE, actualiza.ZIP_DIE, 5).huella == "ab" * 32
 (carpeta / "version.txt").write_text("3.21")
 assert actualiza.pendiente_herramienta("die", "Detect It Easy", actualiza.API_DIE, actualiza.ZIP_DIE, 5) is None
 

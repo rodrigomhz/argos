@@ -1,8 +1,8 @@
 """Abrir un instalador (NSIS, autoextraíble de 7-Zip, WinRAR o zip, cabinet) con el 7-Zip instalado en el equipo, para «remany recompone --abrir».
 
 7-Zip abre cualquier ejecutable como tipo «PE» (sus secciones) y, si reconoce dentro un instalador, encadena: «PE -> Nsis». Por eso se mira el ÚLTIMO
-«Type =» de la cabecera de «7z l -slt»: solo si es uno de TIPOS el ejecutable es un instalador. Inno Setup no lo abre 7-Zip: lo abre innoextract, que baja
-«remany actualiza» (la 1.9 sabe hasta Inno Setup 6.1; uno más nuevo sale como error con lo que diga innoextract).
+«Type =» de la cabecera de «7z l -slt»: solo si es uno de TIPOS el ejecutable es un instalador. Inno Setup no lo abre 7-Zip: hasta el 6.0 lo abre innoextract
+(la 1.9, la última, no sabe más) y del 6.1 en adelante innounp (2026-11-23; la 2.71.4 sabe hasta el 7.1.1); los dos los baja «remany actualiza».
 """
 import io
 import os
@@ -129,6 +129,29 @@ def _innoextract(ruta, destino):
         raise ErrorInstalador(f"no se pudo lanzar innoextract: {error}") from None
 
 
+# Una línea del listado de «innounp -v»: «   7348848  2025-11-24 14:30     {app}\WizTree.exe»
+LINEA_INNOUNP = re.compile(r"^\s*\d+\s+\d{4}-\d\d-\d\d \d\d:\d\d\s+(.+?)\s*$", re.M)
+INNOUNP_COMUN = ["-b", "-h", "-o", "-u"]  # por lotes (no pide contraseña ni pregunta), sin cabecera ni colores, y en UTF-8
+
+
+def _innounp(ruta, destino):
+    """innounp abre los Inno Setup 6.1 en adelante, que innoextract 1.9 no sabe. innoextract limpia las rutas con «..»; de innounp no consta, así que primero se
+    lista y, si alguna ruta se saldría de destino (con «..» o absoluta), no se saca nada."""
+    exe = herramientas.ruta("innounp")
+    try:
+        codigo, salida, errores = herramientas._lanzar([exe, "-v", *INNOUNP_COMUN, str(ruta)], ESPERA)
+        if codigo != 0:
+            return codigo, salida, errores
+        for nombre in LINEA_INNOUNP.findall(salida):
+            if ".." in re.split(r"[\\/]", nombre) or re.match(r"[a-zA-Z]:|[\\/]", nombre):
+                raise ErrorInstalador(f"una ruta del instalador se saldría de su carpeta ({nombre}): no se saca nada")
+        return herramientas._lanzar([exe, "-x", *INNOUNP_COMUN, "-q", "-y", f"-d{destino}", str(ruta)], ESPERA)
+    except subprocess.TimeoutExpired:
+        raise ErrorInstalador(f"innounp tardó más de {ESPERA} s") from None
+    except OSError as error:
+        raise ErrorInstalador(f"no se pudo lanzar innounp: {error}") from None
+
+
 # Contenedores que no son un ejecutable y que 7-Zip abre: imágenes de disco (ISO, UDF, FAT, NTFS, VHD...), 7z, RAR y cabinet. Es como llega hoy mucho malware: una
 # imagen con un acceso directo, una DLL y un programa legítimo que la carga. Se mira el ÚLTIMO «Type =» de «7z l», como con los instaladores
 CONTENEDORES = {"Iso", "Udf", "7z", "Rar", "Rar5", "Cab", "FAT", "NTFS", "MBR", "GPT", "VHD", "VHDX", "Split", "zip"}
@@ -164,6 +187,13 @@ def abrir_contenedor(datos, nombre):
     return _sacar(datos, nombre, tipos[-1], lambda ruta, destino: _orden("x", "-y", "-aou", SIN_CLAVE, f"-o{destino}", "--", str(ruta)), todos=True)
 
 
+def inno_con(version):
+    """Con qué se abre un Inno Setup de esa versión («6.7.0»): del 6.1 en adelante, innounp (innoextract 1.9 no los sabe); los anteriores, innoextract, el
+    probado en los bancos. Sin innounp, innoextract (y su error). None si no hay ninguno de los dos."""
+    nuevo = tuple(int(n) for n in version.split(".")[:2] if n.isdigit()) >= (6, 1)
+    return "innounp" if nuevo and herramientas.ruta("innounp") else "innoextract" if herramientas.ruta("innoextract") else None
+
+
 def abrir(datos, nombre):
     """(tipo, [(ruta dentro, bytes)] de los ejecutables (PE) que lleva, [rutas del resto]) si 7-Zip lo abre como instalador; None si no es un ejecutable,
     no es un instalador o falta la herramienta que lo abre (7-Zip, o innoextract para Inno Setup). ErrorInstalador si lo es pero no se pudo abrir.
@@ -180,8 +210,11 @@ def abrir(datos, nombre):
     if pegado:
         return pegado
     inno = None if msi else INNO.search(datos)
-    if inno and herramientas.ruta("innoextract"):
-        return _sacar(datos, nombre, f"Inno Setup {inno.group(1).decode()}", _innoextract)
+    if inno:
+        version = inno.group(1).decode()
+        orden = {"innounp": _innounp, "innoextract": _innoextract}.get(inno_con(version))
+        if orden:
+            return _sacar(datos, nombre, f"Inno Setup {version}", orden)
     if siete() is None:
         return None
     try:

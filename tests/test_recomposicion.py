@@ -653,7 +653,7 @@ def innoextract_de_mentira(ruta, destino, codigo=2):
     return codigo, "", "Done with 1 error."
 
 
-ruta_de_verdad, innoextract_de_verdad = herramientas.ruta, instaladores._innoextract
+ruta_de_verdad, innoextract_de_verdad, innounp_de_verdad = herramientas.ruta, instaladores._innoextract, instaladores._innounp
 herramientas.ruta = lambda herramienta: "innoextract.exe" if herramienta == "innoextract" else ruta_de_verdad(herramienta)
 instaladores._innoextract = innoextract_de_mentira
 try:
@@ -667,8 +667,37 @@ try:
         assert "(Inno Setup 5.5.0): código 3: not a supported Inno Setup installer" in str(error), error
     herramientas.ruta = lambda herramienta: None if herramienta == "innoextract" else ruta_de_verdad(herramienta)  # sin innoextract: como antes, a 7-Zip
     assert instaladores.abrir(inno, "setup.exe") is None
+    # 2026-11-23: del 6.1 en adelante, innounp si está (innoextract 1.9 no los sabe); sin él, innoextract; y los anteriores, siempre innoextract
+    usada = []
+    instaladores._innounp = lambda ruta, destino: (usada.append("innounp"), innoextract_de_mentira(ruta, destino, 0))[1]
+    instaladores._innoextract = lambda ruta, destino: (usada.append("innoextract"), innoextract_de_mentira(ruta, destino, 0))[1]
+    herramientas.ruta = lambda herramienta: f"{herramienta}.exe" if herramienta in ("innoextract", "innounp") else ruta_de_verdad(herramienta)
+    nuevo = original + b"Inno Setup Setup Data (6.7.0)"
+    assert instaladores.abrir(nuevo, "setup.exe") == ("Inno Setup 6.7.0", [("app/programa.exe", original)], ["app/leeme.txt"])
+    instaladores.abrir(inno, "setup.exe")
+    herramientas.ruta = lambda herramienta: "innoextract.exe" if herramienta == "innoextract" else None if herramienta == "innounp" else ruta_de_verdad(herramienta)
+    instaladores.abrir(nuevo, "setup.exe")
+    assert usada == ["innounp", "innoextract", "innoextract"], usada
+    assert [instaladores.inno_con(v) for v in ("6.0.5", "6.1.0", "7.1.1")] == ["innoextract"] * 3, "sin innounp, siempre innoextract (el motivo lo nombra)"
+    herramientas.ruta = lambda herramienta: f"{herramienta}.exe" if herramienta in ("innoextract", "innounp") else ruta_de_verdad(herramienta)
+    assert [instaladores.inno_con(v) for v in ("5.5.0", "6.0.5", "6.1.0", "6.7.0", "7.1.1")] == ["innoextract"] * 2 + ["innounp"] * 3
 finally:
-    herramientas.ruta, instaladores._innoextract = ruta_de_verdad, innoextract_de_verdad
+    herramientas.ruta, instaladores._innoextract, instaladores._innounp = ruta_de_verdad, innoextract_de_verdad, innounp_de_verdad
+
+# innounp no consta que limpie las rutas con «..» (innoextract sí): primero lista y, si una se saldría de la carpeta, no saca nada
+lanzar_de_verdad, ordenes = herramientas._lanzar, []
+for mala in (r"{app}\..\..\Windows\malo.exe", r"C:\Windows\malo.exe", r"\malo.exe"):
+    ordenes.clear()
+    herramientas._lanzar = lambda orden, espera, env=None: (ordenes.append(orden[1]), (0, f"   12345  2026-11-23 10:00     {{app}}\\bueno.exe\n       9  2026-11-23 10:00     {mala}\n", ""))[1]
+    try:
+        instaladores._innounp(Path("setup.exe"), Path("dentro"))
+        raise AssertionError("tenía que fallar")
+    except instaladores.ErrorInstalador as error:
+        assert "se saldría de su carpeta" in str(error) and ordenes == ["-v"], (error, ordenes)
+herramientas._lanzar = lambda orden, espera, env=None: (ordenes.append(orden[1]), (0, "   12345  2026-11-23 10:00     {app}\\bueno..exe\n", ""))[1]
+ordenes.clear()
+assert instaladores._innounp(Path("setup.exe"), Path("dentro"))[0] == 0 and ordenes == ["-v", "-x"], ordenes  # «bueno..exe» no es «..»: se saca
+herramientas._lanzar = lanzar_de_verdad
 
 # Cargas en base64 (los «binders» .NET guardan así lo que sueltan): como texto y como cadena UTF-16, con un ejecutable sin firma detrás
 import base64
