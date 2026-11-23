@@ -66,10 +66,11 @@
   .barra-superior .marca { display: flex; align-items: center; gap: 7px; color: var(--titulo-grupo); font: 700 13px var(--fuente-titulo); }
   .barra-superior .marca .logo-marca { width: 24px; height: 24px; color: var(--titulo-grupo); }
   .barra-superior .mantenimiento { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 0.92em; }
-  .cuerpo { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 6px; overflow: auto; }
+  .cuerpo { --arriba: 10px; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: var(--arriba) 12px 6px; overflow: auto; } /* --arriba: lo usan las pestañas pegadas (#modos) */
   /* Sin informe todavía y en la pestaña Analizar, la zona de soltar va grande y centrada. En la pestaña Recomponer no: el panel de recomposición necesita sitio (centrado y con más alto que la ventana, se cortaría por arriba) */
   .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) { justify-content: center; justify-content: safe center; } /* safe: si no cabe, se alinea arriba y se desplaza (centrado se corta por arriba y las pestañas no se alcanzan); la línea de antes es por si el motor no lo entiende */
-  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #zona, .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #avance { width: min(820px, 100%); margin: 0 auto; } /* el recuadro de progreso, igual de ancho que la zona: sin informe, todo el ancho solo lo tendría él */
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #zona, .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #avance,
+  .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #modos { width: min(820px, 100%); margin: 0 auto; } /* el recuadro de progreso, igual de ancho que la zona: sin informe, todo el ancho solo lo tendría él */
   .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) #zona .soltar { flex-direction: column; align-items: stretch; gap: 14px; }
   .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) .caja-soltar { flex: none; min-height: 190px; }
   .cuerpo:has(#panel-analizar:not([hidden]) #informe[hidden]):has(#elegido[hidden]) .logo { width: 82px; height: 82px; }
@@ -168,7 +169,9 @@
      hueco de abajo, apretado bajo los recuadros (pedido por Calvo, 2026-11-17) */
   #informe { flex: 0 0 auto; display: flex; flex-direction: column; }
   #pestanas, #modos { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 2px; padding: 0 4px; }
-  #modos { border-bottom: 1px solid var(--borde-pestana); } /* #modos son las pestañas Analizar y Recomponer (#pestanas es la de los ficheros de un zip): se apoyan en esta línea y la abierta la tapa (margin-bottom: -1px) */
+  /* Pegadas arriba de .cuerpo al bajar, con su fondo: lo de debajo pasa por detrás en vez de cortarse a medias contra la barra. El relleno de arriba de .cuerpo pasa a
+     ser suyo (margen negativo y relleno, así sin bajar no se mueve nada) y sticky cuenta desde ese relleno: top negativo para pegarse al borde de verdad */
+  #modos { border-bottom: 1px solid var(--borde-pestana); flex: none; position: sticky; top: calc(-1 * var(--arriba)); margin-top: calc(-1 * var(--arriba)); background: var(--beige); } /* #modos son las pestañas Analizar y Recomponer (#pestanas es la de los ficheros de un zip): se apoyan en esta línea y la abierta la tapa (margin-bottom: -1px) */
   button.pestana {
     min-width: 0;
     max-width: 16em;
@@ -419,7 +422,7 @@
   html:root .barra-superior { padding: 8px 20px 0; border-bottom: 0; background: transparent; }
   html:root .barra-superior .marca { color: #4d4d4d; }
   html:root .barra-superior .marca .logo-marca { color: #202020; }
-  html:root .cuerpo { padding: 18px 20px 10px; gap: 14px; }
+  html:root .cuerpo { --arriba: 18px; padding: var(--arriba) 20px 10px; gap: 14px; }
   html:root fieldset {
     padding: 14px 16px 16px;
     border: 1px solid #c9c9c9;
@@ -478,6 +481,7 @@
   html:root .barra, html:root .pista-ember { border-color: #bdbdbd; border-radius: 999px; background: #fff; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08); }
   html:root .relleno { border-radius: 999px; background: repeating-linear-gradient(90deg, transparent 0 8px, rgba(255, 255, 255, .7) 8px 10px), linear-gradient(#b9f2ff, #39c6e7 55%, #1a9fc4); }
   html:root #pestanas, html:root #modos { gap: 4px; padding: 0 6px; }
+  html:root #modos { padding-top: var(--arriba); }
   html:root button.pestana { margin: 3px 0 0; padding: 6px 14px; border: 1px solid #c9c9c9; border-bottom: 0; border-radius: 14px 14px 0 0; background: linear-gradient(#f7f7f7, #dedede); color: #555; box-shadow: inset 0 1px #fff; }
   html:root button.pestana:hover:not(:disabled):not([aria-selected="true"]) { box-shadow: inset 0 3px 0 #39c6e7; }
   html:root button.pestana[aria-selected="true"] { margin: 0 0 -1px; padding: 8px 14px; background: #fff; color: #3b3b3b; box-shadow: inset 0 4px 0 #f28a1e; }
@@ -519,14 +523,15 @@
       </div>
     </div>
     <div class="cuerpo">
+      <!-- Las dos pestañas trabajan sobre el MISMO fichero elegido (Recomponer no exige analizar antes) y comparten la contraseña del zip y «Sin red». Reutilizan el aspecto de las pestañas del informe,
+           pero con su propio contenedor: #pestanas es el de los ficheros de un zip. Recomponer sigue deshabilitada hasta que hay un fichero elegido (bloquear lo mantiene así).
+           Van fuera de #zona, hijas directas de .cuerpo, para quedarse pegadas arriba al bajar (2026-11-23: el contenido se cortaba contra la barra y las pestañas se iban) -->
+      <div id="modos" role="tablist" aria-label="Qué hacer con el fichero">
+        <button id="modo-analizar" class="pestana" type="button" role="tab" aria-selected="true" aria-controls="panel-analizar">Analizar</button>
+        <button id="modo-recomponer" class="pestana" type="button" role="tab" aria-selected="false" aria-controls="recompone" disabled>Recomponer</button>
+        <button id="modo-info" class="pestana" type="button" role="tab" aria-selected="false" aria-controls="info">Info</button>
+      </div>
       <div id="zona">
-        <!-- Las dos pestañas trabajan sobre el MISMO fichero elegido (Recomponer no exige analizar antes) y comparten la contraseña del zip y «Sin red». Reutilizan el aspecto de las pestañas del informe,
-             pero con su propio contenedor: #pestanas es el de los ficheros de un zip. Recomponer sigue deshabilitada hasta que hay un fichero elegido (bloquear lo mantiene así) -->
-        <div id="modos" role="tablist" aria-label="Qué hacer con el fichero">
-          <button id="modo-analizar" class="pestana" type="button" role="tab" aria-selected="true" aria-controls="panel-analizar">Analizar</button>
-          <button id="modo-recomponer" class="pestana" type="button" role="tab" aria-selected="false" aria-controls="recompone" disabled>Recomponer</button>
-          <button id="modo-info" class="pestana" type="button" role="tab" aria-selected="false" aria-controls="info">Info</button>
-        </div>
         <fieldset>
           <legend>Fichero</legend>
           <div class="soltar">
