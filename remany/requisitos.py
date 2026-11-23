@@ -35,7 +35,8 @@ def lista():
          ACTUALIZA if aceptado else "no declara licencia, así que nadie da permiso explícito para usarlo y remAny no lo trae. Si aun así lo quieres, ponlo con "
                                     "«setx REMANY_CAPESOLO acepto», abre una terminal nueva (o vuelve a abrir la ventana) y después " + ACTUALIZA),
     )
-    return [{"que": que, "ok": ok, "como": "" if ok else como} for que, ok, como in filas]
+    # "opcional": lo que no hace falta para usar remAny entero (CAPEsolo, el segundo motor): no cuenta en «Qué falta (N)» y la ventana lo pone aparte
+    return [{"que": que, "ok": ok, "como": "" if ok else como, "opcional": que.startswith("CAPEsolo")} for que, ok, como in filas]
 
 
 def capesolo_al_dia():
@@ -45,7 +46,9 @@ def capesolo_al_dia():
 
 
 def texto(filas):
-    """La lista para la terminal: [x] lo que está y [ ] lo que falta, con qué hacer."""
-    falta = sum(not f["ok"] for f in filas)
-    cabecera = "remAny tiene todo lo que necesita." if not falta else f"Faltan {falta} de {len(filas)}:"
-    return "\n".join([cabecera, *(f"  [{'x' if f['ok'] else ' '}] {f['que']}" + ("" if f["ok"] else f": {f['como']}") for f in filas)])
+    """La lista para la terminal: [x] lo que está y [ ] lo que falta, con qué hacer; lo opcional que no está, [-] y sin contar como que falte."""
+    necesarias = [f for f in filas if not f.get("opcional")]
+    falta = sum(not f["ok"] for f in necesarias)
+    cabecera = "remAny tiene todo lo que necesita." if not falta else f"Faltan {falta} de {len(necesarias)}:"
+    marca = lambda f: "x" if f["ok"] else "-" if f.get("opcional") else " "  # noqa: E731
+    return "\n".join([cabecera, *(f"  [{marca(f)}] {f['que']}" + ("" if f["ok"] else f"{' (opcional)' if f.get('opcional') else ''}: {f['como']}") for f in filas)])

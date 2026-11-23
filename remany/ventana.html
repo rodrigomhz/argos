@@ -102,6 +102,7 @@
   #requisitos h2 { margin: 0 0 6px; font-size: 1.1em; }
   #requisitos ul { margin: 8px 0 12px; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
   .requisito-falta { color: #a4262c; }
+  .requisito-opcional { color: #6b6b6b; }
   .cuerpo.modo-info #zona > fieldset, .cuerpo.modo-info #actualizacion { display: none; } /* la pestaña Info no es de ningún fichero */
   #info { display: flex; flex-direction: column; gap: 10px; }
   #info[hidden] { display: none; }
@@ -648,11 +649,15 @@
         <fieldset>
           <legend>Recomponer</legend>
           <ul>
-            <li><strong>Qué hace</strong>: saca de un fichero lo que no es malware y escribe una copia sin lo demás. Sirve para instaladores, «binders» e imágenes de disco que esconden un programa legítimo, y para documentos: a un Word, Excel o PowerPoint (también de los antiguos) le quita las macros y le vacía los objetos y lo que se carga solo, y a un PDF le desactiva el JavaScript, las acciones y los enlaces. De un malware puro no hay nada que salvar.</li>
-            <li><strong>«Abrir el paquete»</strong>: busca dentro los programas que lleva un ejecutable (a la vista, en base64, cifrados o en un instalador NSIS, Inno Setup, 7z o RAR) y abre las ISO, IMG, 7z y RAR enteras: cada fichero de dentro se recompone por separado. El envoltorio nunca se conserva.</li>
-            <li><strong>«Solo lo verificado»</strong>: se queda solo con lo que firmó su fabricante, idéntico byte a byte. Verificado quiere decir íntegro, no seguro: un malware firmado con un certificado robado lo paran las consultas en línea, no la firma.</li>
-            <li><strong>Dónde queda</strong>: en el Escritorio, o en la carpeta que elijas con «Cambiar…»; al lado, un .json con lo que se quitó y por qué. No cambia el veredicto del análisis.</li>
+            <li><strong>Qué hace</strong>: saca de un fichero lo que no es malware y escribe una copia sin lo demás. Sirve para instaladores, «binders» e imágenes de disco que esconden un programa legítimo, y para documentos: a un Word, Excel o PowerPoint (también de los antiguos) le quita las macros (también las de Excel 4.0), le vacía los objetos, desactiva los campos DDE y las acciones que lanzan programas y desvía lo que se carga solo; a un PDF le desactiva el JavaScript, las acciones y los enlaces. A un documento no le quita nada más: sigue entero. De un malware puro no hay nada que salvar.</li>
+            <li><strong>«Abrir el paquete»</strong>: busca dentro los programas que lleva un ejecutable (a la vista, en base64, cifrados o en un instalador NSIS, Inno Setup, MSI, 7z o RAR) y abre las ISO, IMG, 7z y RAR enteras: cada fichero de dentro se recompone por separado. El envoltorio nunca se conserva. Con un documento no aplica.</li>
+            <li><strong>«Solo lo verificado»</strong>: se queda solo con lo que firmó su fabricante, idéntico byte a byte. Verificado quiere decir íntegro, no seguro: un malware firmado con un certificado robado lo paran las consultas en línea, no la firma. Con un documento no aplica: no lleva esa firma.</li>
+            <li><strong>Dónde queda</strong>: en el Escritorio, o en la carpeta que elijas con «Cambiar…»; al lado, un .json con lo que se quitó y por qué. Si ya había una copia, la nueva lleva un número y la de antes no se toca. No cambia el veredicto del análisis.</li>
           </ul>
+        </fieldset>
+        <fieldset>
+          <legend>Resumen con IA (opcional)</legend>
+          <p>remAny no lleva ninguna IA. Si conectas tu Claude a remAny por MCP (ver el README), puede resumirte el informe en lenguaje llano; el veredicto sigue siendo el de remAny, y remAny comprueba que el resumen no diga otro. El informe sale hacia el proveedor del modelo: úsalo solo con ficheros que ya sean públicos.</p>
         </fieldset>
       </div>
       <div id="panel-analizar" role="tabpanel" aria-labelledby="modo-analizar">
@@ -2047,11 +2052,12 @@
   async function pintarRequisitos() {
     const r = await llamar("requisitos");
     const filas = r && r.ok && Array.isArray(r.filas) ? r.filas : null;
-    const falta = filas ? filas.filter((f) => !f.ok).length : 0;
+    const falta = filas ? filas.filter((f) => !f.ok && f.opcional !== true).length : 0;  // lo opcional (CAPEsolo) no cuenta como que falte
     $("lista-requisitos").replaceChildren(...(filas || [{ ok: false, que: "No se pudo comprobar", como: (r && r.motivo) || "" }]).map((f) => {
       const li = document.createElement("li");
-      li.className = f.ok ? "requisito-ok" : "requisito-falta";
-      li.textContent = f.ok ? `✔ ${f.que}` : `✘ ${f.que}: ${f.como}`;  // textContent: nada de esto se interpreta como HTML
+      const opcional = !f.ok && f.opcional === true;
+      li.className = f.ok ? "requisito-ok" : opcional ? "requisito-opcional" : "requisito-falta";
+      li.textContent = f.ok ? `✔ ${f.que}` : opcional ? `○ ${f.que} (opcional): ${f.como}` : `✘ ${f.que}: ${f.como}`;  // textContent: nada de esto se interpreta como HTML
       return li;
     }));
     $("comprobacion").textContent = falta ? `Qué falta (${falta})…` : "Qué falta…";

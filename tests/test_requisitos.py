@@ -39,11 +39,13 @@ with tempfile.TemporaryDirectory() as vacia:
     assert filas["Reglas YARA"]["como"] == requisitos.ACTUALIZA
     assert "no declara licencia" in filas[CAPESOLO]["como"] and "setx REMANY_CAPESOLO acepto" in filas[CAPESOLO]["como"], "sin aceptarlo: cómo aceptarlo"
     texto = requisitos.texto(list(filas.values()))
-    assert texto.startswith(f"Faltan {len(filas)} de {len(filas)}:") and "  [ ] Clave de VirusTotal: " in texto
+    # CAPEsolo es opcional: no cuenta en «Faltan N de M» y sale con [-]
+    assert [f["que"] for f in filas.values() if f["opcional"]] == [CAPESOLO], filas
+    assert texto.startswith(f"Faltan {len(filas) - 1} de {len(filas) - 1}:") and "  [ ] Clave de VirusTotal: " in texto and f"  [-] {CAPESOLO} (opcional): " in texto, texto
 
     # 2. Con la clave de abuse.ch, las listas ya solo esperan a «actualiza»; con una de las dos máquinas basta; lo que está no dice nada
     filas = con(claves=("REMANY_ABUSECH_KEY",), sandbox=(True, ""))
-    assert filas["Clave de abuse.ch (MalwareBazaar, URLhaus y ThreatFox)"] == {"que": "Clave de abuse.ch (MalwareBazaar, URLhaus y ThreatFox)", "ok": True, "como": ""}
+    assert filas["Clave de abuse.ch (MalwareBazaar, URLhaus y ThreatFox)"] == {"que": "Clave de abuse.ch (MalwareBazaar, URLhaus y ThreatFox)", "ok": True, "como": "", "opcional": False}
     assert filas["Listas de MalwareBazaar, URLhaus y ThreatFox"]["como"] == requisitos.ACTUALIZA
     assert filas["Máquina para el dinámico (VM de VMware o Espacio aislado)"]["ok"]
     assert filas["Microsoft Defender"]["ok"]
@@ -61,7 +63,7 @@ with tempfile.TemporaryDirectory() as vacia:
     assert not filas["capa (reglas y firmas)"]["ok"] and not filas["Detect It Easy"]["ok"]
 
     # 3b. CAPEsolo: aceptado y sin copia, lo baja «actualiza»; con la copia de capesolo.json, está; una copia de otra versión, no
-    assert con(capesolo=True)[CAPESOLO] == {"que": CAPESOLO, "ok": False, "como": requisitos.ACTUALIZA}
+    assert con(capesolo=True)[CAPESOLO] == {"que": CAPESOLO, "ok": False, "como": requisitos.ACTUALIZA, "opcional": True}
     (vacia / "capesolo").mkdir()
     (vacia / "capesolo" / "version.txt").write_text(requisitos.actualiza.CAPESOLO["version"])
     assert con(capesolo=True)[CAPESOLO]["ok"] and not con()[CAPESOLO]["ok"], "con la copia pero sin aceptarlo (quitó la variable) no cuenta"
