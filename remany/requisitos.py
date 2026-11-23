@@ -1,6 +1,6 @@
 """Lista de comprobación: qué tiene ya este equipo para usar remAny entero y, de lo que falta, qué hacer. Lo que se descarga lo instala «remany actualiza»;
 lo que no (las claves, una máquina para el dinámico) lo tiene que poner el usuario. Solo mira el disco y las variables de entorno: no usa la red ni arranca nada."""
-from remany import actualiza, clave_de_api, dinamico, ember, enlinea, estatico, herramientas, listas, vm
+from remany import actualiza, clave_de_api, dinamico, ember, enlinea, estatico, herramientas, instaladores, listas, vm
 
 ACTUALIZA = "lo instala «remany actualiza» (en la ventana, «Actualizar»)"
 SETX = "; ponla con «setx {} tu-clave» y abre una terminal nueva (o vuelve a abrir la ventana)"
@@ -16,13 +16,17 @@ def lista():
     abusech = bool(clave_de_api("REMANY_ABUSECH_KEY"))
     vm_ok, vm_motivo = vm.disponible()
     sandbox_ok, sandbox_motivo = dinamico.disponible()
-    puerta = estatico._puerta()  # ~3 s: PowerShell lee el ajuste de envío de muestras de Defender
+    puerta = estatico._puerta()  # ~1 s la primera vez (PowerShell lee el ajuste de envío de muestras de Defender); luego lo recuerda unos segundos
     aceptado = actualiza.capesolo_aceptado()
     filas = (
         ("Reglas YARA", (estatico.REGLAS / estatico.REGLAS_ZIP).is_file(), ACTUALIZA),
         ("Modelo EMBER2024", (ember.CARPETA / ember.MODELO).is_file(), ACTUALIZA),
         ("capa (reglas y firmas)", herramientas.datos_capa() is not None, ACTUALIZA),
         ("Detect It Easy", herramientas.ruta("die") is not None, ACTUALIZA),
+        # 2026-11-23: lo que usa «Recomponer» para abrir paquetes, que antes no salía aquí y se descubría al fallar
+        ("Desempaquetadores de Inno Setup (innoextract e innounp)", bool(herramientas.ruta("innoextract") and herramientas.ruta("innounp")), ACTUALIZA),
+        ("7-Zip (para abrir instaladores, MSI, ISO, 7z y RAR al recomponer)", instaladores.siete() is not None,
+         "remAny no lo descarga: instálalo desde 7-zip.org (el instalador de siempre: remAny usa su 7z.exe) y vuelve a abrir la ventana"),
         ("Clave de abuse.ch (MalwareBazaar, URLhaus y ThreatFox)", abusech, enlinea.COMO_ABUSECH + SETX.format("REMANY_ABUSECH_KEY")),
         ("Listas de MalwareBazaar, URLhaus y ThreatFox", all((listas.CARPETA / f).is_file() for f in (listas.MALWAREBAZAAR, listas.URLHAUS, listas.THREATFOX)),
          ACTUALIZA if abusech else "antes, la clave de abuse.ch; después " + ACTUALIZA),

@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from remany import dinamico, ember, estatico, herramientas, listas, requisitos, vm
+from remany import dinamico, ember, estatico, herramientas, instaladores, listas, requisitos, vm
 
 with tempfile.TemporaryDirectory() as vacia:
     vacia = Path(vacia)
@@ -16,9 +16,12 @@ with tempfile.TemporaryDirectory() as vacia:
 
     CAPESOLO = "CAPEsolo, segundo motor del dinámico (solo en la VM de VMware)"
 
-    def con(claves=(), vm_=(False, "no hay VM"), sandbox=(False, "no hay wsb"), puerta=None, capesolo=False):
+    SIETE = "7-Zip (para abrir instaladores, MSI, ISO, 7z y RAR al recomponer)"
+    INNO = "Desempaquetadores de Inno Setup (innoextract e innounp)"
+
+    def con(claves=(), vm_=(False, "no hay VM"), sandbox=(False, "no hay wsb"), puerta=None, capesolo=False, siete=None):
         entorno = {**{n: "x" for n in claves}, **({"REMANY_CAPESOLO": "acepto"} if capesolo else {})}
-        with mock.patch.dict(os.environ, entorno), mock.patch.object(vm, "disponible", lambda: vm_), \
+        with mock.patch.dict(os.environ, entorno), mock.patch.object(vm, "disponible", lambda: vm_), mock.patch.object(instaladores, "siete", lambda: siete), \
                 mock.patch.object(dinamico, "disponible", lambda: sandbox), mock.patch.object(estatico, "_puerta", lambda: puerta):
             for nombre in ("REMANY_ABUSECH_KEY", "ARGOS_ABUSECH_KEY", "REMANY_VT_KEY", "ARGOS_VT_KEY", "REMANY_CAPESOLO"):
                 if nombre not in entorno:
@@ -61,6 +64,16 @@ with tempfile.TemporaryDirectory() as vacia:
     assert filas["Reglas YARA"]["ok"] and filas["Modelo EMBER2024"]["ok"]
     assert filas["Herramientas del dinámico (Python embebible, Noriben y Process Monitor)"]["ok"]
     assert not filas["capa (reglas y firmas)"]["ok"] and not filas["Detect It Easy"]["ok"]
+
+    # 3a. 2026-11-23: lo que usa «Recomponer» para abrir paquetes. Los desempaquetadores de Inno Setup cuentan con los dos (los baja «actualiza»); 7-Zip, si está
+    # instalado (remAny no lo descarga: la fila dice de dónde sacarlo)
+    assert filas[INNO]["como"] == requisitos.ACTUALIZA and "7-zip.org" in filas[SIETE]["como"] and not filas[SIETE]["ok"]
+    (vacia / "innoextract").mkdir()
+    (vacia / "innoextract" / "innoextract.exe").write_bytes(b"x")
+    assert not con()[INNO]["ok"], "con uno solo, no"
+    (vacia / "innounp").mkdir()
+    (vacia / "innounp" / "innounp.exe").write_bytes(b"x")
+    assert con()[INNO]["ok"] and con(siete=r"C:\Program Files\7-Zip\7z.exe")[SIETE] == {"que": SIETE, "ok": True, "como": "", "opcional": False}
 
     # 3b. CAPEsolo: aceptado y sin copia, lo baja «actualiza»; con la copia de capesolo.json, está; una copia de otra versión, no
     assert con(capesolo=True)[CAPESOLO] == {"que": CAPESOLO, "ok": False, "como": requisitos.ACTUALIZA, "opcional": True}
