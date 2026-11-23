@@ -426,10 +426,11 @@
     background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .45) 0 1px, transparent 1px 3px), linear-gradient(#ececec, #e5e5e5);
   }
   html:root .ventana { background: transparent; }
-  html:root .barra-superior { padding: 8px 20px 0; border-bottom: 0; background: transparent; }
+  /* 6px abajo: la sombra de los botones (0 3px 0) cae dentro de la barra y no la tapan las pestañas pegadas de .cuerpo al bajar (2026-11-23: se cortaban); por encima de .cuerpo, por si acaso */
+  html:root .barra-superior { position: relative; z-index: 2; padding: 8px 20px 6px; border-bottom: 0; background: transparent; }
   html:root .barra-superior .marca { color: #4d4d4d; }
   html:root .barra-superior .marca .logo-marca { color: #202020; }
-  html:root .cuerpo { --arriba: 18px; padding: var(--arriba) 20px 10px; gap: 14px; }
+  html:root .cuerpo { --arriba: 12px; padding: var(--arriba) 20px 10px; gap: 14px; }
   html:root fieldset {
     padding: 14px 16px 16px;
     border: 1px solid #c9c9c9;
