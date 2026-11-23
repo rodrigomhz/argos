@@ -17,7 +17,9 @@ MOTORES = re.compile(r"(\d{1,6}) de (\d{1,6}) motores lo detectan")
 # Medidos el 04-11-2026 con las 261 muestras de la evaluación 7.3 (evaluacion/calibrar_vt.py; los números, en evaluacion/calibracion-vt.json): el malware da de
 # 17 a 71 motores (mediana 52) y los benignos 0 (los 100 de System32) o como mucho 1 (2 de los 61 programas de otros editores; antes, rockyou.txt también dio 1).
 # Cualquier umbral de 2 a 17 los separa: se quedan 2 y 5, bajos para no perder malware reciente, que aún tiene pocas detecciones.
-# ponytail: medido con familias conocidas (sus detecciones ya son altas) y solo para ficheros; para hosts (RED-VT-ALTO) siguen sin medir
+# Para hosts (RED-VT-ALTO) medido el 2026-11-23 (evaluacion/calibrar_vt_red.py): 100 servidores de malware de abuse.ch y 100 hosts legítimos, también los que usa el
+# malware para esconderse. Con 5, 72 de 100 y ningún legítimo; con 4, 82 y ninguno, pero el legítimo más alto (dl.dropboxusercontent.com) ya tiene 3: se queda 5
+# ponytail: los de ficheros, medidos con familias conocidas (sus detecciones ya son altas)
 VT_MALICIOSO = 5
 VT_SOSPECHOSO = 2
 # Medido con el test de EMBER2024 (PE: Win32, Win64 y .NET; 539.940 muestras sin duplicados), puntuado con el mismo modelo y camino que remany/ember.py
