@@ -56,6 +56,13 @@ def _limpia(zona):
     return zona["tras"] == 0 and zona["dentro"] == 0 and zona["relleno"] <= 7
 
 
+NO_PE = "no es un ejecutable de Windows (PE)"
+# «SIN CAMBIOS» de lo que remAny no sabe desarmar (2026-11-23): un script, un acceso directo... no son ni un ejecutable ni un documento, así que se quedan tal cual, y eso no
+# puede sonar a «está limpio» (antes: «no hay nada que quitar ni recortar», también con un .js descargador)
+SIN_DESARMAR = ("remAny no sabe desarmar este tipo de fichero (no es un ejecutable de Windows, ni un documento de Office ni un PDF: un script, un acceso directo...): que no haya "
+                "cambios no quiere decir que sea seguro; lo que dice algo es el veredicto del análisis")
+
+
 def recortar_firma(datos):
     """(bytes recortados, motivo) de un PE con bytes de más en la zona de firma incrustada; (None, motivo) si no hay nada que recortar o no se puede.
 
@@ -65,7 +72,7 @@ def recortar_firma(datos):
     try:
         pe = pefile.PE(data=datos, fast_load=True)
     except pefile.PEFormatError:
-        return None, "no es un ejecutable de Windows (PE)"
+        return None, NO_PE
     entrada = pe.OPTIONAL_HEADER.DATA_DIRECTORY[SEGURIDAD]
     zona = estatico._zona_firma(datos, entrada)
     if zona is None:
@@ -285,7 +292,7 @@ def _estado(fichas, suelto):
         # Un fichero suelto con evidencias que ni el recorte ni quitar las macros arreglan: lo malicioso estaría dentro del código o del contenido, y ahí no se opera
         return "NO RECUPERABLE", "el fichero tiene evidencias que la recomposición no arregla: lo malicioso estaría dentro de su código o de su contenido"
     if all(f["decision"] == "conservado" for f in fichas):
-        return "SIN CAMBIOS", "no hay nada que quitar ni recortar"
+        return "SIN CAMBIOS", SIN_DESARMAR if any(f["motivo"].startswith(NO_PE) for f in fichas) else "no hay nada que quitar ni recortar"
     if all(f["verificado"] for f in finales):
         return "VERIFICADO", None
     return "SIN VERIFICAR", None  # nunca se llama «limpio»: hubo cambios y algo de lo que queda no se puede verificar

@@ -1403,8 +1403,11 @@
 
   function pintarPropuesta(resultado) {
     recomponeActual = resultado;
+    // «SIN CAMBIOS» de un fichero que remAny no sabe desarmar (un script, un acceso directo): su motivo lo dice, y no el «no hay nada que quitar» de siempre (2026-11-23)
+    const sinDesarmar = resultado.estado === "SIN CAMBIOS" && (resultado.no_escrito || "").startsWith("remAny no sabe desarmar");
     const yaDicho = resultado.estado === "SIN CAMBIOS" || resultado.estado === "NO RECUPERABLE";  // su no_escrito repite lo de SI_ESCRIBES
-    recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}. ${SI_ESCRIBES[resultado.estado] || ""}` + (resultado.no_escrito && !yaDicho ? ` (${resultado.no_escrito})` : "")
+    recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}. ${sinDesarmar ? `${resultado.no_escrito}.` : SI_ESCRIBES[resultado.estado] || ""}`
+      + (resultado.no_escrito && !yaDicho ? ` (${resultado.no_escrito})` : "")
       + (resultado.aviso ? ` Aviso: ${resultado.aviso.replace("repite sin --sin-red", "desmarca «Sin red» y repite")}` : "") + (resultado.sin_abrir ? ` ${resultado.sin_abrir}` : "");
     recomponeLista.replaceChildren();
     const propuesta = new Set(resultado.propuesta || []);
@@ -1489,6 +1492,9 @@
     botonRecomponePropuesta.hidden = false;
     recomponeEstado.textContent = "";
     let [clase, titular] = TITULARES_RECOMPONE[resultado.estado] || ["apagado", resultado.estado];
+    if (resultado.estado === "SIN CAMBIOS" && (resultado.no_escrito || "").startsWith("remAny no sabe desarmar")) {
+      [clase, titular] = ["sospecha", "Sin cambios: remAny no sabe desarmar este tipo de fichero. No quiere decir que sea seguro: mira el veredicto en «Analizar»"];
+    }
     if (resultado.estado === "SIN VERIFICAR" && !resultado.componentes.some((c) => c.decision === "quitado")) {  // nada quitado: solo se desactivó lo activo
       titular = "Arreglado, pero sin verificar: se ha desactivado lo que se ejecutaba solo y no lleva una firma que lo garantice";
     }

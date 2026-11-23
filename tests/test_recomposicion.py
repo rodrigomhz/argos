@@ -270,6 +270,7 @@ with tempfile.TemporaryDirectory() as t:
     malo = next(c for c in r["componentes"] if c["nombre"] == "malo.bin")
     assert malo["evidencias"] == ["YARA: regla_falsa (regla de prueba)"] and malo["decision"] == "conservado"
     assert r["estado"] == "SIN CAMBIOS" and r["salidas"] == [] and contenido(tmp) == ["paquete.zip"]
+    assert r["no_escrito"] == recomposicion.SIN_DESARMAR, r["no_escrito"]  # ni ejecutables ni documentos: «sin cambios» no suena a «está limpio» (2026-11-23)
     # La propuesta simula quitar lo que propone (pero no escribe): el estado es el que quedaría
     p = recomposicion.propuesta(tmp / "paquete.zip", CLAVE, True)
     assert p["estado"] == "SIN VERIFICAR" and p["propuesta"] == ["malo.bin"] and p["salidas"] == [], p
@@ -367,6 +368,7 @@ with tempfile.TemporaryDirectory() as t:
     (tmp / "carta.docx").write_bytes(docx)
     r = recomposicion.recomponer(tmp / "carta.docx", None, [], True)
     assert r["estado"] == "SIN CAMBIOS" and r["componentes"][0]["decision"] == "conservado" and contenido(tmp) == ["carta.docx"], r
+    assert r["no_escrito"] == "no hay nada que quitar ni recortar", r["no_escrito"]  # un documento sí sabe mirarlo
     (tmp / "factura.docm").write_bytes(docm)
     estatico.yara = lambda datos: [("regla_falsa", "regla de prueba")] if b"PK" == datos[:2] else []
     r = recomposicion.recomponer(tmp / "factura.docm", None, [], True)
