@@ -101,7 +101,10 @@ FORMULAS = "fórmulas que arrancan un programa o van a la red (Excel)"
 _P = rb"(?:[A-Za-z_][\w.-]*:)?"
 CAMPO = re.compile(rb"<" + _P + rb"fldChar\b[^>]*?fldCharType\s*=\s*[\"'](begin|separate|end)[\"'][^>]*>|<" + _P + rb"instrText\b[^>]*(?<!/)>(.*?)</" + _P + rb"instrText>", re.S)
 CAMPO_SIMPLE = re.compile(rb"(<" + _P + rb"fldSimple\b[^>]*?\b" + _P + rb"instr\s*=\s*)([\"'])(.*?)\2", re.S)
-FORMULA = re.compile(rb"<" + _P + rb"f\b[^>]*(?<!/)>(.*?)</" + _P + rb"f>", re.S)
+FORMULA = re.compile(rb"<" + _P + rb"f\b([^>]*)(?<!/)>(.*?)</" + _P + rb"f>", re.S)  # (atributos, texto)
+FORMULA_VACIA = re.compile(rb"<" + _P + rb"f\b([^>]*)/>")  # la de una celda que usa una fórmula compartida: <f t="shared" si="0"/>
+COMPARTIDA = re.compile(rb"\bt\s*=\s*[\"']shared[\"']")
+INDICE_COMPARTIDA = re.compile(rb"\bsi\s*=\s*[\"'](\d+)[\"']")
 DDE_FORMULA = re.compile(rb"[\w.]+\|")  # app|tema!dato, mirado fuera de las cadenas entre comillas
 # El nombre de la función, con o sin el prefijo con que se guardan las nuevas («_xlfn.WEBSERVICE»), y sin ser el final de otro nombre («MICALL(»)
 FUNCION_ACTIVA = re.compile(rb"(?<![\w.])(?:_xlfn\.)?(?:RTD|WEBSERVICE|IMAGE|CALL|REGISTER(?:\.ID)?)\s*\(", re.I)
@@ -146,15 +149,38 @@ def _sin_dde_word(xml):
     return CAMPO_SIMPLE.sub(lambda m: m.group(1) + m.group(2) + b'QUOTE ""' + m.group(2) if _primera(m.group(3)) in ("DDE", "DDEAUTO") else m.group(0), xml)
 
 
+def _sin_formulas(xml, patron):
+    """La hoja sin las fórmulas en que patron encuentra algo, mirado fuera de las cadenas entre comillas; de cada celda se queda su último valor calculado.
+
+    Una fórmula compartida (t="shared") va escrita entera en su primera celda, y las demás la usan con un <f t="shared" si="N"/> vacío: calculan lo mismo (con las
+    referencias desplazadas), así que si se quita la primera, se quitan también ellas. Si no, apuntarían a una fórmula que ya no existe y Excel daría el libro por dañado
+    (2026-11-23). Si no hay nada que quitar, devuelve el mismo objeto."""
+    compartidas = set()  # el si de las compartidas quitadas
+
+    def quitar(m):
+        if not patron.search(re.sub(rb'"[^"]*"', b"", html.unescape(m.group(2).decode("utf-8", "replace")).encode())):
+            return m.group(0)
+        if COMPARTIDA.search(m.group(1)) and (indice := INDICE_COMPARTIDA.search(m.group(1))):
+            compartidas.add(indice.group(1))
+        return b""
+
+    def usa_quitada(m):
+        indice = INDICE_COMPARTIDA.search(m.group(1))
+        return b"" if COMPARTIDA.search(m.group(1)) and indice and indice.group(1) in compartidas else m.group(0)
+
+    xml = FORMULA.sub(quitar, xml)
+    return FORMULA_VACIA.sub(usa_quitada, xml) if compartidas else xml
+
+
 def _sin_dde_excel(xml):
     """Una hoja o un vínculo externo de Excel sin fórmulas DDE ni servicio DDE (el mismo objeto si no lleva)."""
-    xml = FORMULA.sub(lambda m: b"" if DDE_FORMULA.search(re.sub(rb'"[^"]*"', b"", html.unescape(m.group(1).decode("utf-8", "replace")).encode())) else m.group(0), xml)
+    xml = _sin_formulas(xml, DDE_FORMULA)
     return SERVICIO_DDE.sub(lambda m: m.group(0) if m.group(3) == DESVIADO.encode() else m.group(1) + m.group(2) + DESVIADO.encode() + m.group(2), xml)
 
 
 def _sin_formulas_activas(xml):
-    """Una hoja de Excel sin las fórmulas de FUNCION_ACTIVA, mirada fuera de las cadenas entre comillas (el mismo objeto si no lleva)."""
-    return FORMULA.sub(lambda m: b"" if FUNCION_ACTIVA.search(re.sub(rb'"[^"]*"', b"", html.unescape(m.group(1).decode("utf-8", "replace")).encode())) else m.group(0), xml)
+    """Una hoja de Excel sin las fórmulas de FUNCION_ACTIVA (el mismo objeto si no lleva)."""
+    return _sin_formulas(xml, FUNCION_ACTIVA)
 
 
 def _sin_acciones(xml):

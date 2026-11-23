@@ -290,6 +290,17 @@ assert all(f"<v>{n}</v>".encode() in hoja_sin for n in (1, "ok", 2, 3, 4, 5, 6, 
 assert motivo_activas == ("campos DDE desactivados (xl/worksheets/sheet1.xml); fórmulas que arrancan un programa o van a la red quitadas, con su último valor "
                           "(xl/worksheets/sheet1.xml)"), motivo_activas
 assert documentos.desarmar(sin_activas, "x.xlsx") == (None, "x.xlsx", "documento de Office sin nada activo")
+# 2026-11-23: una fórmula compartida mala (la primera celda la lleva escrita, las demás la usan con <f t="shared" si="N"/>) se va de todas sus celdas: las demás
+# calculan lo mismo y, sin la primera, Excel daría el libro por dañado. Otra compartida inocente (si="1") se queda entera, y con la DDE pasa igual
+compartidas = (b'<worksheet xmlns="m"><sheetData><row r="1"><c r="A1"><f t="shared" ref="A1:A3" si="0">RTD("x",,B1)</f><v>1</v></c>'
+               b'<c r="B1"><f t="shared" ref="B1:B2" si="1">SUM(C1:C2)</f><v>9</v></c><c r="D1"><f t="shared" ref="D1:D2" si="2">cmd|\'/c calc\'!A0</f><v>0</v></c></row>'
+               b'<row r="2"><c r="A2"><f t="shared" si="0"/><v>2</v></c><c r="B2"><f t="shared" si="1"/><v>8</v></c><c r="D2"><f si="2" t="shared"/><v>0</v></c></row>'
+               b'<row r="3"><c r="A3"><f t="shared" si="0" /><v>3</v></c></row></sheetData></worksheet>')
+hoja_compartida = documentos._sin_dde_excel(documentos._sin_formulas_activas(compartidas))
+assert b'si="0"' not in hoja_compartida and b'si="2"' not in hoja_compartida and b"RTD(" not in hoja_compartida and b"cmd|" not in hoja_compartida, hoja_compartida
+assert b'<f t="shared" ref="B1:B2" si="1">SUM(C1:C2)</f>' in hoja_compartida and b'<f t="shared" si="1"/>' in hoja_compartida, hoja_compartida
+assert all(f"<v>{n}</v>".encode() in hoja_compartida for n in (1, 2, 3, 9, 8)), hoja_compartida
+assert documentos._sin_formulas_activas(b"<x><f>SUM(A1)</f></x>") == b"<x><f>SUM(A1)</f></x>", "sin nada que quitar, igual"
 # Acciones de PowerPoint que lanzan un programa: pasan a noaction y su destino se desvía; un enlace normal se queda
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
 diapositiva = (b'<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="r"><a:hlinkClick r:id="rId1" action="ppaction://program"/>'
