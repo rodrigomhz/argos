@@ -107,7 +107,7 @@ def rechazo(motivo):
     return {"ok": False, "motivo": motivo}
 
 
-def guardar_en_historial(nombre, mensajes):
+def guardar_en_historial(nombre, mensajes, formato=None):
     """Guarda en HISTORIAL los mensajes de un análisis que acabó con informe y deja solo los TOPE_HISTORIAL últimos. Un fallo se registra y sigue: el historial nunca
     estropea un análisis. El nivel es el peor veredicto: el último que recibió la página de cada fichero (el del dinámico, si lo hubo, sustituye al del estático)."""
     try:
@@ -121,7 +121,7 @@ def guardar_en_historial(nombre, mensajes):
                 por_fichero = {i: v.get("veredicto") for i, v in enumerate(m["veredictos"]) if isinstance(v, dict)}
         nivel = max((v for v in por_fichero.values() if v in NIVELES), key=NIVELES.index, default="sin veredicto")
         ahora = datetime.now()
-        texto = json.dumps({"fecha": f"{ahora:%Y-%m-%d %H:%M}", "nombre": nombre, "nivel": nivel, "mensajes": mensajes}, ensure_ascii=False)
+        texto = json.dumps({"fecha": f"{ahora:%Y-%m-%d %H:%M}", "nombre": nombre, "nivel": nivel, "formato": formato, "mensajes": mensajes}, ensure_ascii=False)
         if len(texto) > TOPE_INFORME:
             return
         HISTORIAL.mkdir(parents=True, exist_ok=True)
@@ -605,11 +605,12 @@ class Puente:
         self._enviar({"tipo": "rechazado", "texto": texto})
         return False
 
-    def _enviar(self, mensaje):
+    def _enviar(self, mensaje, grabar=True):
         """Manda un mensaje a la página: remany.recibir(<JSON>). El valor va SIEMPRE por json.dumps, nunca formateado a mano dentro del JS: el nombre de un fichero
-        o de un miembro de un zip es del atacante, y json.dumps (ASCII puro) escapa las comillas, los saltos de línea, \\u2028 y todo lo demás."""
+        o de un miembro de un zip es del atacante, y json.dumps (ASCII puro) escapa las comillas, los saltos de línea, \\u2028 y todo lo demás.
+        grabar=False: no va a la grabación en curso (el final de un análisis, que _trabajar apunta en la suya: ver allí)."""
         cerrada = self._ventana.events.closed.is_set
-        if (grabacion := self._grabacion) is not None:  # lo mismo que ve la página, para el historial (append no se pisa con el hilo de capa)
+        if grabar and (grabacion := self._grabacion) is not None:  # lo mismo que ve la página, para el historial (append no se pisa con el hilo de capa)
             grabacion.append(mensaje)
         if cerrada():
             return
@@ -634,7 +635,7 @@ class Puente:
         """
         comienzo = time.monotonic()
         self._titular(TITULO)  # empieza otro análisis: fuera el «terminado» del anterior
-        self._grabacion = []
+        grabacion = self._grabacion = []  # lo que ve la página de ESTE análisis, para el historial
         try:
             self._enviar({"tipo": "inicio", "partes": list(PARTES)})
             # Con dinámico, capa (la parte lenta) se deja aparte: el informe sale y la máquina aislada arranca sin esperarla, y corre a la vez en otro hilo
@@ -670,12 +671,16 @@ class Puente:
                 modulo_vm.reanudar()
             with self._cerrojo:  # antes de avisar del final, para que la página pueda volver a analizar en cuanto lo vea
                 self._ocupado = False
+                # Se deja de grabar en el mismo paso en que se libera el puente: un análisis que empiece ahora graba en su propia lista, y nada de este cae en la suya (2026-11-23)
+                if self._grabacion is grabacion:
+                    self._grabacion = None
         # Antes de mandar el final a la página: en cuanto lo vea puede empezar otro análisis, y su _titular(TITULO) no puede pisarse con el «terminado» de este
         self._avisar_fin(final, time.monotonic() - comienzo)
-        self._enviar(final)
-        grabado, self._grabacion = self._grabacion, None
+        self._enviar(final, grabar=False)
+        grabacion.append(final)
         if final["tipo"] in ("terminado", "dinamico"):  # con informe: el estático acabó (un error o una cancelación del estático no dejan nada que enseñar)
-            guardar_en_historial(Path(ruta).name, grabado)
+            # el formato (un documento de Office, un APK...): la nota de la sección dinámica al volver a abrirlo es la de ESTE fichero, no la del elegido entonces
+            guardar_en_historial(Path(ruta).name, grabacion, formato_zip(ruta) if pyzipper.is_zipfile(ruta) else None)
 
     def historial(self):
         """Los análisis guardados, del más nuevo al más viejo: [{"id", "fecha", "nombre", "nivel"}]. Uno ilegible no se enseña."""
@@ -703,7 +708,8 @@ class Puente:
                 return rechazo("Hay una tarea en marcha: espera a que termine")
             self._ocupado = True
         try:
-            self._enviar({"tipo": "historial", "nombre": str(datos.get("nombre", "")), "fecha": str(datos.get("fecha", ""))})
+            formato = datos.get("formato") if datos.get("formato") in FORMATOS_ZIP else None  # el del fichero que se analizó (una entrada vieja no lo lleva)
+            self._enviar({"tipo": "historial", "nombre": str(datos.get("nombre", "")), "fecha": str(datos.get("fecha", "")), "formato": formato})
             for mensaje in mensajes:
                 self._enviar(mensaje)
         finally:

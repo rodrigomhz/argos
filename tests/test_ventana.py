@@ -362,7 +362,18 @@ try:
     enviados = []
     reabierto._enviar = enviados.append
     assert reabierto.abrir_historial(entradas[1]["id"]) == {"ok": True} and not reabierto._ocupado
-    assert enviados == [{"tipo": "historial", "nombre": "uno.exe", "fecha": entradas[1]["fecha"]}, *uno], enviados
+    assert enviados == [{"tipo": "historial", "nombre": "uno.exe", "fecha": entradas[1]["fecha"], "formato": None}, *uno], enviados
+    ventana.guardar_en_historial("tres.docx", uno, ventana.OFFICE)
+    tres = ventana.Puente(VentanaFalsa()).historial()["entradas"][0]
+    enviados.clear()
+    reabierto.abrir_historial(tres["id"])
+    assert enviados[0]["formato"] == ventana.OFFICE, enviados[0]
+    fichero_tres = HISTORIAL_PRUEBA / f"{tres['id']}.json"
+    fichero_tres.write_text(fichero_tres.read_text(encoding="utf-8").replace(ventana.OFFICE, "__proto__"), encoding="utf-8")
+    enviados.clear()
+    reabierto.abrir_historial(tres["id"])
+    assert enviados[0]["formato"] is None, "un formato que no es de los conocidos no se manda"
+    fichero_tres.unlink()
     for malo in ("..\\..\\x", entradas[1]["id"] + ".json", "20261123-000000-000000", None, 5):
         assert reabierto.abrir_historial(malo)["ok"] is False, malo
     reabierto._ocupado = True
@@ -2714,6 +2725,17 @@ try:
             }
             w.evaluate_js("const c = document.getElementById('dinamico'); c.checked = false; c.dispatchEvent(new Event('change')); null")  # sin marcar para lo que sigue
 
+            # 2026-11-23: el historial, con el .docx de antes elegido. Reabrir el informe de un .exe (sin formato) no lleva la nota de Office (antes la llevaba: era la del
+            # elegido); reabrir el de un .docx, sí; y al acabar, el fichero elegido sigue con su línea de formato
+            def reabrir(formato):
+                for m in ({"tipo": "historial", "nombre": "programa.exe", "fecha": "2026-11-23 10:00", "formato": formato}, {"tipo": "inicio", "partes": PARTES},
+                          {"tipo": "parte", "indice": 0, "parte": "nombre", "valor": "programa.exe"}, {"tipo": "terminado", "ficheros": 1, "dinamico": True},
+                          {"tipo": "dinamico", "fase": "no_disponible", "texto": "MOTIVO", "maquina": None}):
+                    mandar(m)
+                return [w.evaluate_js("(n => n && n.textContent)(document.querySelector('.dinamico .nota'))"), w.evaluate_js("document.getElementById('fin-titular').textContent"),
+                        w.evaluate_js("document.getElementById('formato').textContent")]
+            resultado["historial_exe"], resultado["historial_docx"] = reabrir(None), reabrir(ventana.OFFICE)
+
             # Los cuatro formatos y lo que no lo es (ni «__proto__» ni un texto hostil): la línea de «Fichero elegido» sin campo de contraseña, y la nota de cada uno en la sección dinámica (aquí con la fase
             # «error», que manda Python cuando no lo ejecuta). Un fichero normal no lleva ni línea ni nota
             resultado["formatos"], resultado["formatos_nota"] = {}, {}
@@ -3170,6 +3192,9 @@ try:
     assert cancelado_dinamico["titulo"] == "remAny" and cancelado_dinamico["fuera"] == [], cancelado_dinamico
     # Documentos que por dentro son zips: sin campo de contraseña, con su línea, y en la sección dinámica la nota de lo que el Espacio aislado no puede hacer con ellos
     assert resultado["docx_elegido"] == [True, False, "Documento de Office: se analiza como un fichero", "block"], resultado["docx_elegido"]
+    exe_h, docx_h = resultado["historial_exe"], resultado["historial_docx"]
+    assert exe_h[0] is None and exe_h[1] == "Análisis del 2026-11-23 10:00: programa.exe", exe_h  # la nota es la del fichero reabierto, no la del elegido
+    assert docx_h[0].startswith("La máquina de análisis no tiene Office") and exe_h[2] == docx_h[2] and "Office" in exe_h[2], (exe_h, docx_h)  # y el elegido, con lo suyo
     assert resultado["docx_nota_en_curso"].startswith("La máquina de análisis no tiene Office") and "macros" in resultado["docx_nota_en_curso"] and resultado["docx_nota_en_curso"] == cancelado_dinamico["nota"], resultado  # (la VM o el Espacio aislado: las dos son un Windows sin Office)
     formatos_por_json = {json.dumps(f): f for f in ventana.FORMATOS_ZIP}
     frase_de = {ventana.OFFICE: "no tiene Office", ventana.OPENDOCUMENT: "no tiene LibreOffice ni OpenOffice", ventana.APK: "un APK no corre en Windows", ventana.JAR: "no tiene Java"}

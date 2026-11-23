@@ -880,6 +880,9 @@
   };
   let partes = [];       // las partes de cada fichero, en el orden en que llegan (las manda Python al empezar)
   let deHistorial = null;  // {nombre, fecha} si el informe que se ve salió del historial y no de un análisis de ahora
+  // Mientras Python reenvía un informe del historial, lo del fichero elegido (su formato, la máquina y lo pedido) se aparta y se usa lo del informe: la nota de la sección
+  // dinámica es la del fichero que se analizó, no la del elegido ahora. Al acabar (terminar) se devuelve (2026-11-23)
+  let antesDelHistorial = null;
   let detalleAbierto = false;  // «Detalle técnico» del informe: plegado hasta que el usuario lo abra; luego, como lo deje
   let ficheros = [];     // por índice (un fichero suelto o cada miembro de un zip): { nombre, datos: {parte: valor}, llegadas: Set, panel, pestana, bloques: [...] }
   let enCurso = null;    // { fichero, parte, desde }: la parte que se está calculando (siempre la primera que falta, porque llegan en orden)
@@ -1583,6 +1586,15 @@
       tituloAvance.textContent = "Informe del historial";
       finTitular.textContent = `Análisis del ${deHistorial.fecha}: ${deHistorial.nombre}`;
     }
+    if (antesDelHistorial) {  // acabado el reenvío: el fichero elegido vuelve a tener lo suyo, y su nota de dónde se ejecutará, también
+      // En una microtarea: tras terminar(), el final del dinámico aún pinta su sección (con la nota del fichero reabierto); se devuelve al acabar este mensaje
+      const antes = antesDelHistorial;
+      antesDelHistorial = null;
+      queueMicrotask(() => {
+        ({ formato: formatoElegido, maquina: maquinaDin, pedido } = antes);
+        if (!$("elegido").hidden) actualizarNotaDin();
+      });
+    }
   }
 
   // «Guardar el informe…»: una copia de lo que se ve (todo desplegado, con todos los ficheros de un zip) y los estilos de la página; Python arma el documento con su CSP y
@@ -2098,6 +2110,9 @@
         break;
       case "historial":  // lo que sigue es un análisis guardado que Python vuelve a mandar, no uno nuevo
         deHistorial = { nombre: m.nombre, fecha: m.fecha };
+        antesDelHistorial = { formato: formatoElegido, maquina: maquinaDin, pedido };
+        formatoElegido = typeof m.formato === "string" && Object.hasOwn(NOTAS_FORMATO, m.formato) ? m.formato : null;
+        pedido = { dinamico: false, conClave: false };  // los avisos de lo pedido son del análisis que se lanza, no del que se vuelve a enseñar
         break;
       case "inicio":
         inicioAnalisis = Date.now();
