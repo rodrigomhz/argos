@@ -858,7 +858,7 @@
   const recomponeAbrir = $("recompone-abrir"), recomponeVerificados = $("recompone-verificados"), recomponeEjecutar = $("recompone-ejecutar");
   const recomponeDestino = $("recompone-destino"), botonRecomponeCambiar = $("recompone-cambiar");
   const botonModoAnalizar = $("modo-analizar"), botonModoRecomponer = $("modo-recomponer"), opcionesAnalisis = $("opciones-analisis"), panelAnalizar = $("panel-analizar");
-  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, $("historial-boton"), clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, recomponeEjecutar, botonRecomponeCambiar, $("clave-infected"), botonModoAnalizar, botonModoRecomponer];
+  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, $("historial-boton"), clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, recomponeEjecutar, botonRecomponeCambiar, $("clave-infected")];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
   const ENTROPIA_ALTA = 7;
@@ -1269,7 +1269,9 @@
     if (documentoElegido) recomponeAbrir.disabled = recomponeVerificados.disabled = true;  // ver aplicarDocumento
     ejecutarDin.disabled = true;
     segundos.disabled = si;
-    botonModoRecomponer.disabled = si || $("elegido").hidden;
+    // Las pestañas son navegación y nunca se bloquean: desde Info, en pleno análisis, se tiene que poder volver (2026-11-23). Lo que hace algo dentro de cada una sí
+    // se bloquea (está en CONTROLES), y Python rechaza dos tareas a la vez. Recomponer, solo sin fichero elegido
+    botonModoRecomponer.disabled = $("elegido").hidden;
   }
 
   function ocupado(si) {
@@ -2082,7 +2084,7 @@
         $("elegido").hidden = false;
         documentoElegido = m.documento === true;
         aplicarDocumento();
-        botonModoRecomponer.disabled = document.body.classList.contains("ocupado");  // ya hay fichero: Recomponer se puede usar (salvo en una tarea), sin analizar antes
+        botonModoRecomponer.disabled = false;  // ya hay fichero: Recomponer se puede abrir sin analizar antes (sus botones, bloqueados si hay una tarea en marcha)
         actualizarNotaDin();  // lo que se explica del dinámico depende de si es un zip
         vaciarInforme("Pulsa «Analizar» para ver el informe de este fichero.");
         reiniciarRecompone();  // y se queda en la pestaña en que estaba: reiniciar no la cambia

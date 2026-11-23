@@ -419,10 +419,11 @@ try:
     assert all(f'{atributo}="{valor}"' in campo for atributo, valor in (("min", dinamico.TIEMPO_MINIMO), ("max", dinamico.TIEMPO_MAXIMO), ("value", dinamico.TIEMPO))), campo
     assert "Análisis dinámico siempre activo (máquina aislada, sin red)" in html  # la VM de VMware o el Espacio aislado: lo dice la nota del fichero elegido
     assert re.search(r"const CONTROLES = \[[^\]]*\bejecutarDin\b[^\]]*\bsegundos\b[^\]]*\];", html)  # se bloquean con el resto durante una tarea
-    # Las pestañas «Analizar» y «Recomponer»: su propio contenedor (#pestanas es el de los ficheros de un zip), dentro de CONTROLES (no se cambia de pestaña a mitad de una tarea), y la
-    # recomposición ya no la enseña el final de un análisis sino la pestaña
+    # Las pestañas «Analizar» y «Recomponer»: su propio contenedor (#pestanas es el de los ficheros de un zip), FUERA de CONTROLES (2026-11-23: desde Info, en pleno análisis, no se
+    # podía volver: las pestañas son navegación y no se bloquean), y la recomposición ya no la enseña el final de un análisis sino la pestaña
     assert html.count('role="tablist"') == 2 and re.search(r'<div id="modos" role="tablist"[^>]*>\s*<button id="modo-analizar" class="pestana"', html)
-    assert re.search(r"const CONTROLES = \[[^\]]*\bbotonModoAnalizar\b[^\]]*\bbotonModoRecomponer\b[^\]]*\];", html)
+    controles = re.search(r"const CONTROLES = \[([^\]]*)\];", html)[1]
+    assert "botonModoAnalizar" not in controles and "botonModoRecomponer" not in controles, controles
     assert "mostrarRecompone" not in html
     assert "Lo ha escrito la máquina aislada que ejecutó la muestra: datos no fiables" in html
     assert all(html.count(f'id="{i}"') == 1 for i in ("avance-titulo", "en-curso", "fin", "fin-titular", "fin-din")) and "Análisis en curso" in html  # el recuadro del final del análisis
@@ -2964,7 +2965,7 @@ try:
     assert resultado["modos_tras_info"] == modos(False, (False, True)), resultado
     assert resultado["modos_tras_elegir"] == modos(False, a_la_vista=CON_FICHERO), resultado  # con fichero se puede usar sin haber analizado; sigue abierta Analizar
     assert resultado["modo_recomponer"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # sin analizar: el panel de recomposición a la vista y los controles de análisis, no
-    assert resultado["rec_en_curso"] == modos(True, (True, True), SOLO_RECOMPONER), resultado  # con la propuesta a medias, las dos pestañas deshabilitadas
+    assert resultado["rec_en_curso"] == modos(True, (False, False), SOLO_RECOMPONER), resultado  # con la propuesta a medias, las pestañas siguen usables (2026-11-23: son navegación)
     assert resultado["rec_tras_tarea"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado
     assert resultado["rec_reinicio"] == ["Listo para proponer: remAny no quita nada hasta que lo confirmes.", 0, True, 0, [False, True, True]], resultado  # elegir otro fichero reinicia el panel...
     assert resultado["modo_tras_otro"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # ...y se queda en la pestaña en que estaba
@@ -2974,8 +2975,9 @@ try:
     assert resultado["modos_recomponer_tras_analisis"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # Recomponer esconde los controles de análisis, el progreso y el informe
     assert resultado["modos_vuelta"] == resultado["modos_tras_analisis"], resultado  # y Analizar lo devuelve todo
     assert resultado["recompone_tras"] == {fin: [False, True] for fin in ("estatico", "din_fin", "din_error", "nodisp")}, resultado  # ningún final de análisis enseña la recomposición
-    assert resultado["din_modos"] == [True, True] and resultado["act_modos"] == [True, True] and resultado["act_modos_fin"] == [False, False], resultado  # deshabilitadas en el dinámico y la actualización
-    assert resultado["modos_analizando"] == modos(False, (True, True), CON_FICHERO | {"avance"}), resultado  # y durante el análisis estático
+    # 2026-11-23: las pestañas se pueden usar en el dinámico, la actualización y el estático (son navegación: desde Info hay que poder volver); sus botones, no
+    assert resultado["din_modos"] == [False, False] and resultado["act_modos"] == [False, False] and resultado["act_modos_fin"] == [False, False], resultado
+    assert resultado["modos_analizando"] == modos(False, (False, False), CON_FICHERO | {"avance"}), resultado  # y durante el análisis estático
     # El recuadro de progreso mide lo mismo que los demás bloques (los de «Fichero» y el informe), con cualquier ancho de ventana: sin informe (estático en curso) la zona va
     # centrada y con un ancho máximo, y el recuadro de progreso tenía el de la ventana entera; con informe, todos ocupan todo el ancho
     # «enlace» (comprobar un enlace, 2026-11-23) va en la zona, con el mismo ancho que los demás
