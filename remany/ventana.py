@@ -20,7 +20,7 @@ import threading
 import time
 import urllib.parse
 import winsound
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.client import HTTPException
 from importlib.resources import files
 from pathlib import Path
@@ -125,6 +125,8 @@ def guardar_en_historial(nombre, mensajes):
         if len(texto) > TOPE_INFORME:
             return
         HISTORIAL.mkdir(parents=True, exist_ok=True)
+        while (HISTORIAL / f"{ahora:%Y%m%d-%H%M%S-%f}.json").exists():  # el reloj de Windows no llega al microsegundo: dos seguidos tendrían el mismo nombre
+            ahora += timedelta(microseconds=1)
         (HISTORIAL / f"{ahora:%Y%m%d-%H%M%S-%f}.json").write_text(texto, encoding="utf-8")
         for viejo in sorted(HISTORIAL.glob("*.json"), reverse=True)[TOPE_HISTORIAL:]:
             viejo.unlink(missing_ok=True)

@@ -2574,6 +2574,11 @@ try:
             resultado["mapa_hijos"] = w.evaluate_js(lee_hijos)
             resultado["mapa_dom"] = w.evaluate_js(lee_mapa)
             resultado["mapa_estilos"] = w.evaluate_js(estilos_mapa)
+            # 2026-11-23: pulsar una caja la marca y la explica debajo (papel, riesgo con su motivo y flechas), todo como texto; antes de pulsar, la pista
+            resultado["mapa_explica"] = w.evaluate_js("""(() => { const e = document.querySelector('.mapa-explicacion'), antes = e.textContent;
+                const g = document.querySelector('.mapa .nodo.elegible'); g.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                return [antes, g.classList.contains('elegido'), g.getAttribute('tabindex'), g.getAttribute('role'), [...e.querySelectorAll('p')].map((p) => p.textContent),
+                        e.querySelector('script') === null && window.__xss === undefined]; })()""")
             # Sin nada malicioso, el mapa va tras el resumen (Estado, carpeta e informe) y antes de las listas
             informe_leve = {**informe_mapa, "hosts_muestra": [host_h(2)], "procesos": [informe_mapa["procesos"][2]], "red": [informe_mapa["red"][1]]}
             indicadores_leves = {"hosts": [indicadores_mapa["hosts"][1]], "recortado": False}
@@ -3048,13 +3053,14 @@ try:
     assert resultado["mapa_hijos"][0] == "mapa" and resultado["mapa_hijos"].count("mapa") == 1, resultado["mapa_hijos"]  # algún nodo es malicioso: lo primero de la sección
     assert resultado["mapa_hijos"][1:4] == ["fila:Estado", "fila:Carpeta de resultados", "fila:Informe completo"] and mapa_dom["titulo"] == "Mapa de conexiones", resultado["mapa_hijos"]
     espacio, rol, etiqueta_aria, caja_vista, ancho_svg, alto_svg, contenedor = mapa_dom["svg"]
-    assert (espacio, rol, contenedor) == ("http://www.w3.org/2000/svg", "img", "mapa-caja") and mapa_dom["espacio"] is True, mapa_dom["svg"]
+    assert (espacio, rol, contenedor) == ("http://www.w3.org/2000/svg", "group", "mapa-caja") and mapa_dom["espacio"] is True, mapa_dom["svg"]
     assert etiqueta_aria == f"Mapa de conexiones: {resultado['mapa_resumen']}" and resultado["mapa_resumen"] == "4 procesos, 3 hosts, 4 maliciosos, 2 sospechosos", etiqueta_aria
     assert caja_vista == f"0 0 {resultado['mapa_ancho']} {resultado['mapa_alto']}" and (ancho_svg, alto_svg) == (resultado["mapa_ancho"], resultado["mapa_alto"]), mapa_dom["svg"]  # viewBox: se escala
     assert len(mapa_dom["nodos"]) == len(nodos) == 7 and len(mapa_dom["flechas"]) == len(aristas) == 6, (len(mapa_dom["nodos"]), len(mapa_dom["flechas"]))
     # cada nodo: su clase de tipo y de riesgo, su <title> (el nombre completo y el detalle, literales), la caja donde la puso Python y sus dos textos (la etiqueta recortada y el detalle)
     for (clase, titulo_tag, titulo, x, y, ancho, alto, textos), n in zip(mapa_dom["nodos"], nodos):
-        assert clase == f"nodo {n['tipo']} riesgo-{n['riesgo'].replace(' ', '-')}" and titulo_tag == "title", (clase, n)
+        # «elegible»: se pulsa y se explica debajo (2026-11-23)
+        assert clase == f"nodo {n['tipo']} riesgo-{n['riesgo'].replace(' ', '-')} elegible" and titulo_tag == "title", (clase, n)
         # el tooltip: su papel (lo que lee quien no conoce la leyenda), el nombre entero y el detalle
         assert titulo == "\n".join(t for t in (n.get("rol", ""), n["completo"], n["detalle"]) if t) and [x, y, ancho, alto] == [n["x"], n["y"], n["ancho"], n["alto"]], (titulo, n)
         # tres líneas (nombre, su papel y el detalle) y, si tiene riesgo, el «!» de la insignia
@@ -3095,9 +3101,12 @@ try:
     assert resultado["mapa_sin_informe"] == ["fila:Estado", "fila:Carpeta de resultados", "fila:Noriben"], resultado["mapa_sin_informe"]
     for (hijos_, texto_, dibujos), raro in zip(resultado["mapa_raros"], range(8)):  # datos con otra forma: el bloque con su aviso, sin dibujo, y las filas de al lado siguen
         assert "mapa" in hijos_ and "fila:Procesos" in hijos_ and "no se pudo mostrar (datos inesperados)" in texto_ and dibujos == 0, (raro, hijos_, texto_, dibujos)
+    antes, elegido, tabindex, rol_caja, explicacion, sin_codigo = resultado["mapa_explica"]
+    assert antes == "Pulsa una caja para ver qué es." and elegido and tabindex == "0" and rol_caja == "button" and sin_codigo, resultado["mapa_explica"]
+    assert explicacion[0].startswith(nodos[0]["etiqueta"]) and explicacion[1].startswith("Es la muestra") and explicacion[2].startswith("Malicioso: ")         and explicacion[3].startswith("En el mapa: "), explicacion  # la muestra hostil del mapa de prueba: el nombre con <script> sale como texto
     assert len(resultado["mapa_raros"]) == 8
     etiqueta_desconocida, clases_nodos, clases_flechas = resultado["mapa_desconocidos"]
-    assert etiqueta_desconocida == "Mapa de conexiones: 7 nodos" and clases_nodos[:2] == ["nodo proceso riesgo-sin-datos"] * 2 and clases_flechas == ["flecha tipo-conecta riesgo-sin-datos"], resultado["mapa_desconocidos"]
+    assert etiqueta_desconocida == "Mapa de conexiones: 7 nodos" and clases_nodos[:2] == ["nodo proceso riesgo-sin-datos elegible"] * 2 and clases_flechas == ["flecha tipo-conecta riesgo-sin-datos"], resultado["mapa_desconocidos"]
     assert resultado["informe_din_terminado"] is False and resultado["informe_din_error"] is False, resultado  # «terminado» con dinamico:true ya enseña el informe del estático; la fase «error» del dinámico lo deja
     # El informe solo está a la vista cuando acaba el análisis: oculto al abrir la ventana; de «inicio» al final, oculto (también el de un análisis anterior que estaba a la vista); al acabar, a la vista
     assert (resultado["informe_inicial"], resultado["informe_fin"]) == (True, False), resultado

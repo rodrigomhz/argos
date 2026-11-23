@@ -236,6 +236,13 @@
   .mapa .flecha.tipo-inyecta .trazo { stroke-width: 2; stroke-dasharray: 7 4; } /* inyección: discontinua, en rojo */
   .mapa .flecha.tipo-indicio .trazo { stroke-width: 2.2; stroke-dasharray: 1.5 4.5; stroke-linecap: round; } /* indicio (una apertura sospechosa): punteada */
   html:root .mapa .nodo > rect { rx: 9px; }
+  /* Pulsar una caja del mapa la explica debajo (2026-11-23, Calvo: «que al clickar me comente qué es cada cosa») */
+  .mapa .nodo.elegible { cursor: pointer; outline: none; }
+  .mapa .nodo.elegible:hover > rect, .mapa .nodo.elegible:focus-visible > rect { stroke-width: 2.5; }
+  .mapa .nodo.elegido > rect { stroke-width: 3; stroke: #1f6fd1; }
+  .mapa-explicacion { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--campo); border-radius: 8px; background: #fff; }
+  .mapa-explicacion p { margin: 2px 0; }
+  .mapa-explicacion .completo { font-family: var(--fuente-mono, monospace); font-size: 11px; color: #444; overflow-wrap: anywhere; }
   html:root .mapa-caja { border-radius: 10px; }
   .mapa-leyenda { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 16px; margin-top: 4px; color: #333; }
   .mapa-leyenda > span { display: inline-flex; align-items: center; gap: 5px; }
@@ -1768,15 +1775,84 @@
         riesgo ? svg("g", { class: `insignia ${claseRiesgo(n.riesgo)}` }, svg("circle", { cx: ancho - 11, cy: 11, r: 7 }), svg("text", { x: ancho - 13.5, y: 15 }, "!")) : null));
   }
 
-  function dibujoDelMapa(mapa) {
+  // Qué es cada caja, en palabras de quien no es analista: por su papel (el «rol» que pone mapa.py), su riesgo y sus flechas. Todo va como texto (los nombres los eligió la muestra)
+  const QUE_ES = [
+    ["Proceso principal", "Es la muestra: el fichero que has analizado, ejecutándose en la máquina aislada. Todo lo demás del mapa sale de él."],
+    ["Soltado en", "Un programa que la muestra escribió en esa carpeta y luego ejecutó: así se instala el malware para quedarse. En un equipo de verdad, ese fichero seguiría ahí."],
+    ["Lanzado por", "Un programa que arrancó otro proceso del análisis. Puede ser una herramienta de Windows que la muestra usa para hacer su trabajo."],
+    ["Inyectado por la muestra", "Un proceso legítimo en el que la muestra metió su código para esconderse dentro de él: un antivirus vería un programa conocido."],
+    ["Abierto para inyectar", "Un proceso que la muestra abrió con permiso para escribir en su memoria: el paso previo a inyectarse en él. Es un indicio, no una prueba."],
+    ["Tocado por la muestra", "Un proceso con el que la muestra hizo algo desde fuera."],
+    ["Servidor contactado", "Un servidor de Internet al que la muestra intentó conectarse. La máquina aislada no tenía red: no llegó a hablar con él."],
+  ];
+  const RIESGO_HOST = {
+    malicioso: "Malicioso: URLhaus o ThreatFox lo tienen como servidor de malware.",
+    sospechoso: "Sospechoso: lo marcan varios antivirus de VirusTotal o las listas de URLhaus o ThreatFox lo tienen fichado.",
+    "sin datos": "Ningún servicio lo conoce como malo (o no se pudo preguntar).",
+  };
+  const NIVEL_TEXTO = { malicioso: "Malicioso", sospechoso: "Sospechoso" };
+  // Las flechas, contadas desde la caja elegida: las que llegan a ella y las que salen (los nombres, recortados como en el dibujo)
+  const ENTRA_FLECHA = { lanza: (x) => `lo lanzó ${x}`, inyecta: (x) => `${x} le inyectó código`, indicio: (x) => `${x} lo abrió con permiso para inyectar`,
+                         conecta: (x) => `${x} intentó conectarse con él` };
+  const SALE_FLECHA = { lanza: (x) => `lanzó ${x}`, inyecta: (x) => `inyectó código en ${x}`, indicio: (x) => `abrió con permiso para inyectar ${x}`,
+                        conecta: (x) => `intentó conectarse con ${x}` };
+
+  // Por qué un proceso tiene su color, sacado de sus flechas (las mismas reglas que mapa.py: inyección, apertura para inyectar o un servidor malo); si ninguna lo explica,
+  // es el proceso principal, que hereda el veredicto del fichero
+  function porQueProceso(n, mapa) {
+    const motivos = new Set();
+    for (const a of mapa.aristas) {
+      if (a.tipo === "inyecta" && a.de === n.id) motivos.add("inyectó código en otro proceso");
+      if (a.tipo === "inyecta" && a.a === n.id) motivos.add("otro proceso le inyectó código");
+      if (a.tipo === "indicio" && (a.de === n.id || a.a === n.id)) motivos.add("hubo una apertura con permiso para inyectar");
+      if (a.tipo === "conecta" && a.de === n.id && NIVEL_TEXTO[a.riesgo]) motivos.add(`intentó conectarse con un servidor ${a.riesgo}`);
+    }
+    if (!NIVEL_TEXTO[n.riesgo]) return "Sin nada malo a la vista en lo que se vio.";
+    return `${NIVEL_TEXTO[n.riesgo]}: ${motivos.size ? [...motivos].join("; ") : "es la muestra, y el veredicto del fichero la marca así"}.`;
+  }
+
+  function explicarNodo(n, mapa) {
+    const rol = typeof n.rol === "string" ? n.rol : "";
+    const juntos = typeof n.etiqueta === "string" && n.etiqueta.startsWith("y ") && !rol;
+    const que = juntos ? "Hay más de los que caben en el mapa: están todos en el informe completo y en las listas de abajo."
+                       : (QUE_ES.find(([inicio]) => rol.startsWith(inicio)) || [null, n.tipo === "host" ? QUE_ES[6][1] : "Un proceso que apareció durante el análisis."])[1];
+    const riesgo = n.tipo === "host" ? RIESGO_HOST[n.riesgo] || "" : porQueProceso(n, mapa);
+    const etiquetas = new Map(mapa.nodos.map((x) => [x.id, x.etiqueta]));
+    const tipo = (a) => (Object.hasOwn(SALE_FLECHA, a.tipo) ? a.tipo : "conecta");
+    const relaciones = [...mapa.aristas.filter((a) => a.a === n.id).map((a) => ENTRA_FLECHA[tipo(a)](etiquetas.get(a.de))),
+                        ...mapa.aristas.filter((a) => a.de === n.id).map((a) => SALE_FLECHA[tipo(a)](etiquetas.get(a.a)))];
+    const veces = new Map();  // las repetidas (dos «lanzó cmd.exe»), una vez y con cuántas
+    for (const r of relaciones) veces.set(r, (veces.get(r) || 0) + 1);
+    const distintas = [...veces].map(([r, k]) => (k > 1 ? `${r} (×${k})` : r));
+    const resumen = distintas.slice(0, 4).join("; ") + (distintas.length > 4 ? `; y ${distintas.length - 4} más` : "");
+    const clase = n.riesgo === "malicioso" ? "alarma" : n.riesgo === "sospechoso" ? "sospecha" : null;
+    return [el("p", null, el("strong", clase, n.etiqueta), rol ? ` — ${rol}` : ""), el("p", null, que), riesgo ? el("p", clase || "apagado", riesgo) : null,
+      relaciones.length ? el("p", "apagado", `En el mapa: ${resumen}${resumen.endsWith("…") ? "" : "."}`) : null,
+      n.completo && n.completo !== n.etiqueta ? el("p", "completo", n.completo) : null].filter(Boolean);
+  }
+
+  function dibujoDelMapa(mapa, elegir = null) {
     if (!Array.isArray(mapa.nodos) || !Array.isArray(mapa.aristas)) throw new TypeError("mapa");
     const [ancho, alto] = [numero(mapa.ancho), numero(mapa.alto)];
     const etiquetas = new Map(mapa.nodos.map((n) => [n.id, n.etiqueta]));
     const resumen = typeof mapa.resumen === "string" ? mapa.resumen : plural(mapa.nodos.length, "nodo", "nodos");
     // las flechas debajo de las cajas, para que acaben en su borde
-    return el("div", "mapa-caja", svg("svg", { class: "mapa-svg", viewBox: `0 0 ${ancho} ${alto}`, width: ancho, height: alto, role: "img", "aria-label": `Mapa de conexiones: ${resumen}` },
+    // Con elegir, cada caja se puede pulsar (o elegir con Tab e Intro) y la explica: el dibujo deja de ser una imagen y pasa a ser un grupo de botones
+    const cajas = mapa.nodos.map((n) => {
+      const g = cajaDelMapa(n);
+      if (elegir) {
+        g.classList.add("elegible");
+        g.setAttribute("tabindex", "0");
+        g.setAttribute("role", "button");
+        g.setAttribute("aria-label", [n.etiqueta, n.rol].filter(Boolean).join(": "));
+        g.addEventListener("click", () => elegir(n, g));
+        g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); elegir(n, g); } });
+      }
+      return g;
+    });
+    return el("div", "mapa-caja", svg("svg", { class: "mapa-svg", viewBox: `0 0 ${ancho} ${alto}`, width: ancho, height: alto, role: elegir ? "group" : "img", "aria-label": `Mapa de conexiones: ${resumen}` },
       ...(Array.isArray(mapa.columnas) ? mapa.columnas : []).map((c) => svg("text", { x: numero(c.x), y: 22, class: "columna" }, String(c.titulo).toUpperCase())),
-      ...mapa.aristas.map((a) => flechaDelMapa(a, etiquetas)), ...mapa.nodos.map(cajaDelMapa)));
+      ...mapa.aristas.map((a) => flechaDelMapa(a, etiquetas)), ...cajas));
   }
 
   function leyendaDelMapa() {
@@ -1793,7 +1869,14 @@
   function bloqueDelMapa(mapa) {
     if (mapa === null) return fila("Mapa de conexiones", "La muestra no intentó conectarse ni inyectar en otros procesos");
     if (mapa === false) return fila("Mapa de conexiones", apagado("no se pudo preparar (la traza está en el registro de remAny)"));
-    return el("div", "mapa", el("div", "mapa-titulo", "Mapa de conexiones"), ...seguro(() => [dibujoDelMapa(mapa), leyendaDelMapa()]));
+    const explicacion = el("div", "mapa-explicacion", el("p", "apagado", "Pulsa una caja para ver qué es."));
+    explicacion.setAttribute("aria-live", "polite");
+    const elegir = (n, g) => {
+      for (const otro of g.parentNode.querySelectorAll(".nodo.elegido")) otro.classList.remove("elegido");
+      g.classList.add("elegido");
+      explicacion.replaceChildren(...seguro(() => explicarNodo(n, mapa)));
+    };
+    return el("div", "mapa", el("div", "mapa-titulo", "Mapa de conexiones"), ...seguro(() => [dibujoDelMapa(mapa, elegir), explicacion, leyendaDelMapa()]));
   }
 
   const mapaConMalicioso = (mapa) => Boolean(mapa) && Array.isArray(mapa.nodos) && mapa.nodos.some((n) => n && n.riesgo === "malicioso");
