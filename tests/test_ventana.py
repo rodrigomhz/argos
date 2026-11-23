@@ -2914,7 +2914,8 @@ try:
     assert resultado["rec_reinicio"] == ["Listo para proponer: remAny no quita nada hasta que lo confirmes.", 0, True, 0, [False, True, True]], resultado  # elegir otro fichero reinicia el panel...
     assert resultado["modo_tras_otro"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # ...y se queda en la pestaña en que estaba
     assert resultado["modos_vuelta_sin_analizar"] == resultado["modos_tras_elegir"], resultado  # al volver a Analizar, todo como antes de pasar a Recomponer
-    assert resultado["modos_tras_analisis"] ==modos(False, a_la_vista=CON_FICHERO | {"avance", "informe"}), resultado  # con el análisis terminado, la recomposición no sale sola
+    # con informe, la nota de dónde se ejecutará se esconde (2026-11-23: menos paja; lo importante es el veredicto)
+    assert resultado["modos_tras_analisis"] == modos(False, a_la_vista=CON_FICHERO - {"nota-dinamico"} | {"avance", "informe"}), resultado  # con el análisis terminado, la recomposición no sale sola
     assert resultado["modos_recomponer_tras_analisis"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # Recomponer esconde los controles de análisis, el progreso y el informe
     assert resultado["modos_vuelta"] == resultado["modos_tras_analisis"], resultado  # y Analizar lo devuelve todo
     assert resultado["recompone_tras"] == {fin: [False, True] for fin in ("estatico", "din_fin", "din_error", "nodisp")}, resultado  # ningún final de análisis enseña la recomposición
@@ -2930,9 +2931,9 @@ try:
             assert {nombre for nombre, _ in bloques} == bloques_esperados, (momento, escenario, bloques)
             assert max(ancho for _, ancho in bloques) - min(ancho for _, ancho in bloques) < 1, (momento, escenario, bloques)  # el mismo ancho
     assert resultado["anchos_dinamico"]["1400"][0][1] > 1000 > resultado["anchos_dinamico"]["520"][0][1] > 400, resultado["anchos_dinamico"]  # (y la medida se mueve con la ventana)
-    assert resultado["modos_zip"] == modos(False, a_la_vista=CON_FICHERO | {"campo-clave", "informe"}), resultado  # un zip elegido desde Analizar: se queda en Analizar...
+    assert resultado["modos_zip"] == modos(False, a_la_vista=CON_FICHERO - {"nota-dinamico"} | {"campo-clave", "informe"}), resultado  # un zip elegido desde Analizar: se queda en Analizar...
     assert resultado["modos_zip_recomponer"] == modos(True, a_la_vista=SOLO_RECOMPONER | {"campo-clave"}), resultado  # ...y la contraseña y «Sin red» se ven en las dos
-    assert [resultado["disposicion_analizar"], resultado["disposicion_recomponer"], resultado["disposicion_informe"]] == [[False, "82px"], [False, "82px"], [False, "82px"]], resultado  # ver DISPOSICION: con fichero elegido, las dos pestañas, compactas
+    assert [resultado["disposicion_analizar"], resultado["disposicion_recomponer"], resultado["disposicion_informe"]] == [[False, "82px"], [False, "82px"], [False, "0px"]], resultado  # ver DISPOSICION: con fichero elegido, las dos pestañas, compactas; con informe, la caja de soltar en una línea
     assert resultado["scroll_informe"] == ["visible", "0", "auto"], resultado  # una sola barra, la del cuerpo
     assert resultado["ventana_baja"] == [True, True], resultado  # en la ventana más baja, con más contenido que alto, las pestañas siguen al alcance (arriba del cuerpo, que se desplaza)
     assert resultado["modos_estilo"] == ["rgb(59, 59, 59)", "rgb(170, 170, 170)", "4px", "solid"], resultado  # la abierta (#3b3b3b), la deshabilitada en gris (#aaa), el hueco de las del informe y la línea de abajo

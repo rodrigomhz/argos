@@ -505,6 +505,13 @@
   html:root ::-webkit-scrollbar-track { background: #e7e7e7; }
   html:root ::-webkit-scrollbar-thumb { border: 2px solid #e7e7e7; border-radius: 999px; background: linear-gradient(#9ee9f7, #39c6e7); }
   html:root ::-webkit-scrollbar-corner { background: #e7e7e7; }
+  /* Con un informe a la vista lo de arriba se compacta (lo importante es el veredicto) y el detalle técnico va plegado (2026-11-23, Calvo: «mucha paja») */
+  html:root .cuerpo:has(#informe:not([hidden])) .caja-soltar { flex-direction: row; min-height: 0; padding: 6px 14px; }
+  html:root .cuerpo:has(#informe:not([hidden])) .caja-soltar .logo { width: 22px; height: 22px; }
+  .cuerpo:has(#informe:not([hidden])) #enlace > p.apagado, .cuerpo:has(#informe:not([hidden])) #nota-dinamico { display: none; }
+  #informe { scroll-margin-top: 64px; } /* que al bajar hasta él no quede tapado por las pestañas pegadas */
+  .detalle-tecnico > summary { cursor: pointer; padding: 6px 2px; font-weight: 700; color: var(--titulo-grupo); }
+  .detalle-tecnico[open] { display: flex; flex-direction: column; gap: 10px; }
 </style>
 </head>
 <body>
@@ -848,6 +855,7 @@
     veredicto: "Veredicto",
   };
   let partes = [];       // las partes de cada fichero, en el orden en que llegan (las manda Python al empezar)
+  let detalleAbierto = false;  // «Detalle técnico» del informe: plegado hasta que el usuario lo abra; luego, como lo deje
   let ficheros = [];     // por índice (un fichero suelto o cada miembro de un zip): { nombre, datos: {parte: valor}, llegadas: Set, panel, pestana, bloques: [...] }
   let enCurso = null;    // { fichero, parte, desde }: la parte que se está calculando (siempre la primera que falta, porque llegan en orden)
   let enDinamico = null; // { fase, desde, nodo }: el análisis dinámico en curso, con el nodo del valor de la fila «Fase» de su sección; null si no hay
@@ -1124,6 +1132,7 @@
     f.resumen = () => textoResumen.replaceChildren(...seguro(() => resumenDe(f).filter(Boolean)));  // también lo rehace el dinámico, con su veredicto nuevo
     f.bloques.push({ deps: null, repintar: f.resumen });
     const grupos = [el("div", "resumen-fichero", textoResumen)];
+    const tecnicos = [];  // Identificación, En línea y Análisis estático: plegados bajo el veredicto, que es lo que cuenta (2026-11-23, Calvo: «mucha paja»)
     for (const grupo of GRUPOS) {
       const filas = el("div", "filas");
       for (const especificacion of grupo.filas) {
@@ -1138,8 +1147,12 @@
         });
         filas.append(bloque);
       }
-      grupos.push(el("fieldset", null, el("legend", null, grupo.titulo), filas));
+      tecnicos.push(el("fieldset", null, el("legend", null, grupo.titulo), filas));
     }
+    const detalle = el("details", "detalle-tecnico", el("summary", null, "Detalle técnico: huellas, listas, firma, Defender, YARA, EMBER2024, capa, secciones e importaciones"), ...tecnicos);
+    detalle.open = detalleAbierto;  // como lo dejó el usuario la última vez, en esta sesión
+    detalle.addEventListener("toggle", () => { detalleAbierto = detalle.open; });
+    grupos.push(detalle);
     f.panel = el("div", "informe-fichero", el("h3", "nombre-fichero", nombre), ...grupos);
     f.pestana = el("button", "pestana", nombre);
     f.pestana.type = "button";
@@ -1994,6 +2007,7 @@
           informe.hidden = false;
           estadoBarra.textContent = resumenEstatico;
         }
+        if (!panelAnalizar.hidden) informe.scrollIntoView({ block: "start" });  // directo al veredicto: lo de arriba (el fichero, sus opciones) ya está visto
         break;
       }
       case "dinamico":
