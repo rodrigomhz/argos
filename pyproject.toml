@@ -39,7 +39,7 @@ include = ["remany*"]
 # invitado/analiza.py corre dentro del Espacio aislado (hito 6): no se importa, se copia a su carpeta de entrada
 # ember2024: la lista de avisos de pefile que lee el extractor y su licencia
 # capesolo.json: cada descarga de CAPEsolo (motor opcional de la VM) con su SHA-256; la lee actualiza.py
-remany = ["ventana.html", "invitado/analiza.py", "remany.ico", "ember2024/pefile_warnings.txt", "ember2024/LICENSE", "capesolo.json"]
+remany = ["ventana.html", "invitado/analiza.py", "remany.ico", "ember2024/pefile_warnings.txt", "ember2024/LICENSE", "capesolo.json", "scripts.yar"]
 
 [tool.setuptools.dynamic]
 version = { attr = "remany.__version__" }

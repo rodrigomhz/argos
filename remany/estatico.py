@@ -9,6 +9,7 @@ import tempfile
 import time
 import zipfile
 from datetime import datetime, timezone
+from importlib.resources import files
 from pathlib import Path, PureWindowsPath
 
 import pefile
@@ -381,9 +382,19 @@ def cargar_reglas():
         return None
 
 
+@functools.cache
+def cargar_reglas_propias():
+    """Las reglas propias de remAny (scripts.yar: scripts que descargan y ejecutan, o que esconden PowerShell), compiladas. Van con el paquete: están aunque no se hayan
+    descargado las de YARA Forge."""
+    return yara_x.compile(files("remany").joinpath("scripts.yar").read_text(encoding="utf-8"))
+
+
 def yara(datos):
-    """[(nombre, descripción)] de las reglas YARA que coinciden con unos bytes; None si faltan las reglas."""
+    """[(nombre, descripción)] de las reglas YARA que coinciden con unos bytes: las de YARA Forge y las propias de remAny. None si faltan las de YARA Forge y las propias
+    no encuentran nada (lo que encuentren las propias se dice aunque falten las otras)."""
+    coinciden = lambda reglas: [(r.identifier, dict(r.metadata).get("description", "")) for r in reglas.scan(datos).matching_rules]  # noqa: E731
+    propias = coinciden(cargar_reglas_propias())
     reglas = cargar_reglas()
     if reglas is None:
-        return None
-    return [(r.identifier, dict(r.metadata).get("description", "")) for r in reglas.scan(datos).matching_rules]
+        return propias or None
+    return coinciden(reglas) + propias
