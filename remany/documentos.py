@@ -82,8 +82,6 @@ def _ole_vacio():
 
 
 OLE_VACIO = _ole_vacio()
-# ponytail: de las fórmulas solo se miran las DDE (app|tema!dato); otras que salen a la red (WEBSERVICE, enlaces a otros libros escritos en la celda) no
-SIN_MIRAR = "sin mirar todavía: fórmulas que no son DDE"
 
 # Lo que vive dentro del texto de las partes y se desactiva en su sitio, con expresiones sobre los bytes (cada parte es XML de Office, sin DTD: lo comprueba
 # _paquete en los índices y aquí no hace falta entenderlo entero):
@@ -91,16 +89,22 @@ SIN_MIRAR = "sin mirar todavía: fórmulas que no son DDE"
 #   cuya instrucción empieza por otro campo anidado (así se esconde «DDE» con QUOTE 68 68 69) se desactiva igual: su primera palabra se calcula al abrir
 # - fórmulas DDE de Excel (=cmd|'/c calc'!A0) en las hojas: se quita la fórmula y se queda el último valor calculado; y los vínculos DDE guardados
 #   (externalLink con ddeLink): su servicio pasa a ser DESVIADO, que no existe
+# - fórmulas de Excel que, sin DDE, arrancan algo o van a la red al calcularse (2026-11-23): RTD (arranca el servidor COM que nombra), WEBSERVICE e IMAGE (piden
+#   una URL), CALL y REGISTER (llaman a una función de una DLL). Como las DDE: fuera la fórmula y se queda su último valor. Los vínculos a otros libros no van en
+#   la fórmula sino en una parte externalLink, que ya se desvía; HYPERLINK solo va a la red si alguien pulsa
 # - macros de Excel 4.0 en una hoja de macros XML: sus celdas se vacían (la hoja se queda, el libro la nombra); en .xlsb son binarias y se cuentan
 # - acciones de PowerPoint que lanzan un programa o un objeto al pulsar o pasar por encima: pasan a ppaction://noaction y su destino a DESVIADO
 DDE = "campos DDE"
 XLM = "macros de Excel 4.0"
 ACCIONES = "acciones que lanzan un programa (PowerPoint)"
+FORMULAS = "fórmulas que arrancan un programa o van a la red (Excel)"
 _P = rb"(?:[A-Za-z_][\w.-]*:)?"
 CAMPO = re.compile(rb"<" + _P + rb"fldChar\b[^>]*?fldCharType\s*=\s*[\"'](begin|separate|end)[\"'][^>]*>|<" + _P + rb"instrText\b[^>]*(?<!/)>(.*?)</" + _P + rb"instrText>", re.S)
 CAMPO_SIMPLE = re.compile(rb"(<" + _P + rb"fldSimple\b[^>]*?\b" + _P + rb"instr\s*=\s*)([\"'])(.*?)\2", re.S)
 FORMULA = re.compile(rb"<" + _P + rb"f\b[^>]*(?<!/)>(.*?)</" + _P + rb"f>", re.S)
 DDE_FORMULA = re.compile(rb"[\w.]+\|")  # app|tema!dato, mirado fuera de las cadenas entre comillas
+# El nombre de la función, con o sin el prefijo con que se guardan las nuevas («_xlfn.WEBSERVICE»), y sin ser el final de otro nombre («MICALL(»)
+FUNCION_ACTIVA = re.compile(rb"(?<![\w.])(?:_xlfn\.)?(?:RTD|WEBSERVICE|IMAGE|CALL|REGISTER(?:\.ID)?)\s*\(", re.I)
 SERVICIO_DDE = re.compile(rb"(\bddeService\s*=\s*)([\"'])(.*?)\2", re.S)
 CELDAS = re.compile(rb"(<" + _P + rb"sheetData\b[^>]*?)(?:>.*?</" + _P + rb"sheetData>|/>)", re.S)
 ACCION = re.compile(rb"<" + _P + rb"hlink(?:Click|Hover)\b[^>]*>", re.S)
@@ -148,6 +152,11 @@ def _sin_dde_excel(xml):
     return SERVICIO_DDE.sub(lambda m: m.group(0) if m.group(3) == DESVIADO.encode() else m.group(1) + m.group(2) + DESVIADO.encode() + m.group(2), xml)
 
 
+def _sin_formulas_activas(xml):
+    """Una hoja de Excel sin las fórmulas de FUNCION_ACTIVA, mirada fuera de las cadenas entre comillas (el mismo objeto si no lleva)."""
+    return FORMULA.sub(lambda m: b"" if FUNCION_ACTIVA.search(re.sub(rb'"[^"]*"', b"", html.unescape(m.group(1).decode("utf-8", "replace")).encode())) else m.group(0), xml)
+
+
 def _sin_acciones(xml):
     """(XML de una diapositiva sin acciones que lanzan un programa, ids de las relaciones de esas acciones)."""
     ids = []
@@ -169,20 +178,24 @@ def _texto_activo(paquete, queda):
     for clave, xml in contenido.items():
         if not clave.endswith(".xml") or clave == TIPOS.lower():
             continue
-        nuevo, clase = xml, None
+        pasos = []  # (clase, función): cada una sobre lo que dejó la anterior
         if clave.startswith("word/"):
-            nuevo, clase = _sin_dde_word(xml), DDE
+            pasos.append((DDE, _sin_dde_word))
         elif clave.startswith(("xl/worksheets/", "xl/externallinks/")):
-            nuevo, clase = _sin_dde_excel(xml), DDE
+            pasos += [(DDE, _sin_dde_excel), (FORMULAS, _sin_formulas_activas)]
         elif clave.startswith("ppt/"):
             nuevo, ids = _sin_acciones(xml)
-            clase = ACCIONES
+            pasos.append((ACCIONES, lambda _: nuevo))
             desviar |= {(rels_de[clave], i) for i in ids if clave in rels_de}
         if clave in queda.get(XLM, ()):
-            nuevo, clase = CELDAS.sub(rb"\1/>", nuevo), XLM
-        if nuevo != xml:
-            nuevos[clave] = nuevo
-            clases.setdefault(clase, []).append(clave)
+            pasos.append((XLM, lambda x: CELDAS.sub(rb"\1/>", x)))
+        actual = xml
+        for clase, paso in pasos:
+            if (siguiente := paso(actual)) != actual:
+                clases.setdefault(clase, []).append(clave)
+                actual = siguiente
+        if actual != xml:
+            nuevos[clave] = actual
     return nuevos, clases, desviar
 
 
@@ -306,14 +319,9 @@ def _nombrar(nombres, tope=3):
     return ", ".join(n[:80] for n in nombres[:tope]) + (f" y {len(nombres) - tope} más" if len(nombres) > tope else "")
 
 
-def _texto_queda(queda, excel):
-    """Lo que queda sin quitar, y en un libro de Excel, que de las fórmulas solo se miran las DDE (en Word o PowerPoint no hay fórmulas: no se dice). "" si nada."""
-    partes = ["queda contenido activo que remAny aún no quita: " + "; ".join(f"{clase} ({_nombrar(q)})" for clase, q in sorted(queda.items()))] if queda else []
-    return "; ".join(partes + ([SIN_MIRAR] if excel else []))
-
-
-def _es_excel(paquete):
-    return any(c.startswith("xl/") for c in paquete["claves"])
+def _texto_queda(queda):
+    """Lo que queda sin quitar; "" si nada."""
+    return "queda contenido activo que remAny aún no quita: " + "; ".join(f"{clase} ({_nombrar(q)})" for clase, q in sorted(queda.items())) if queda else ""
 
 
 def _sin_inerte(queda):
@@ -346,7 +354,7 @@ def _sin_macros(paquete, nombre):
     externas.update(acciones)
     neutros = {c: v for c, v in neutros.items() if contenido.get(c) != v}  # lo ya vacío (un documento que remAny ya desarmó) no se vuelve a tocar
     if not macros and not neutros and not plantillas and not externas:
-        resto = _texto_queda(_sin_inerte(queda), _es_excel(paquete))
+        resto = _texto_queda(_sin_inerte(queda))
         return None, nombre, "documento de Office sin macros; " + resto if resto else "documento de Office sin nada activo"
     if macros and any(tipo.lower() in COMPLEMENTOS for _, _, tipo in paquete["tipos"]):
         raise ValueError("es un complemento, que solo sirve por sus macros (en un zip se quita entero con --quitar)")
@@ -428,7 +436,8 @@ def _sin_macros(paquete, nombre):
         hecho.append(f"controles ActiveX desactivados ({_nombrar(controles)})")
     if set(externas) - set(acciones):
         hecho.append(f"contenido de fuera desviado a una ruta local que no existe ({_nombrar(t for k, t in externas.items() if k not in acciones)})")
-    for clase, texto in ((DDE, "campos DDE desactivados"), (XLM, "macros de Excel 4.0 vaciadas"), (ACCIONES, "acciones que lanzan un programa desactivadas")):
+    for clase, texto in ((DDE, "campos DDE desactivados"), (XLM, "macros de Excel 4.0 vaciadas"), (ACCIONES, "acciones que lanzan un programa desactivadas"),
+                         (FORMULAS, "fórmulas que arrancan un programa o van a la red quitadas, con su último valor")):
         if hechas := [c for c in clases_texto.get(clase, ()) if c in neutros and c not in fuera]:
             hecho.append(f"{texto} ({_nombrar(hechas)})")
     resto = {clase: q for clase, q in _sin_inerte(queda).items() if clase not in (OLE, PLANTILLA, FUERA) and not (clase in (ALTCHUNK, ACTIVEX) and set(q) <= set(neutros))}
@@ -438,7 +447,7 @@ def _sin_macros(paquete, nombre):
             del resto[ACTIVEX]  # con la clase anulada en todas sus definiciones no se crea ningún control: lo que quede son sus datos guardados, inertes
         else:
             resto[ACTIVEX] = [c for c in resto[ACTIVEX] if c not in neutros]
-    return resultado, final, "; ".join(hecho + [t for t in [_texto_queda(resto, _es_excel(paquete))] if t])
+    return resultado, final, "; ".join(hecho + [t for t in [_texto_queda(resto)] if t])
 
 
 # Documentos antiguos (.doc, .xls, .ppt): un fichero compuesto de OLE, un sistema de ficheros en miniatura (almacenes y flujos repartidos en sectores). No se rehace
