@@ -8,6 +8,38 @@ from remany import __version__, analisis, comparar, dinamico, enlinea, limpieza,
 from remany.actualiza import actualizar, avisar
 from remany.estatico import ENTROPIA_ALTA, nombre_firmante
 
+# La terminal en español también en lo que escribe argparse (2026-11-23): «usage:» o «the following arguments are required» salían en inglés entre los mensajes de remAny.
+# argparse busca _ y ngettext en su propio módulo al escribir cada texto, así que basta con darle los nuestros. ponytail: solo los que ve quien usa remAny
+TRADUCCIONES_ARGPARSE = {
+    "usage: ": "uso: ",
+    "options": "opciones",
+    "positional arguments": "argumentos",
+    "subcommands": "órdenes",
+    "show this help message and exit": "enseña esta ayuda y sale",
+    "show program's version number and exit": "enseña la versión y sale",
+    " (default: %(default)s)": " (por defecto: %(default)s)",
+    "the following arguments are required: %s": "faltan estos argumentos: %s",
+    "unrecognized arguments: %s": "argumentos que no se conocen: %s",
+    "invalid choice: %(value)r (choose from %(choices)s)": "valor no válido: %(value)r (elige entre %(choices)s)",
+    "invalid %(type)s value: %(value)r": "valor no válido: %(value)r",
+    "argument %(argument_name)s: %(message)s": "argumento %(argument_name)s: %(message)s",
+    "expected one argument": "falta su valor",
+    "expected at least one argument": "falta al menos un valor",
+    "expected at most one argument": "lleva como mucho un valor",
+    "expected %s argument": "lleva %s valor",
+    "expected %s arguments": "lleva %s valores",
+    "ambiguous option: %(option)s could match %(matches)s": "opción ambigua: %(option)s puede ser %(matches)s",
+    "not allowed with argument %s": "no se puede usar junto con %s",
+    "one of the arguments %s is required": "falta uno de estos argumentos: %s",
+}
+argparse._ = lambda texto: TRADUCCIONES_ARGPARSE.get(texto, texto)
+argparse.ngettext = lambda uno, varios, n: (lambda t: TRADUCCIONES_ARGPARSE.get(t, t))(uno if n == 1 else varios)
+
+
+def no_es_fichero(ruta):
+    """Por qué una ruta no vale para analizar: no existe, o es una carpeta (antes las dos decían «no existe el fichero»)."""
+    return f"eso es una carpeta: remAny analiza ficheros: {ruta}" if Path(ruta).is_dir() else f"no existe el fichero: {ruta}"
+
 
 MOSTRAR_CAPACIDADES = 3  # cuántas capacidades de capa se enseñan; el resto solo se cuenta
 MOSTRAR_LINEAS = 20  # cuántas líneas de cada sección del análisis dinámico se enseñan; el resto solo se cuenta
@@ -395,7 +427,7 @@ def main():
     ind.add_argument("--sin-red", action="store_true", help="solo las listas locales: no consulta ningún servicio")
     ordenes.add_parser("mcp", help="sirve «identifica», «estatico» y «recomposicion» (la propuesta) a un agente por MCP (stdio); no ejecuta nada")
     maquina = ordenes.add_parser("vm", help="máquina virtual de análisis con VMware Workstation")
-    ordenes_vm = maquina.add_subparsers(dest="orden_vm", required=True)
+    ordenes_vm = maquina.add_subparsers(dest="orden_vm", required=True, metavar="{crear,borrar}")  # el metavar: el error dice qué falta, no «orden_vm»
     crear = ordenes_vm.add_parser("crear", help="monta sola la VM (sin red y con Defender apagado dentro) desde la ISO de evaluación de Windows 11 IoT Enterprise LTSC y guarda su instantánea limpia")
     crear.add_argument("--iso", help="ruta de la ISO (x64); sin ella, se busca en Descargas")
     ordenes_vm.add_parser("borrar", help="apaga y borra la VM (para rehacerla, p. ej. cuando caduquen los 90 días de la evaluación)")
@@ -456,7 +488,7 @@ def main():
     if args.orden == "compara":
         for fichero in (args.original, args.candidata):
             if not Path(fichero).is_file():
-                parser.error(f"no existe el fichero: {fichero}")
+                parser.error(no_es_fichero(fichero))
         clave_candidata = args.clave if args.clave_candidata is None else (args.clave_candidata or None)
         print(f"Ejecutando el original y después la candidata en {'la VM' if args.vm else 'el Espacio aislado'}, cada una desde limpio (unos minutos cada una)...")
         try:
@@ -474,7 +506,7 @@ def main():
         print(c["nota"])
         return
     if not Path(args.fichero).is_file():
-        parser.error(f"no existe el fichero: {args.fichero}")
+        parser.error(no_es_fichero(args.fichero))
     if args.orden == "dinamico":
         if args.motor != "noriben" and not args.vm:
             parser.error("CAPEsolo solo va en la VM de VMware: añade --vm")

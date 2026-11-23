@@ -50,6 +50,16 @@ with tempfile.TemporaryDirectory() as carpeta:
     texto = salida.getvalue()
     assert "\x1b" not in texto and texto.count("\nListas:") == 1, texto
 
+    # 2026-11-23: la terminal en español también en los mensajes de argparse, y una carpeta no es «un fichero que no existe»
+    for orden, esperado in ((["identifica", carpeta], "eso es una carpeta: remAny analiza ficheros"), (["identifica", str(Path(carpeta) / "no-hay.exe")], "no existe el fichero"),
+                            (["compara", "x"], "faltan estos argumentos: candidata"), (["vm"], "faltan estos argumentos: {crear,borrar}"),
+                            (["estatico", "x", "--motor"], "argumentos que no se conocen: --motor")):
+        sys.argv = ["remany", *orden]
+        errores = io.StringIO()
+        with contextlib.redirect_stderr(errores), contextlib.suppress(SystemExit):
+            principal.main()
+        assert esperado in errores.getvalue() and "uso: remany" in errores.getvalue() and "usage" not in errores.getvalue(), (orden, errores.getvalue())
+
 # .bat y .cmd son lo mismo para Windows: Magika da solo «bat» para un fichero batch (medido con argos-prueba.cmd) y un .cmd no puede salir como extensión que engaña
 from remany.identificacion import identificar
 

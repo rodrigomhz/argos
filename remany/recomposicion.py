@@ -409,7 +409,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
                 piezas = [(nombre_entrada, entero)]
             else:
                 raise AbrirNoAplica("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
-                                         "(los instaladores Inno Setup necesitan innoextract, que baja «remany actualiza», y los demás 7-Zip instalado)",
+                                         "(los instaladores Inno Setup necesitan innoextract e innounp, que baja «remany actualiza», y los demás 7-Zip instalado)",
                                     "no se ve ningún ejecutable dentro (o no es un ejecutable, o lo que lleva va comprimido o cifrado)")
     elif suelto:
         # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de remAny (--clave es obligatoria para abrir paquetes).

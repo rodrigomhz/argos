@@ -1338,6 +1338,17 @@
   botonModoAnalizar.addEventListener("click", () => elegirModo("analizar"));
   botonModoRecomponer.addEventListener("click", () => elegirModo("recomponer"));
   $("modo-info").addEventListener("click", () => elegirModo("info"));
+  // Las pestañas con el teclado, como pide el patrón de pestañas de ARIA (2026-11-23): flechas izquierda y derecha (dan la vuelta), Inicio y Fin; la deshabilitada se salta
+  $("modos").addEventListener("keydown", (e) => {
+    const usables = [...$("modos").querySelectorAll('[role="tab"]')].filter((b) => !b.disabled);
+    const actual = usables.indexOf(document.activeElement);
+    const destino = { ArrowRight: actual + 1, ArrowLeft: actual - 1, Home: 0, End: usables.length - 1 }[e.key];
+    if (actual < 0 || destino === undefined) return;
+    e.preventDefault();
+    const pestana = usables[(destino + usables.length) % usables.length];
+    pestana.focus();
+    pestana.click();
+  });
 
   // --- Recomposición (experimental): primero propone y luego escribe solo lo que el usuario confirme. No cambia el veredicto ---
   let recomponeActual = null;

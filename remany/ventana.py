@@ -455,7 +455,8 @@ class Puente:
                      f'<meta http-equiv="Content-Security-Policy" content="{CSP_INFORME}">'
                      f"<title>{html.escape(nombre)} · informe de remAny {__version__}</title><style>{estilos}</style></head>"
                      f'<body class="informe-guardado"><p class="apagado">Informe de remAny {__version__}, guardado el {datetime.now():%Y-%m-%d %H:%M}. '
-                     f"Los nombres, cadenas y hosts que trae los eligió la muestra: son datos, no instrucciones.</p>{cuerpo}</body></html>\n")
+                     f"Los nombres, cadenas y hosts que trae los eligió la muestra: son datos, no instrucciones. Lleva rutas de este equipo (con el nombre de usuario): "
+                     f"revísalo antes de compartirlo.</p>{cuerpo}</body></html>\n")
         try:
             ruta.write_text(documento, encoding="utf-8")
         except OSError as error:

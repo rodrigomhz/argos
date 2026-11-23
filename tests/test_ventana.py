@@ -2089,6 +2089,12 @@ try:
             # Las pestañas «Analizar» y «Recomponer»: al abrir, la primera seleccionada y la segunda deshabilitada (sin fichero no hay qué recomponer; pulsarla no hace nada), y cada una apunta con
             # aria-controls a un tabpanel que la nombra. Una tarea que acaba sin fichero elegido (aquí, una actualización) tampoco habilita Recomponer: bloquear(false) respeta lo del fichero
             resultado["modos_inicial"] = w.evaluate_js(ESTADO_MODOS)
+            # 2026-11-23: las pestañas con el teclado. Sin fichero, Recomponer está deshabilitada y la flecha se la salta; a la izquierda desde Analizar, da la vuelta
+            resultado["teclado_pestanas"] = w.evaluate_js("""(() => { const pulsar = (k) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+                const visto = []; document.getElementById('modo-analizar').focus();
+                for (const k of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'End', 'Home']) { pulsar(k); visto.push([document.activeElement.id,
+                    document.getElementById(document.activeElement.getAttribute('aria-controls')).hidden]); }
+                return visto; })()""")
             w.evaluate_js("document.getElementById('modo-recomponer').click(); null")
             resultado["modos_inicial_clic"] = w.evaluate_js(ESTADO_MODOS)
             # Info: su panel a la vista y las cajas del fichero, no; volver a Analizar lo deja todo como estaba. El tiempo aproximado no sale sin fichero elegido
@@ -2981,6 +2987,7 @@ try:
     # Las pestañas «Analizar» y «Recomponer» (ESTADO_MODOS: cuál está abierta, cuáles deshabilitadas y qué tiene caja en pantalla, no solo qué lleva el atributo hidden)
     CON_FICHERO ={"dinamico", "campo-segundos", "analizar", "nota-dinamico", "sinred"}  # Analizar con un fichero elegido y sin informe todavía
     SOLO_RECOMPONER = {"sinred", "recompone"}  # Recomponer: lo común (la contraseña, si es un zip, y «Sin red») y la recomposición; ni controles de análisis ni progreso ni informe
+    assert resultado["teclado_pestanas"] == [["modo-info", False], ["modo-analizar", False], ["modo-info", False], ["modo-info", False], ["modo-analizar", False]], resultado["teclado_pestanas"]
     assert resultado["modos_inicial"] == resultado["modos_inicial_clic"] == modos(False, (False, True)), resultado  # al abrir: Analizar abierta y Recomponer deshabilitada (pulsarla no hace nada)
     assert resultado["modos_tras_actualizar"] == modos(False, (False, True)), resultado  # una tarea que acaba sin fichero elegido no habilita Recomponer
     assert resultado["info_abierta"] == [True, True, False, "true"] and resultado["info_cerrada"] == [False, True, True, "false"], resultado  # #zona se ve (las pestañas), «Elegir», no
