@@ -73,17 +73,22 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
     # recomposicion: la propuesta (solo lee), con abrir por defecto; si abrir no aplica, la del fichero tal cual y el motivo; y los errores, como error
     propuestas = []
 
-    def falsa_propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None):
-        propuestas.append((ruta, clave, sin_red, abrir, ejecutar))
+    def falsa_propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, clave_contenedor=None):
+        propuestas.append((ruta, clave, sin_red, abrir, ejecutar, clave_contenedor))
         if abrir and ruta == "suelto.exe":
             raise mcp.recomposicion.AbrirNoAplica("largo", "no se ve ningún ejecutable dentro")
         return {"estado": "VERIFICADO", "componentes": [{"nombre": "programa.exe"}]}
 
     with mock.patch.object(mcp.recomposicion, "propuesta", falsa_propuesta):
         r = mcp.responder(mensaje(10, "tools/call", {"name": "recomposicion", "arguments": {"ruta": "dropper.zip", "clave": "infected"}}))
-        assert json.loads(texto(r))["estado"] == "VERIFICADO" and propuestas[-1] == ("dropper.zip", "infected", True, True, None), propuestas
+        assert json.loads(texto(r))["estado"] == "VERIFICADO" and propuestas[-1] == ("dropper.zip", "infected", True, True, None, None), propuestas
         r = mcp.responder(mensaje(11, "tools/call", {"name": "recomposicion", "arguments": {"ruta": "suelto.exe"}}))
-        assert json.loads(texto(r))["abrir_no_aplica"] == "no se ve ningún ejecutable dentro" and propuestas[-1] == ("suelto.exe", None, True, False, None), propuestas
+        assert json.loads(texto(r))["abrir_no_aplica"] == "no se ve ningún ejecutable dentro" and propuestas[-1] == ("suelto.exe", None, True, False, None, None), propuestas
+        # La contraseña de un 7z o RAR cifrado con la suya (2026-11-24): llega a la propuesta; si no es texto, error sin llamarla
+        mcp.responder(mensaje(13, "tools/call", {"name": "recomposicion", "arguments": {"ruta": "f.zip", "clave": "infected", "clave_contenedor": "la del correo"}}))
+        assert propuestas[-1] == ("f.zip", "infected", True, True, None, "la del correo"), propuestas
+        r = mcp.responder(mensaje(14, "tools/call", {"name": "recomposicion", "arguments": {"ruta": "f.zip", "clave_contenedor": 5}}))
+        assert r["result"]["isError"] is True and "clave_contenedor" in texto(r) and len(propuestas) == 4, (r, propuestas)
     with mock.patch.object(mcp.recomposicion, "propuesta", side_effect=mcp.recomposicion.ErrorRecomposicion("contraseña incorrecta")):
         r = mcp.responder(mensaje(12, "tools/call", {"name": "recomposicion", "arguments": {"ruta": "x.zip"}}))
     assert r["result"]["isError"] is True and "contraseña incorrecta" in texto(r)

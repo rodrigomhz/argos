@@ -485,7 +485,7 @@ with tempfile.TemporaryDirectory() as t:
     assert "Recomposición de paquete.zip:" in texto and "  ../escape.bat: quitado (lo quitaste tú)" in texto, texto
     # tras el nombre, entre paréntesis, qué programa es (su bloque de versión: «Python 3.12.x», según el Python del equipo)
     assert re.search(r"  programa\.exe \(Python [\d.]+\): recortado \(512 bytes fuera de la zona de firma \(512 tras la tabla\)\); sin evidencias; verificado", texto), texto
-    assert "Estado: SIN VERIFICAR" in texto and "paquete-recompuesto.zip" in texto and texto.endswith("La reconstrucción no cambia el veredicto del análisis.\n")
+    assert "Estado: SIN VERIFICAR" in texto and "paquete-recompuesto.zip" in texto and texto.endswith("La recomposición no cambia el veredicto del análisis.\n")
     # Repetirla no sobrescribe: la copia nueva lleva un número
     texto, error = orden(str(tmp / "paquete.zip"), "--clave", CLAVE)
     assert error is None and "paquete-recompuesto-2.zip" in texto, (texto, error)
@@ -625,14 +625,41 @@ if instaladores.siete():
         p = recomposicion.propuesta(tmp / "muestra.zip", CLAVE, True, abrir=True)
         doc = next(c for c in p["componentes"] if c["nombre"] == "factura.docm")
         assert doc["decision"] == "desarmado" and doc["nombre_despues"] == "factura.docx", doc
-        # Un 7z cifrado con su propia contraseña (la que manda el atacante en el correo), con la cabecera cifrada o sin cifrar: se dice, no se abre
+        # Un 7z cifrado con su propia contraseña (la que manda el atacante en el correo), con la cabecera cifrada o sin cifrar: sin ella se dice y no se abre
+        # (ContenedorCifrado, para que la ventana la pida); con ella se abre (2026-11-24, con espacios y una eñe); con una mala, «no es esa»
+        BUENA = "la del correo ñ"
         for nombre_7z, cabecera in (("cifrado.7z", "-mhe=on"), ("cifrado-lista.7z", "-mhe=off")):
-            subprocess.run([instaladores.siete(), "a", "-pnoesinfected", cabecera, str(tmp / nombre_7z), str(tmp / "carga" / "programa.exe")], check=True, capture_output=True)
+            subprocess.run([instaladores.siete(), "a", f"-p{BUENA}", cabecera, str(tmp / nombre_7z), str(tmp / "carga" / "programa.exe")], check=True, capture_output=True)
+            cifrado = (tmp / nombre_7z).read_bytes()
+            for clave, dice in ((None, "va cifrado con su propia contraseña"), ("noesesa", "no es esa"), ("infected", "no es esa")):
+                try:
+                    instaladores.abrir_contenedor(cifrado, nombre_7z, clave)
+                    raise AssertionError("tenía que decir que va cifrado")
+                except instaladores.ContenedorCifrado as error:
+                    assert dice in str(error), (nombre_7z, clave, error)
+            tipo, ficheros, bloqueados = instaladores.abrir_contenedor(cifrado, nombre_7z, BUENA)
+            assert tipo == "7z" and [(n, d) for n, d in ficheros] == [("programa.exe", original)] and bloqueados == [], (nombre_7z, tipo, ficheros)
+        # Unas comillas, un carácter de control o una «\» al final no llegan a 7-Zip (la contraseña puede venir del texto de un correo, por el MCP)
+        for mala in ('x" -oC:\\fuera "', "a\nb", "acaba\\", ""):
             try:
-                instaladores.abrir_contenedor((tmp / nombre_7z).read_bytes(), nombre_7z)
-                raise AssertionError("tenía que decir que va cifrado")
+                instaladores.abrir_contenedor(cifrado, "cifrado-lista.7z", mala)
+                raise AssertionError(f"tenía que rechazar {mala!r}")
+            except instaladores.ContenedorCifrado:
+                raise AssertionError(f"{mala!r} no es una contraseña mala: no se tenía que probar") from None
             except instaladores.ErrorInstalador as error:
-                assert "va cifrado con su propia contraseña" in str(error), (nombre_7z, error)
+                assert "no puede ir vacía" in str(error), (mala, error)
+        # Por la recomposición, como llega una muestra (el 7z dentro del zip de siempre): sin la contraseña, ContenedorCifrado; con ella, VERIFICADO
+        crear_zip(tmp / "con-clave.zip", [("cifrado.7z", (tmp / "cifrado.7z").read_bytes())])
+        try:
+            recomposicion.propuesta(tmp / "con-clave.zip", CLAVE, True, abrir=True, solo_verificados=True)
+            raise AssertionError("tenía que pedir la contraseña del contenedor")
+        except recomposicion.ContenedorCifrado as error:
+            assert "va cifrado con su propia contraseña" in str(error), error
+        p = recomposicion.propuesta(tmp / "con-clave.zip", CLAVE, True, abrir=True, solo_verificados=True, clave_contenedor=BUENA)
+        assert p["estado"] == "VERIFICADO" and "contenedor 7z abierto con 7-Zip: 1 fichero" in p["componentes"][0]["motivo"], p
+        r = recomposicion.recomponer(tmp / "con-clave.zip", CLAVE, [], True, abrir=True, solo_verificados=True, clave_contenedor=BUENA)
+        assert r["estado"] == "VERIFICADO" and len(r["salidas"]) == 2, r
+        assert BUENA not in Path(r["salidas"][1]).read_text(encoding="utf-8")  # la contraseña no va al manifiesto
     # Un MSI (un fichero compuesto de OLE, no un ejecutable): con un MSI pequeño de los que Windows guarda al instalar (aquí no se sabe escribir uno), 7-Zip saca
     # lo que instala, cabinet incluido, y el tipo dice MSI; un documento antiguo (otro fichero compuesto) no pasa por MSI
     pequenos = sorted((p for p in Path(os.environ.get("SystemRoot", r"C:\Windows"), "Installer").glob("*.msi") if p.stat().st_size < 30_000_000), key=lambda p: p.stat().st_size)

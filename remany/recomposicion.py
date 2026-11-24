@@ -19,7 +19,7 @@ import pyzipper
 from remany import analisis, documentos, estatico, herramientas, incrustados, instaladores, listas, pdf, veredicto
 
 SEGURIDAD = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
-NOTA = "la reconstrucción no cambia el veredicto del análisis"
+NOTA = "la recomposición no cambia el veredicto del análisis"
 # El motivo de lo que quita --solo-verificados (en la ventana, «Solo lo verificado»): sin malware a la vista, pero sin la firma de su fabricante que lo garantice
 SIN_VERIFICAR_FUERA = "no está verificado por la firma de su fabricante: fuera por --solo-verificados («Solo lo verificado»)"
 # Sin red, lo verificado no se contrasta por su huella: medido el 2026-11-17 con evaluar_recomposicion.py, un Amadey firmado con un certificado válido
@@ -49,6 +49,11 @@ class AbrirNoAplica(ErrorRecomposicion):
     def __init__(self, mensaje, corto):
         super().__init__(mensaje)
         self.corto = corto
+
+
+class ContenedorCifrado(ErrorRecomposicion):
+    """El contenedor (un 7z o RAR) va cifrado con su propia contraseña y no se dio, o no es esa: la ventana la pide con un campo; la terminal, con
+    --clave-contenedor."""
 
 
 def _limpia(zona):
@@ -346,8 +351,9 @@ def _soltados(ruta, clave, ejecutar, avisar=None, datos=b""):
     return piezas, nota, rutas
 
 
-def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, ejecutar=None):
-    """El informe de recomposición de una entrada, sin escribir nada. avisar({"fase": ...}), si se da, cuenta el progreso. abrir y solo_verificados: ver recomponer."""
+def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, ejecutar=None, clave_contenedor=None):
+    """El informe de recomposición de una entrada, sin escribir nada. avisar({"fase": ...}), si se da, cuenta el progreso. abrir, solo_verificados y
+    clave_contenedor: ver recomponer."""
     ruta = Path(ruta).absolute()  # para que las rutas que se imprimen y van al manifiesto no dependan de la carpeta de trabajo
     suelto = clave is None and not abrir
     nota_envoltorio, rutas_soltados = "", {}
@@ -367,7 +373,9 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
         # Un contenedor (ISO, IMG, 7z, RAR...: no es un ejecutable) se abre entero con 7-Zip y cada fichero de dentro se recompone por separado (ejecutables,
         # documentos, accesos directos); el contenedor, el envoltorio, no se conserva
         try:
-            contenedor = instaladores.abrir_contenedor(entero, nombre_entrada) if not ejecutar else None
+            contenedor = instaladores.abrir_contenedor(entero, nombre_entrada, clave_contenedor) if not ejecutar else None
+        except instaladores.ContenedorCifrado as error:
+            raise ContenedorCifrado(str(error)) from None
         except instaladores.ErrorInstalador as error:
             raise ErrorRecomposicion(str(error)) from None
         if contenedor and contenedor[1]:
@@ -486,11 +494,12 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
     return resultado
 
 
-def propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False):
+def propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None):
     """El informe de recomposición de una entrada sin escribir nada: qué componentes propone quitar y en qué estado quedaría. ErrorRecomposicion si no se puede.
     solo_verificados: como en recomponer; lo que esa opción quitará sale ya como quitado, para que la propuesta diga lo mismo que luego se escribe (la ventana
     proponía «se arregla sin perder nada» con un PDF y al escribir lo quitaba entero, 2026-11-23)."""
-    resultado = _medir(ruta, clave, [], sin_red, avisar, abrir=abrir or bool(ejecutar), solo_verificados=solo_verificados, ejecutar=ejecutar)
+    resultado = _medir(ruta, clave, [], sin_red, avisar, abrir=abrir or bool(ejecutar), solo_verificados=solo_verificados, ejecutar=ejecutar,
+                       clave_contenedor=clave_contenedor)
     propuestos = set(resultado["propuesta"])
     if propuestos:
         for ficha in resultado["componentes"]:
@@ -503,7 +512,7 @@ def propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, sol
     return resultado
 
 
-def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None):
+def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None, clave_contenedor=None):
     """Recompone un fichero (o un zip, con su clave): recorta la zona de firma de los PE, quita las macros de los documentos de Office y quita los componentes
     que se nombren en `quitar`.
 
@@ -511,10 +520,11 @@ def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_veri
     solo_verificados: de lo que quedaría, se va también todo lo que no esté verificado por la firma de su fabricante.
     carpeta: dónde se escribe la copia y su manifiesto (None: junto a la entrada; la ventana propone el Escritorio).
     ejecutar: rama B, «sandbox» o «vm»: además de abrirlo, se ejecuta en esa máquina aislada y lo que suelte se mide como una pieza más (implica abrir).
+    clave_contenedor: con abrir, la contraseña de un 7z o RAR cifrado con la suya propia (la que manda el atacante aparte); no va al manifiesto.
     Devuelve un dict con todo para imprimir y para el manifiesto (es también el contenido del .json). ErrorRecomposicion si no se puede.
     avisar({"fase": ...}), si se da, cuenta el progreso; herramientas.cortar() (cerrar la ventana) para antes de escribir.
     """
-    resultado = _medir(ruta, clave, quitar, sin_red, avisar, abrir or bool(ejecutar), solo_verificados, ejecutar)
+    resultado = _medir(ruta, clave, quitar, sin_red, avisar, abrir or bool(ejecutar), solo_verificados, ejecutar, clave_contenedor)
     finales = resultado.pop("_finales")
     if resultado["estado"] in ("VERIFICADO", "SIN VERIFICAR"):
         if herramientas.cortado():

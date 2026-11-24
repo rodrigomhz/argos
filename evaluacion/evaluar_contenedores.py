@@ -30,6 +30,9 @@ def evaluar(zip_muestra, tipo):
         except recomposicion.AbrirNoAplica as error:
             fila.update(estado="NO SE ABRE", detalle=error.corto, resultado="no lo abre 7-Zip")
             return fila
+        except recomposicion.ContenedorCifrado as error:  # con su propia contraseña: la ventana la pediría (--clave-contenedor); el banco no la tiene
+            fila.update(estado="CIFRADO", detalle=str(error)[:300], resultado="falta su contraseña")
+            return fila
         except recomposicion.ErrorRecomposicion as error:
             fila.update(estado="ERROR", detalle=str(error)[:300], resultado="error")
             return fila

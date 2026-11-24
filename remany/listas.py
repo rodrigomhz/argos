@@ -4,6 +4,7 @@ import mmap
 import re
 import json
 import struct
+import threading
 import zipfile
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -40,6 +41,9 @@ def fnv1_64(dato):
     return h
 
 
+_CERROJO_MALWAREBAZAAR = threading.Lock()
+
+
 @functools.lru_cache(maxsize=1)
 def _huellas_malwarebazaar(ruta, _cambio):
     """(bloque con las huellas en binario, 32 bytes cada una y ordenadas, fecha de la lista). Se lee una vez por versión del fichero (_cambio: su mtime).
@@ -68,7 +72,8 @@ def en_malwarebazaar(sha256):
     ruta = CARPETA / MALWAREBAZAAR
     if not ruta.is_file():
         return None
-    bloque, fecha = _huellas_malwarebazaar(str(ruta), ruta.stat().st_mtime_ns)
+    with _CERROJO_MALWAREBAZAAR:  # la ventana la lee en segundo plano al abrirse (ventana.precalentar): un análisis que llegue a la vez la espera, no la repite
+        bloque, fecha = _huellas_malwarebazaar(str(ruta), ruta.stat().st_mtime_ns)
     try:
         buscada = bytes.fromhex(sha256)
     except ValueError:

@@ -544,12 +544,14 @@ class Puente:
         self._hilo.start()
         return {"ok": True}
 
-    def recomponer(self, clave="", sin_red=False, quitar=None, abrir=False, solo_verificados=False, ejecutar=False):
+    def recomponer(self, clave="", sin_red=False, quitar=None, abrir=False, solo_verificados=False, ejecutar=False, clave_contenedor=""):
         """Propone (quitar=None) o escribe (quitar=[nombres]) una copia recompuesta, en un hilo aparte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}.
         abrir y solo_verificados: los de «remany recompone --abrir --solo-verificados» (casillas de la pestaña). ejecutar: rama B, --ejecutar en la máquina
-        aislada que elige elegir_maquina() (la del análisis dinámico)."""
+        aislada que elige elegir_maquina() (la del análisis dinámico). clave_contenedor: la de un 7z o RAR cifrado con la suya (el campo que sale al pedirla)."""
         if not isinstance(clave, str) or len(clave) > LIMITE_CLAVE:
             return rechazo(f"La contraseña tiene que ser un texto de {LIMITE_CLAVE} caracteres como máximo")
+        if not isinstance(clave_contenedor, str) or len(clave_contenedor) > LIMITE_CLAVE:
+            return rechazo(f"La contraseña del contenedor tiene que ser un texto de {LIMITE_CLAVE} caracteres como máximo")
         if not isinstance(sin_red, bool):
             return rechazo("El interruptor «Sin red» no es válido")
         if not isinstance(abrir, bool) or not isinstance(solo_verificados, bool) or not isinstance(ejecutar, bool):
@@ -566,7 +568,8 @@ class Puente:
                 return rechazo("No hay ningún fichero elegido")
             self._ocupado = True
             ruta = self._elegido
-        self._hilo = threading.Thread(target=self._hacer_recomposicion, args=(ruta, clave or None, sin_red, quitar, abrir, solo_verificados, ejecutar), daemon=True)
+        self._hilo = threading.Thread(target=self._hacer_recomposicion, args=(ruta, clave or None, sin_red, quitar, abrir, solo_verificados, ejecutar,
+                                                                            clave_contenedor or None), daemon=True)
         self._hilo.start()
         return {"ok": True}
 
@@ -903,7 +906,7 @@ class Puente:
     def _aviso_actualiza(self, evento):
         self._enviar({"tipo": "actualiza", **evento})
 
-    def _hacer_recomposicion(self, ruta, clave, sin_red, quitar, abrir=False, solo_verificados=False, ejecutar=False):
+    def _hacer_recomposicion(self, ruta, clave, sin_red, quitar, abrir=False, solo_verificados=False, ejecutar=False, clave_contenedor=None):
         """El hilo de la recomposición: propone (quitar None) o escribe (lista), sin bloquear la ventana."""
         try:
             self._enviar({"tipo": "recompone", "fase": "inicio", "propuesta": quitar is None})
@@ -915,9 +918,10 @@ class Puente:
 
             def hacer(abrir, maquina=maquina):
                 if quitar is None:
-                    return recomposicion.propuesta(ruta, clave, sin_red, abrir=abrir, ejecutar=maquina, avisar=self._aviso_recompone, solo_verificados=solo_verificados)
+                    return recomposicion.propuesta(ruta, clave, sin_red, abrir=abrir, ejecutar=maquina, avisar=self._aviso_recompone, solo_verificados=solo_verificados,
+                                                   clave_contenedor=clave_contenedor)
                 return recomposicion.recomponer(ruta, clave, quitar, sin_red, avisar=self._aviso_recompone, abrir=abrir, solo_verificados=solo_verificados,
-                                                carpeta=self._destino, ejecutar=maquina)
+                                                carpeta=self._destino, ejecutar=maquina, clave_contenedor=clave_contenedor)
 
             # «Abrir el paquete» va marcada por defecto (sin ella, de un binder no sale nada, y en la demo de Calvo nadie la marcó): si con esta entrada no
             # tiene sentido (un zip con varios ficheros, algo sin ejecutables dentro), se recompone tal cual y la página lo dice; los demás errores salen como siempre
@@ -932,6 +936,8 @@ class Puente:
                     self._ultima_salida = resultado["salidas"][0]
                 resultado = {**resultado, "carpeta": str(self._destino)}
             final = {"tipo": "recompone", "fase": "fin", "resultado": resultado}
+        except recomposicion.ContenedorCifrado as error:  # la página enseña el campo de la contraseña del contenedor, sin cuadro de error
+            final = {"tipo": "recompone", "fase": "error", "texto": str(error), "pide_clave": True}
         except recomposicion.ErrorRecomposicion as error:  # texto para el usuario
             final = {"tipo": "recompone", "fase": "error", "texto": str(error)}
         except Exception:  # la traza al registro; a la página, un error genérico
@@ -957,13 +963,19 @@ def pagina():
 
 
 def precalentar():
-    """Carga EMBER2024 (ember.precargar) mientras se elige el fichero, para que el primer análisis no lo pague: el mismo import y la misma caché, así que
-    ningún resultado cambia. Las reglas YARA no: compilarlas bloquea a Python entero ~4 s (medido el 2026-11-04) y la ventana no respondería a un clic.
+    """Carga EMBER2024 (ember.precargar) y la lista de huellas de MalwareBazaar mientras se elige el fichero, para que el primer análisis (o la primera
+    propuesta de Recomponer) no lo pague: el mismo import y las mismas cachés, así que ningún resultado cambia. Medido el 2026-11-24 con la demo: la primera
+    propuesta, 26,9 s en frío; la lista son 3 a 7 s de eso (un bucle de Python, que suelta el GIL cada pocos ms: la ventana sigue respondiendo). Las reglas
+    YARA no: compilarlas bloquea a Python entero ~4 s (medido el 2026-11-04) y la ventana no respondería a un clic.
     Un fallo aquí solo se registra: el análisis lo dirá como siempre."""
     try:
         ember.precargar()
     except Exception:
         registro.exception("no se pudo adelantar la carga de EMBER2024")
+    try:
+        listas.en_malwarebazaar("0" * 64)
+    except Exception:
+        registro.exception("no se pudo adelantar la lista de MalwareBazaar")
 
 
 def main(func=None, **opciones):

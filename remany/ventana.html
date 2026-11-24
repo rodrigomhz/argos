@@ -256,7 +256,7 @@
   .nombre-pieza { font-size: 0.85em; color: var(--apagado, #777); word-break: break-all; }
   .se-queda-propuesta::before { content: "✓ "; color: #2e8540; font-weight: bold; }
   #recompone-resultado { margin-top: 6px; }
-  .recompone-destino { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .recompone-destino, .recompone-clave { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
   .recompone-piezas { margin: 4px 0; padding: 0; list-style: none; }
   .recompone-piezas li { margin: 3px 0; overflow-wrap: anywhere; }
   .recompone-piezas .marca { display: inline-block; width: 1.4em; font-weight: 700; }
@@ -641,17 +641,20 @@
         <label class="casilla"><input id="recompone-verificados" type="checkbox" checked><span>Solo lo verificado: quitar también todo lo que no esté firmado por su fabricante</span></label>
         <label class="casilla"><input id="recompone-ejecutar" type="checkbox"><span>Ejecutarlo en la máquina aislada (rama B): para lo que no se puede abrir; recoge lo que suelte o instale. Tarda unos minutos</span></label>
         </div>
+        <p id="recompone-clave-caja" class="recompone-clave" hidden><label for="recompone-clave">Contraseña del 7z o RAR:</label>
+          <input id="recompone-clave" type="password" maxlength="256" autocomplete="off" spellcheck="false">
+          <span class="apagado">la suya propia, la que suele venir aparte en el correo (no es la del zip de la muestra)</span></p>
         <p id="recompone-documento" class="nota" hidden>Es un documento: remAny lo desarma (le quita lo que se ejecuta solo: macros, objetos incrustados, JavaScript, campos DDE, enlaces que se abren solos) y se queda con todo lo demás. Aquí no hay opciones: un documento no es un paquete que abrir, no lleva la firma de su fabricante y la máquina aislada no tiene Office.</p>
         <p class="recompone-destino">Guardar en: <span id="recompone-destino" class="huella">el Escritorio</span>
           <button id="recompone-cambiar" type="button">Cambiar…</button></p>
         <p id="recompone-estado" role="status"></p>
         <div id="recompone-lista"></div>
+        <div id="recompone-resultado" hidden></div>
         <div class="botones">
           <button id="recompone-propuesta" type="button">Proponer…</button>
           <button id="recompone-confirmar" class="principal" type="button" hidden>Escribir la copia</button>
         </div>
         <p id="recompone-progreso" class="apagado" hidden></p>
-        <div id="recompone-resultado" hidden></div>
       </fieldset>
       <!-- Info: primero lo que necesita quien no es analista (cómo se usa, qué significa el veredicto, recomponer, preguntas); lo técnico, plegado debajo. Texto fijo -->
       <div id="info" role="tabpanel" aria-labelledby="modo-info" hidden>
@@ -748,7 +751,7 @@
               <legend>Recomponer</legend>
               <ul>
                 <li><strong>Qué hace</strong>: saca de un fichero lo que no es malware y escribe una copia sin lo demás. Sirve para instaladores, «binders» e imágenes de disco que esconden un programa legítimo, y para documentos: a un Word, Excel o PowerPoint (también de los antiguos) le quita las macros (también las de Excel 4.0), le vacía los objetos, desactiva los campos DDE, las fórmulas que arrancan un programa o van a la red y las acciones que lanzan programas y desvía lo que se carga solo; a un PDF le desactiva el JavaScript, las acciones y los enlaces. A un documento no le quita nada más: sigue entero. De un malware puro no hay nada que salvar.</li>
-                <li><strong>«Abrir el paquete»</strong>: busca dentro los programas que lleva un ejecutable (a la vista, en base64, cifrados o en un instalador NSIS, Inno Setup, MSI, 7z o RAR) y abre las ISO, IMG, 7z y RAR enteras: cada fichero de dentro se recompone por separado. El envoltorio nunca se conserva. Con un documento no aplica.</li>
+                <li><strong>«Abrir el paquete»</strong>: busca dentro los programas que lleva un ejecutable (a la vista, en base64, cifrados o en un instalador NSIS, Inno Setup, MSI, 7z o RAR) y abre las ISO, IMG, 7z y RAR enteras: cada fichero de dentro se recompone por separado. Si el 7z o el RAR va cifrado con su propia contraseña (la que el atacante manda aparte, en el correo), remAny te la pide. El envoltorio nunca se conserva. Con un documento no aplica.</li>
                 <li><strong>«Solo lo verificado»</strong>: se queda solo con lo que firmó su fabricante, idéntico byte a byte. Verificado quiere decir íntegro, no seguro: un malware firmado con un certificado robado lo paran las consultas en línea, no la firma. Con un documento no aplica: no lleva esa firma.</li>
                 <li><strong>Dónde queda</strong>: en el Escritorio, o en la carpeta que elijas con «Cambiar…»; al lado, un .json con lo que se quitó y por qué. Si ya había una copia, la nueva lleva un número y la de antes no se toca. No cambia el veredicto del análisis.</li>
               </ul>
@@ -856,9 +859,9 @@
   const recomponeProgreso = $("recompone-progreso"), recomponeResultado = $("recompone-resultado");
   $("clave-infected").addEventListener("click", () => { clave.value = "infected"; clave.dispatchEvent(new Event("input")); });
   const recomponeAbrir = $("recompone-abrir"), recomponeVerificados = $("recompone-verificados"), recomponeEjecutar = $("recompone-ejecutar");
-  const recomponeDestino = $("recompone-destino"), botonRecomponeCambiar = $("recompone-cambiar");
+  const recomponeDestino = $("recompone-destino"), botonRecomponeCambiar = $("recompone-cambiar"), recomponeClave = $("recompone-clave");
   const botonModoAnalizar = $("modo-analizar"), botonModoRecomponer = $("modo-recomponer"), opcionesAnalisis = $("opciones-analisis"), panelAnalizar = $("panel-analizar");
-  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, $("historial-boton"), clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, recomponeEjecutar, botonRecomponeCambiar, $("clave-infected")];
+  const CONTROLES = [botonElegir, botonAnalizar, botonActualizar, $("historial-boton"), clave, sinRed, sinCircl, ejecutarDin, segundos, $("motor-din"), botonRecomponePropuesta, botonRecomponeConfirmar, recomponeAbrir, recomponeVerificados, recomponeEjecutar, botonRecomponeCambiar, recomponeClave, $("clave-infected")];
   const pestanas = $("pestanas"), paneles = $("paneles");
   // El mismo valor que estatico.ENTROPIA_ALTA: una sección por encima parece comprimida o cifrada (test_ventana.py comprueba que coinciden)
   const ENTROPIA_ALTA = 7;
@@ -1375,7 +1378,7 @@
     botonRecomponePropuesta.classList.add("principal");
     botonRecomponePropuesta.hidden = false;
     botonRecomponeConfirmar.hidden = true;
-    recomponeProgreso.hidden = true;
+    pararRecompone();
     recomponeProgreso.textContent = "";
     recomponeResultado.hidden = true;
     recomponeResultado.replaceChildren();
@@ -1384,7 +1387,7 @@
 
   // Lo que pasaría al escribir la copia, en una frase (la propuesta)
   const SI_ESCRIBES = {
-    VERIFICADO: "Si escribes la copia, lo que queda es idéntico a lo que firmó su fabricante (íntegro no quiere decir seguro).",
+    VERIFICADO: "Si escribes la copia, lo que queda es idéntico a lo que firmó su fabricante.",
     "SIN VERIFICAR": "Si escribes la copia, tendrás una sin lo marcado y con lo activo desactivado, pero sin una firma que la garantice (va en un zip cifrado).",
     "SIN CAMBIOS": "No hay nada que quitar ni que arreglar: no hace falta copia.",
     "NO RECUPERABLE": "No quedaría nada que guardar.",
@@ -1418,9 +1421,10 @@
     const sinDesarmar = resultado.estado === "SIN CAMBIOS" && (resultado.no_escrito || "").startsWith("remAny no sabe desarmar");
     const yaDicho = resultado.estado === "SIN CAMBIOS" || resultado.estado === "NO RECUPERABLE";  // su no_escrito repite lo de SI_ESCRIBES
     recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}. ${sinDesarmar ? `${resultado.no_escrito}.` : SI_ESCRIBES[resultado.estado] || ""}`
-      + (resultado.no_escrito && !yaDicho ? ` (${resultado.no_escrito})` : "")
-      + (resultado.aviso ? ` Aviso: ${resultado.aviso.replace("repite sin --sin-red", "desmarca «Sin red» y repite")}` : "") + (resultado.sin_abrir ? ` ${resultado.sin_abrir}` : "");
-    recomponeLista.replaceChildren();
+      + (resultado.no_escrito && !yaDicho ? ` (${resultado.no_escrito})` : "");
+    // Lo que matiza la propuesta, cada cosa en su párrafo y antes de la lista: que «Abrir el paquete» no aplicaba y el aviso de «Sin red»
+    recomponeLista.replaceChildren(...[resultado.sin_abrir, resultado.aviso && `Aviso: ${resultado.aviso.replace("repite sin --sin-red", "desmarca «Sin red» y repite")}`]
+      .filter(Boolean).map((texto) => el("p", "nota", texto)));
     const propuesta = new Set(resultado.propuesta || []);
     // Primero lo bueno: lo que se queda, verificado por su fabricante (lo que el usuario quería salvar)
     const verificados = resultado.componentes.filter((c) => c.verificado);
@@ -1542,43 +1546,75 @@
     recomponeResultado.scrollIntoView({ block: "start", behavior: "smooth" });
   }
 
+  // El progreso de la recomposición, con el tiempo desde que se pulsó el botón: la rama B tarda minutos, y sin un reloj que avance parecía colgada
+  let recomponeDesde = 0, recomponeFase = "", recomponeReloj = null;
+  function pintarFaseRecompone() {
+    recomponeProgreso.textContent = `${recomponeFase} — ${cronometro(recomponeDesde)}`;
+  }
+  function faseRecompone(texto) {
+    recomponeFase = texto;
+    recomponeProgreso.hidden = false;
+    pintarFaseRecompone();
+    if (!recomponeReloj) recomponeReloj = setInterval(pintarFaseRecompone, 1000);
+  }
+  function pararRecompone() {
+    clearInterval(recomponeReloj);
+    recomponeReloj = null;
+    recomponeProgreso.hidden = true;
+  }
+
+  // Un 7z o RAR cifrado con su propia contraseña (la que manda el atacante aparte, en el correo): Python lo dice (pide_clave) y aquí sale el campo, sin cuadro de
+  // error; con la contraseña escrita se vuelve a proponer (o Intro en el campo). Si no era esa, Python lo vuelve a decir igual
+  function pedirClaveContenedor(texto) {
+    $("recompone-clave-caja").hidden = false;
+    recomponeEstado.textContent = limpiar(`${texto.charAt(0).toUpperCase()}${texto.slice(1)}. Escribe su contraseña y vuelve a proponer.`);
+    botonRecomponePropuesta.hidden = false;
+    botonRecomponePropuesta.textContent = "Proponer…";
+    botonRecomponePropuesta.classList.add("principal");
+    recomponeClave.focus();
+    recomponeClave.select();
+  }
+  recomponeClave.addEventListener("keydown", (e) => { if (e.key === "Enter" && !botonRecomponePropuesta.disabled) botonRecomponePropuesta.click(); });
+
   function recomponeRecibido(m) {
     switch (m.fase) {
       case "inicio":
         recomponeEsPropuesta = m.propuesta === true;
-        recomponeProgreso.hidden = false;
-        recomponeProgreso.textContent = recomponeEsPropuesta ? "Calculando la propuesta…" : "Recomponiendo…";
+        faseRecompone(recomponeEsPropuesta ? "Calculando la propuesta…" : "Recomponiendo…");
         break;
       case "midiendo":
-        recomponeProgreso.hidden = false;
-        recomponeProgreso.textContent = `Midiendo ${m.componentes} ${m.componentes === 1 ? "componente" : "componentes"}…`;
+        faseRecompone(`Midiendo ${m.componentes} ${m.componentes === 1 ? "componente" : "componentes"}…`);
         break;
       case "medido":
-        recomponeProgreso.textContent = "Medición terminada.";
+        faseRecompone("Medición terminada");
         break;
       case "escribiendo":
-        recomponeProgreso.hidden = false;
-        recomponeProgreso.textContent = "Escribiendo la copia…";
+        faseRecompone("Escribiendo la copia…");
         break;
       default:  // rama B: «ejecutando en la VM: arrancando», «…: ejecutando», «…: apagando»
         if (typeof m.fase === "string" && m.fase.startsWith("ejecutando en ")) {
-          recomponeProgreso.hidden = false;
-          recomponeProgreso.textContent = `${m.fase.charAt(0).toUpperCase()}${m.fase.slice(1)}… (la muestra corre aislada; tarda unos minutos)`;
+          faseRecompone(`${m.fase.charAt(0).toUpperCase()}${m.fase.slice(1)}… (la muestra corre aislada; tarda unos minutos)`);
         }
         break;
       case "fin":
+        pararRecompone();
         bloquear(false);
         document.body.classList.remove("ocupado");
         if (recomponeEsPropuesta) pintarPropuesta(m.resultado);
         else pintarResultado(m.resultado);
         break;
       case "error":
+        pararRecompone();
         bloquear(false);
         document.body.classList.remove("ocupado");
-        recomponeProgreso.hidden = true;
-        recomponeEstado.textContent = "";
-        estadoBarra.textContent = "Recomposición interrumpida";
-        mostrarAviso("error", m.texto);
+        if (m.pide_clave === true) {
+          estadoBarra.textContent = "Falta la contraseña del contenedor";
+          pedirClaveContenedor(m.texto);
+        } else {
+          estadoBarra.textContent = "Recomposición interrumpida";
+          recomponeEstado.textContent = "";
+          mostrarAviso("error", m.texto);
+        }
         break;
     }
     return null;
@@ -2117,6 +2153,8 @@
         actualizarNotaDin();  // lo que se explica del dinámico depende de si es un zip
         vaciarInforme("Pulsa «Analizar» para ver el informe de este fichero.");
         reiniciarRecompone();  // y se queda en la pestaña en que estaba: reiniciar no la cambia
+        $("recompone-clave-caja").hidden = true;  // la contraseña de un contenedor es la de ese fichero: con otro, se vuelve a pedir si hace falta
+        recomponeClave.value = "";
         $("avance").hidden = true;  // el «Análisis terminado» del fichero anterior (elegir no es posible durante un análisis: Python lo rechaza)
         estadoBarra.textContent = "Listo";
         ocultarAviso();
@@ -2287,15 +2325,15 @@
     recomponeLista.replaceChildren();
     botonRecomponeConfirmar.hidden = true;
     recomponeEstado.textContent = "Calculando la propuesta…";
-    recomponeProgreso.hidden = false;
-    recomponeProgreso.textContent = "Analizando los componentes…";
+    recomponeDesde = Date.now();
+    faseRecompone("Analizando los componentes…");
     bloquear(true);
     document.body.classList.add("ocupado");
-    const r = await llamar("recomponer", clave.value, sinRed.checked, null, recomponeAbrir.checked, recomponeVerificados.checked, recomponeEjecutar.checked);
+    const r = await llamar("recomponer", clave.value, sinRed.checked, null, recomponeAbrir.checked, recomponeVerificados.checked, recomponeEjecutar.checked, recomponeClave.value);
     if (!r || !r.ok) {
       bloquear(false);
       document.body.classList.remove("ocupado");
-      recomponeProgreso.hidden = true;
+      pararRecompone();
       recomponeEstado.textContent = "";
       mostrarAviso("rechazado", (r && r.motivo) || "No se pudo preparar la recomposición");
     }
@@ -2311,15 +2349,15 @@
     const quitar = [...recomponeLista.querySelectorAll("input[type=checkbox]:checked")].map((i) => i.value);
     bloquear(true);
     document.body.classList.add("ocupado");
-    recomponeProgreso.hidden = false;
-    recomponeProgreso.textContent = "Recomponiendo…";
+    recomponeDesde = Date.now();
+    faseRecompone("Recomponiendo…");
     recomponeEstado.textContent = "Recomponiendo…";
     botonRecomponeConfirmar.hidden = true;
-    const r = await llamar("recomponer", clave.value, sinRed.checked, quitar, recomponeAbrir.checked, recomponeVerificados.checked, recomponeEjecutar.checked);
+    const r = await llamar("recomponer", clave.value, sinRed.checked, quitar, recomponeAbrir.checked, recomponeVerificados.checked, recomponeEjecutar.checked, recomponeClave.value);
     if (!r || !r.ok) {
       bloquear(false);
       document.body.classList.remove("ocupado");
-      recomponeProgreso.hidden = true;
+      pararRecompone();
       recomponeEstado.textContent = "";
       botonRecomponeConfirmar.hidden = false;
       mostrarAviso("rechazado", (r && r.motivo) || "No se pudo recomponer");

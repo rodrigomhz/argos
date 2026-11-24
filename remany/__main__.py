@@ -390,7 +390,7 @@ def mostrar_recomposicion(resultado):
             decir(f"  {salida}")
     else:
         decir(f"No se ha escrito nada: {resultado['no_escrito']}")
-    decir("La reconstrucción no cambia el veredicto del análisis.")
+    decir("La recomposición no cambia el veredicto del análisis.")
 
 
 def main():
@@ -447,6 +447,9 @@ def main():
                            help="el fichero (o, con --clave, el único fichero de un zip, que se abre en memoria) es un paquete: de un ejecutable, recompone por separado los "
                                 "ejecutables que lleva dentro (a la vista, en base64, cifrados o los que instala); de un contenedor (ISO, IMG, 7z, RAR, cabinet), todos "
                                 "sus ficheros. Él mismo, el envoltorio, no se conserva")
+    recompone.add_argument("--clave-contenedor", metavar="CLAVE",
+                           help="con --abrir, la contraseña de un 7z o RAR que va cifrado con la suya propia (la que manda el atacante aparte, en el correo; "
+                                "no es la de --clave)")
     recompone.add_argument("--solo-verificados", action="store_true",
                            help="de lo que quedaría, quita también todo lo que no esté verificado por la firma de su fabricante")
     recompone.add_argument("--ejecutar", choices=("sandbox", "vm"),
@@ -541,9 +544,13 @@ def main():
         avisar()
 
     if args.orden == "recompone":
+        if args.clave_contenedor is not None and not args.abrir:
+            sys.exit("error: --clave-contenedor va con --abrir: sin abrirlo, el contenedor se trata como un fichero")
         try:
             mostrar_recomposicion(recomposicion.recomponer(args.fichero, args.clave, args.quitar, args.sin_red, abrir=args.abrir, solo_verificados=args.solo_verificados,
-                                                             carpeta=args.salida, ejecutar=args.ejecutar))
+                                                             carpeta=args.salida, ejecutar=args.ejecutar, clave_contenedor=args.clave_contenedor))
+        except recomposicion.ContenedorCifrado as error:
+            sys.exit(f"error: {visible(str(error))} (la contraseña del contenedor se da con --clave-contenedor)")
         except recomposicion.ErrorRecomposicion as error:
             sys.exit(f"error: {visible(str(error))}")  # el mensaje puede citar nombres del zip
         return

@@ -50,6 +50,8 @@ HERRAMIENTAS = (
                 "clave": {"type": "string", "description": "Contraseña del zip; vacía si no está cifrado."},
                 "sin_red": {"type": "boolean", "default": True, "description": "No consultar CIRCL, MalwareBazaar ni VirusTotal."},
                 "abrir": {"type": "boolean", "default": True, "description": "Tratar el ejecutable como el paquete de los ejecutables que lleva dentro."},
+                "clave_contenedor": {"type": "string", "description": "Con «abrir», la contraseña de un 7z o RAR cifrado con la suya propia (la que manda el "
+                                                                      "atacante aparte, en el correo; no la del zip). Vacía si no la hay."},
             },
             "required": ["ruta"],
         },
@@ -159,11 +161,11 @@ def _analizar(argumentos, secciones, partes=None):
 
 def _recomposicion(argumentos):
     """La propuesta de recomposición, sin escribir nada; la ejecución en una máquina aislada (--ejecutar) no se ofrece aquí: lanzar la muestra lo pide el usuario."""
-    ruta, clave = _ruta(argumentos), argumentos.get("clave") or None
-    if clave is not None and not isinstance(clave, str):
-        raise ValueError("«clave» debe ser texto")
+    ruta, clave, clave_contenedor = _ruta(argumentos), argumentos.get("clave") or None, argumentos.get("clave_contenedor") or None
+    if clave is not None and not isinstance(clave, str) or clave_contenedor is not None and not isinstance(clave_contenedor, str):
+        raise ValueError("«clave» y «clave_contenedor» deben ser texto")
     try:
-        return recomposicion.propuesta(ruta, clave, bool(argumentos.get("sin_red", True)), abrir=bool(argumentos.get("abrir", True)))
+        return recomposicion.propuesta(ruta, clave, bool(argumentos.get("sin_red", True)), abrir=bool(argumentos.get("abrir", True)), clave_contenedor=clave_contenedor)
     except recomposicion.AbrirNoAplica as error:  # no hay nada dentro que abrir: la propuesta del fichero tal cual
         resultado = recomposicion.propuesta(ruta, clave, bool(argumentos.get("sin_red", True)))
         return {**resultado, "abrir_no_aplica": error.corto}

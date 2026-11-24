@@ -1090,7 +1090,7 @@ try:
         dentro_u.set()
         assert seguir_u.wait(20)
 
-    def propuesta_u(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False):
+    def propuesta_u(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None):
         dentro_u.set()
         assert seguir_u.wait(20)
         return {"estado": "SIN CAMBIOS", "componentes": [], "propuesta": [], "salidas": [], "no_escrito": None, "nota": "x"}
@@ -1694,7 +1694,7 @@ try:
     p6 = ventana.Puente(w6)
     p6._elegido = otro
     for args in (("x" * 257, False, None), ("", "si", None), ("", False, "no"), ("", False, ["a", 5]), ("", False, ["a"] * 201), ("", False, [""]),
-                 ("", False, None, "si"), ("", False, None, False, 1)):
+                 ("", False, None, "si"), ("", False, None, False, 1), ("", False, None, True, True, False, 5), ("", False, None, True, True, False, "x" * 257)):
         r = p6.recomponer(*args)
         assert r["ok"] is False and p6._hilo is None and not p6._ocupado, (args, r)
     sin_elegido = ventana.Puente(VentanaFalsa())
@@ -1702,7 +1702,7 @@ try:
     assert r["ok"] is False and "elegido" in r["motivo"] and sin_elegido._hilo is None, r
     propuesta = {"estado": "VERIFICADO", "componentes": [], "propuesta": [], "salidas": [], "no_escrito": None, "nota": "x"}
     pedidos = []
-    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False: pedidos.append(("propuesta", ruta, clave, sin_red, abrir)) or propuesta):
+    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None: pedidos.append(("propuesta", ruta, clave, sin_red, abrir)) or propuesta):
         assert p6.recomponer("infected", True) == {"ok": True}
         p6._hilo.join(10)
         w6.mensajes()
@@ -1712,7 +1712,7 @@ try:
     mensajes = w6.mensajes()
     assert [m["fase"] for m in mensajes] == ["inicio", "fin"] and mensajes[0]["propuesta"] is True and mensajes[1]["resultado"] == propuesta, mensajes
     escrito = {**propuesta, "estado": "SIN VERIFICAR", "salidas": [r"C:\salida.exe"]}
-    with mock.patch.object(recomposicion, "recomponer", lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None:
+    with mock.patch.object(recomposicion, "recomponer", lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None, clave_contenedor=None:
                            pedidos.append(("recomponer", ruta, clave, quitar, sin_red, abrir, solo_verificados)) or escrito):
         assert p6.recomponer("", False, ["malo.exe"], True, True) == {"ok": True}
         p6._hilo.join(10)
@@ -1724,7 +1724,7 @@ try:
     # Rama B, la casilla «Ejecutarlo en la máquina aislada»: va a la misma máquina que el dinámico (elegir_maquina) y, si no hay ninguna, error claro sin ejecutar
     maquinas = []
     with mock.patch.object(ventana, "elegir_maquina", lambda: ("vm", None, "")), \
-            mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False: maquinas.append((abrir, ejecutar, avisar is not None)) or propuesta):
+            mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None: maquinas.append((abrir, ejecutar, avisar is not None)) or propuesta):
         assert p6.recomponer("infected", True, None, True, True, True) == {"ok": True}
         p6._hilo.join(10)
     assert maquinas == [(True, "vm", True)], maquinas
@@ -1740,7 +1740,7 @@ try:
     # cualquier otro error (la contraseña mala) sale como error, sin reintentar
     abiertas = []
 
-    def propuesta_sin_abrir(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False):
+    def propuesta_sin_abrir(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None):
         abiertas.append(abrir)
         if abrir:
             raise recomposicion.AbrirNoAplica("con --clave, --abrir necesita un zip con un solo fichero", "el zip lleva 2 ficheros")
@@ -1752,7 +1752,7 @@ try:
     final = w6.mensajes()[-1]
     assert abiertas == [True, False] and final["fase"] == "fin" and final["resultado"]["sin_abrir"] == "«Abrir el paquete» no aplica aquí: el zip lleva 2 ficheros. Se ha tratado el fichero tal cual.", final
     abiertas.clear()
-    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False: abiertas.append(abrir) or (_ for _ in ()).throw(recomposicion.ErrorRecomposicion("contraseña incorrecta"))):
+    with mock.patch.object(recomposicion, "propuesta", lambda ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None: abiertas.append(abrir) or (_ for _ in ()).throw(recomposicion.ErrorRecomposicion("contraseña incorrecta"))):
         assert p6.recomponer("", True, None, True, True) == {"ok": True}
         p6._hilo.join(10)
     final = w6.mensajes()[-1]
@@ -1760,7 +1760,7 @@ try:
     # mientras dura, el puente queda ocupado; un error de la recomposición sale como fase «error» y lo libera
     dentro_rec, seguir_rec = threading.Event(), threading.Event()
 
-    def propuesta_lenta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False):
+    def propuesta_lenta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None):
         dentro_rec.set()
         assert seguir_rec.wait(20)
         return propuesta
@@ -1777,6 +1777,29 @@ try:
         p6._hilo.join(10)
     final = w6.mensajes()[-1]
     assert final["tipo"] == "recompone" and final["fase"] == "error" and final["texto"] == "no se puede" and not p6._ocupado, final
+    assert "pide_clave" not in final
+    # Un 7z o RAR cifrado con su propia contraseña (2026-11-24): el error lleva pide_clave para que la página saque el campo; la contraseña del campo llega a la
+    # propuesta y a la escritura (vacía: None)
+    claves = []
+
+    def propuesta_cifrada(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None):
+        claves.append(clave_contenedor)
+        if clave_contenedor != "la del correo":
+            raise recomposicion.ContenedorCifrado("el contenedor (7z) va cifrado con su propia contraseña, que no es la del zip de la muestra: sin ella no se puede abrir")
+        return propuesta
+
+    with mock.patch.object(recomposicion, "propuesta", propuesta_cifrada):
+        for clave_contenedor in ("", "la del correo"):
+            assert p6.recomponer("infected", True, None, True, True, False, clave_contenedor) == {"ok": True}
+            p6._hilo.join(10)
+            finales = w6.mensajes()
+            assert finales[-1]["fase"] == ("error" if not clave_contenedor else "fin") and finales[-1].get("pide_clave") is (True if not clave_contenedor else None), finales
+    with mock.patch.object(recomposicion, "recomponer", lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None, clave_contenedor=None:
+                           claves.append(clave_contenedor) or escrito):
+        assert p6.recomponer("infected", True, [], True, True, False, "la del correo") == {"ok": True}
+        p6._hilo.join(10)
+    assert claves == [None, "la del correo", "la del correo"] and not p6._ocupado, claves
+    w6.mensajes()
 
     # 3s. configurar_registro: el fichero (rotativo, con fecha, nivel y traza), el logger de pywebview, las excepciones sin capturar de cualquier hilo y NINGUNA clave
     carpeta_log = tmp / "log"
@@ -2152,7 +2175,7 @@ try:
             rec_pedidos = []
             rec_dentro, rec_seguir = threading.Event(), threading.Event()
 
-            def propuesta_lenta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False):  # se queda a medias hasta que el test la suelta: así se ve la página en plena tarea
+            def propuesta_lenta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None):  # se queda a medias hasta que el test la suelta: así se ve la página en plena tarea
                 rec_dentro.set()
                 assert rec_seguir.wait(30), "el test no soltó la recomposición"
                 return propuesta_hostil
@@ -2162,7 +2185,7 @@ try:
             resultado["disposicion_recomponer"] = w.evaluate_js(DISPOSICION)
             with mock.patch.object(recomposicion, "propuesta", propuesta_lenta), \
                     mock.patch.object(recomposicion, "recomponer",
-                                      lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None:
+                                      lambda ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None, clave_contenedor=None:
                                       rec_pedidos.append((ruta, clave, quitar, sin_red)) or escrito_hostil):
                 w.evaluate_js("document.getElementById('recompone-propuesta').click(); null")
                 assert rec_dentro.wait(30)
@@ -2182,6 +2205,25 @@ try:
                 resultado["rec_botones"] = w.evaluate_js("['recompone-propuesta', 'recompone-confirmar'].map(id => document.getElementById(id).hidden)")
             resultado["rec_pedidos"] = rec_pedidos
             resultado["rec_tras_tarea"] = w.evaluate_js(ESTADO_MODOS)  # acabada la recomposición, las pestañas vuelven a poder usarse
+            # Un 7z o RAR cifrado con su propia contraseña (2026-11-24): sin cuadro de error, sale el campo con el foco; con la contraseña escrita, Intro vuelve a
+            # proponer y la contraseña llega a Python
+            claves_pedidas = []
+
+            def propuesta_cifrada(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None):
+                claves_pedidas.append(clave_contenedor)
+                if clave_contenedor != "la del correo":
+                    raise recomposicion.ContenedorCifrado("el contenedor (7z) va cifrado con su propia contraseña, que no es la del zip de la muestra: sin ella no se puede abrir")
+                return propuesta_hostil
+
+            with mock.patch.object(recomposicion, "propuesta", propuesta_cifrada):
+                w.evaluate_js("document.getElementById('recompone-propuesta').click(); null")
+                esperar(w, "!document.getElementById('recompone-clave-caja').hidden")
+                resultado["rec_pide_clave"] = w.evaluate_js("""[document.getElementById('recompone-estado').textContent, document.activeElement.id,
+                    document.getElementById('aviso').hidden, document.getElementById('recompone-progreso').hidden, document.getElementById('recompone-propuesta').textContent]""")
+                w.evaluate_js("""const c = document.getElementById('recompone-clave'); c.value = 'la del correo';
+                    c.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); null""")
+                esperar(w, "!document.getElementById('recompone-confirmar').hidden")
+            resultado["rec_claves"] = claves_pedidas
             # Elegir otro fichero con la recomposición hecha (su resultado a la vista) reinicia el panel (estado, lista, resultado y botones) y deja al usuario en la pestaña en que estaba
             otro_fichero = fichero("otro.bin", b"otro")
             entregar(otro_fichero)
@@ -2190,6 +2232,7 @@ try:
             resultado["rec_reinicio"] = w.evaluate_js("""[document.getElementById('recompone-estado').textContent, document.getElementById('recompone-lista').children.length,
                 document.getElementById('recompone-resultado').hidden, document.getElementById('recompone-resultado').children.length,
                 ['recompone-propuesta', 'recompone-confirmar', 'recompone-progreso'].map(id => document.getElementById(id).hidden)]""")
+            resultado["rec_clave_reinicio"] = w.evaluate_js("[document.getElementById('recompone-clave-caja').hidden, document.getElementById('recompone-clave').value]")
             resultado["modo_tras_otro"] = w.evaluate_js(ESTADO_MODOS)
             entregar(en_disco)  # y el fichero de siempre para el resto de la prueba, en la pestaña Analizar
             soltar_en_bruto(w, en_disco, nodo)
@@ -2996,6 +3039,10 @@ try:
     assert resultado["modo_recomponer"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # sin analizar: el panel de recomposición a la vista y los controles de análisis, no
     assert resultado["rec_en_curso"] == modos(True, (False, False), SOLO_RECOMPONER), resultado  # con la propuesta a medias, las pestañas siguen usables (2026-11-23: son navegación)
     assert resultado["rec_tras_tarea"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado
+    assert resultado["rec_pide_clave"] == ["El contenedor (7z) va cifrado con su propia contraseña, que no es la del zip de la muestra: sin ella no se puede abrir. "
+                                           "Escribe su contraseña y vuelve a proponer.", "recompone-clave", True, True, "Proponer…"], resultado["rec_pide_clave"]
+    assert resultado["rec_claves"] == [None, "la del correo"], resultado["rec_claves"]  # el campo vacío va como None; con Intro, la escrita
+    assert resultado["rec_clave_reinicio"] == [True, ""], resultado  # con otro fichero, el campo se va y se vacía (la contraseña era la de aquel)
     assert resultado["rec_reinicio"] == ["Listo para proponer: remAny no quita nada hasta que lo confirmes.", 0, True, 0, [False, True, True]], resultado  # elegir otro fichero reinicia el panel...
     assert resultado["modo_tras_otro"] == modos(True, a_la_vista=SOLO_RECOMPONER), resultado  # ...y se queda en la pestaña en que estaba
     assert resultado["modos_vuelta_sin_analizar"] == resultado["modos_tras_elegir"], resultado  # al volver a Analizar, todo como antes de pasar a Recomponer

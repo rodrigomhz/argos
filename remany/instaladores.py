@@ -30,6 +30,28 @@ class ErrorInstalador(Exception):
     """Es un instalador pero no se pudo abrir: el mensaje sale tal cual."""
 
 
+class ContenedorCifrado(ErrorInstalador):
+    """El contenedor va cifrado con su propia contraseña y no se dio, o no es esa: quien llama la puede pedir (la ventana enseña un campo)."""
+
+
+def _clave_7z(clave):
+    """El argumento de la contraseña para 7-Zip: la del contenedor (la que manda el atacante aparte, en el correo) o, sin ella, SIN_CLAVE. 7-Zip parte su
+    línea de órdenes él mismo: con la 25.01 unas comillas en la contraseña no cuelan otra opción (probado el 2026-11-24), pero la contraseña puede llegar del
+    texto de un correo (el MCP), así que no se admiten comillas dobles ni caracteres de control. Una «\\» al final con espacios llegaría doblada (las comillas
+    que pone subprocess): tampoco."""
+    if clave is None:
+        return SIN_CLAVE
+    if not clave or '"' in clave or clave.endswith("\\") or any(ord(c) < 32 for c in clave):
+        raise ErrorInstalador("la contraseña del contenedor no puede ir vacía, llevar comillas dobles ni caracteres de control, ni acabar en «\\»")
+    return f"-p{clave}"
+
+
+def _cifrado(tipo, clave):
+    if clave is None:
+        return f"el contenedor ({tipo}) va cifrado con su propia contraseña, que no es la del zip de la muestra: sin ella no se puede abrir"
+    return f"la contraseña del contenedor ({tipo}) no es esa"
+
+
 def siete():
     """La ruta del 7z.exe instalado, o None. remAny no lo descarga: es el de https://7-zip.org (la orden de consola 7z.exe, no 7za ni 7zr, que no abren NSIS)."""
     instalado = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "7-Zip" / "7z.exe"
@@ -97,7 +119,7 @@ def _sacar(datos, nombre, tipo, orden, todos=False):
             if codigo != 0:
                 ultima = " ".join((errores or salida).strip().splitlines()[-1:])
                 if not destino.is_dir() or not any(p.is_file() for p in destino.rglob("*")):
-                    raise ErrorInstalador(f"no se pudo sacar lo que lleva el instalador ({tipo}): código {codigo}: {ultima}")
+                    raise ErrorInstalador(f"no se pudo sacar lo que lleva el {'contenedor' if todos else 'instalador'} ({tipo}): código {codigo}: {ultima}")
                 # Sacó algo y falló en uno (innoextract con un Inno Setup viejo, Defender que bloquea un fichero): vale lo sacado, y el tipo lo dice
                 tipo = f"{tipo} (a medias: {ultima})"
             ejecutables, resto = [], []
@@ -166,23 +188,25 @@ TOPE_FICHEROS = 500  # los que se sacan de un contenedor como mucho
 CIFRADO = re.compile(r"Can not open encrypted archive|Wrong password|encrypted archive", re.I)
 
 
-def abrir_contenedor(datos, nombre):
+def abrir_contenedor(datos, nombre, clave=None):
     """(tipo, [(ruta dentro, bytes)] de todos sus ficheros, [los que Defender bloqueó al sacarlos]) si `datos` es un contenedor que abre 7-Zip (y no un
-    ejecutable: eso es abrir()); None si no lo es o no hay 7-Zip. ErrorInstalador si lo es pero no se pudo abrir."""
+    ejecutable: eso es abrir()); None si no lo es o no hay 7-Zip. ErrorInstalador si lo es pero no se pudo abrir; ContenedorCifrado si va cifrado con su
+    propia contraseña y no se dio `clave`, o no es esa."""
     if _es_pe(datos) or siete() is None:
         return None
+    contrasena = _clave_7z(clave)
     try:
         with estatico.copia_temporal(datos, nombre) as ruta:
-            codigo, salida, errores = _orden("l", "-slt", SIN_CLAVE, "--", str(ruta))
+            codigo, salida, errores = _orden("l", "-slt", contrasena, "--", str(ruta))
     except estatico.SinCopia as error:
         raise ErrorInstalador(f"no se puede comprobar si es un contenedor: {error.motivo}") from None
     cabecera, _, lista = salida.partition("\n----------\n")
     tipos = re.findall(r"^Type = (.+)$", cabecera, re.M)
-    # Un 7z o RAR cifrado con su propia contraseña (la que el atacante manda aparte en el correo): con la cabecera cifrada 7-Zip ni lo lista; sin cifrar la
-    # cabecera, lo lista pero lo lleva «Encrypted = +». 2026-11-22: 6 de 8 7z y un RAR de MalwareBazaar, así. Sin esa contraseña no se puede abrir, y se dice
-    if CIFRADO.search(salida + (errores or "")) or re.search(r"^Encrypted = \+$", lista, re.M):
-        raise ErrorInstalador(f"el contenedor ({tipos[-1] if tipos else '7z o RAR'}) va cifrado con su propia contraseña, que no es la del zip de la muestra: "
-                              "sin ella no se puede abrir")
+    # Un 7z o RAR cifrado con su propia contraseña (la que el atacante manda aparte en el correo): con la cabecera cifrada 7-Zip ni lo lista (y, con una
+    # contraseña mala, tampoco); sin cifrar la cabecera, lo lista pero lo lleva «Encrypted = +». 2026-11-22: 6 de 8 7z y un RAR de MalwareBazaar, así. Sin esa
+    # contraseña no se puede abrir: se pide (2026-11-24: 7 de los 34 contenedores del banco)
+    if CIFRADO.search(salida + (errores or "")) or clave is None and re.search(r"^Encrypted = \+$", lista, re.M):
+        raise ContenedorCifrado(_cifrado(tipos[-1] if tipos else "7z o RAR", clave))
     if codigo != 0 or not tipos or tipos[-1] not in CONTENEDORES:
         return None
     if "Compound" in tipos and re.search(r"^Extension = msi$", cabecera, re.M):  # 7-Zip abre el cabinet de un MSI por su cuenta: es el MSI lo que se abrió
@@ -191,7 +215,13 @@ def abrir_contenedor(datos, nombre):
     cuantos = len(re.findall(r"^Path = ", lista, re.M))
     if total > LIMITE or cuantos > TOPE_FICHEROS:
         raise ErrorInstalador(f"el contenedor ({tipos[-1]}) diría que lleva {cuantos} ficheros y {total} bytes, más del tope: no se abre")
-    return _sacar(datos, nombre, tipos[-1], lambda ruta, destino: _orden("x", "-y", "-aou", SIN_CLAVE, f"-o{destino}", "--", str(ruta)), todos=True)
+
+    def sacar(ruta, destino):
+        codigo, salida, errores = _orden("x", "-y", "-aou", contrasena, f"-o{destino}", "--", str(ruta))
+        if codigo != 0 and CIFRADO.search(salida + (errores or "")):  # con la cabecera sin cifrar, la contraseña mala solo se ve al sacar
+            raise ContenedorCifrado(_cifrado(tipos[-1], clave))
+        return codigo, salida, errores
+    return _sacar(datos, nombre, tipos[-1], sacar, todos=True)
 
 
 def inno_con(version):
