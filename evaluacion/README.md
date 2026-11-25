@@ -269,3 +269,20 @@ Un `.js` descargador de manual (`WScript.Shell` que lanza PowerShell oculto con 
 Las 4 son el mismo fichero en cuatro versiones de nvm (`install_tools.bat`), que lleva la orden oficial de Chocolatey: `iex ((New-Object System.Net.WebClient).DownloadString('https://chocolatey.org/install.ps1'))`. Es exactamente lo que la regla describe (bajar un script de Internet y ejecutarlo), así que se deja: sale «sospechoso», nunca «malicioso». La primera versión de las reglas daba 24: los manifiestos de módulos de PowerShell, que listan juntos los nombres `Invoke-Expression` e `Invoke-WebRequest`, instaladores que descargan en una línea y ejecutan en otra (vcpkg, PowerShellGet) y la lista de palabras clave de un resaltador de sintaxis dentro de un `.js` de VS Code; por eso ahora la descarga y la ejecución tienen que ir en la misma orden, y las de JScript o VBScript exigen la llamada de verdad con su nombre de objeto.
 
 Límites: las muestras de acierto son fabricadas, no malware real (no se ha bajado ningún script de MalwareBazaar); un script ofuscado (cadenas partidas, nombres de objeto construidos) no coincide, y para eso sigue estando el dinámico. Escribir el .lnk de prueba en el disco hizo saltar a Defender (`TrojanDownloader:PowerShell/Ploprolo.K`), así que se simula en memoria.
+
+## Paquetes grandes y juegos (25-11-2026)
+
+Desde el 2026-11-25 remAny no tiene topes de tamaño ni de número de ficheros (ver el README: «Paquetes grandes y juegos»). Medido con un juego instalado, Wallpaper
+Engine (Steam, 5.664 ficheros, 1,5 GB), en este equipo y con un script de la sesión (`medir_carpeta.py`, fuera del repositorio):
+
+| | Resultado |
+|---|---|
+| `remany identifica` (huellas, tipo y listas de cada fichero) | 194 s, **0 falsas alarmas** (antes del ajuste de la regla de extensión: 1.890) |
+| Estático completo, sin red | 5664 ficheros en 52 min: 264 a fondo (40 min; el más lento, libcef.dll, 296 s) y 5400 de datos por su huella y YARA (12 min, 129 ms cada uno); 3 «sospechoso» (UnityEngine.UI.dll, dxcompiler.dll) |
+
+Las tres «sospechoso» son de SUPLANTACION: dos `dxcompiler.dll` (la versión dice Microsoft y lo firma Skutta Software, que lo redistribuye) y
+`UnityEngine.UI.dll` (dice «Microsoft», el valor por defecto de .NET, y no lleva firma); se deja así. El banco con
+malware real con temática de juegos (`evaluar_juegos.py`: 88 muestras de MalwareBazaar con las etiquetas crack, cheat, game, keygen, roblox, minecraft, steam...;
+779 MB en zips cifrados) analiza cada muestra y la recompone de las dos maneras de la ventana. Abrir contenedores e instaladores escribe malware en claro, así que va en
+el Espacio aislado (`remany-datos\pruebas\juegos-banco\lanzar.ps1`); el 2026-11-25 no se pudo correr: el Espacio aislado de este equipo no arrancaba (`wsb start`
+fallaba con 0x80070103 incluso sin configuración).

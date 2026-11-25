@@ -30,7 +30,7 @@
 - **Cuatro capas, siempre.** Identificación (huellas, el tipo real con Magika, listas de MalwareBazaar y CIRCL); análisis estático (PE, firma Authenticode, suplantación de fabricante, Microsoft Defender, más de 5.000 reglas YARA-X, capacidades con capa y su técnica de MITRE ATT&CK, Detect It Easy y el modelo EMBER2024); análisis dinámico (la muestra se ejecuta de verdad en una VM de VMware que remAny monta sola, o en el Espacio aislado de Windows, con Noriben, Process Monitor, ETW y FakeNet-NG); y reputación en línea (VirusTotal, URLhaus y ThreatFox: solo sale la huella o el host, nunca el fichero).
 - **Un veredicto que se puede auditar.** Malicioso, sospechoso o sin indicios: cada regla con su prueba, y siempre con la lista de lo que no se pudo comprobar.
 - **Mapa de conexiones y guía de limpieza.** Qué procesos lanzó la muestra, en cuáles se inyectó y con qué hosts habló, coloreado por riesgo; y qué dejaría en un equipo real y cómo quitarlo.
-- **Seguro por diseño.** La muestra nunca se ejecuta en tu equipo: un zip cifrado se lee en memoria y, si una herramienta necesita el fichero en el disco, la copia pasa antes por Defender y se borra al acabar. La VM vuelve a su instantánea limpia pase lo que pase. La ventana no levanta ningún servidor y va con una CSP con nonce y un puente mínimo. Lo que vuelve de la máquina aislada se trata como dato no fiable. Un zip que se descomprimiría en más de 1 GiB, o que lleva más de 500 ficheros, no se abre: es como se tumba a un escáner con una bomba zip (desde el 2026-11-23).
+- **Seguro por diseño.** La muestra nunca se ejecuta en tu equipo: un zip cifrado se lee en memoria y, si una herramienta necesita el fichero en el disco, la copia pasa antes por Defender y se borra al acabar. La VM vuelve a su instantánea limpia pase lo que pase. La ventana no levanta ningún servidor y va con una CSP con nonce y un puente mínimo. Lo que vuelve de la máquina aislada se trata como dato no fiable. No hay topes de tamaño ni de número de ficheros (desde el 2026-11-25; antes, 500 ficheros y 1 o 2 GiB): una bomba zip se rechaza por lo que es, no por lo que ocupa (ver «Paquetes grandes y juegos»).
 - **Sin instalar nada.** Un zip con su propio Python oficial (`empaquetar.py`), probado en un Windows limpio.
 
 ## Capturas
@@ -250,6 +250,38 @@ La ventana tiene un solo estilo: claro, con tarjetas redondeadas, canales grises
 - **«Guardar el informe…»** (junto a «Análisis terminado») deja una copia en un `.html` autónomo, con todo desplegado, para enseñarlo o adjuntarlo; desde el navegador se imprime a PDF. La página manda lo que se ve y sus estilos, y Python arma el documento con una CSP que no deja ejecutar ni cargar nada (lo que trae el informe lo eligió la muestra) y lo guarda donde elijas.
 - **«Historial…»** (arriba, junto a «Qué falta…») guarda los 20 últimos análisis que acabaron con informe en `remany-datos\historial` (solo en este equipo: llevan nombres de muestras) y «Abrir» vuelve a enseñar el informe tal como salió, sin repetir el análisis: Python reenvía a la página los mismos mensajes.
 - **Sin máquina aislada**, el informe ya no espera a capa: sale en cuanto acaba lo demás, y el veredicto se rehace cuando capa termina (antes se quedaba el provisional, con capa «en curso»).
+
+## Paquetes grandes y juegos (sin topes)
+
+Desde el 2026-11-25 remAny analiza y recompone cualquier cosa: un zip, un contenedor o un instalador con miles de ficheros y de cualquier tamaño, y también **una
+carpeta** (un juego ya instalado: `remany estatico CARPETA`, `remany recompone CARPETA`, y en la ventana «Elegir carpeta…»; soltarla en la zona también debería valer, pero no se ha probado a mano). Antes había topes
+puestos a ojo (500 ficheros, 1 GiB por zip y 2 GiB por instalador) y un juego de verdad los pasaba de largo: Counter-Strike 2 son 3.199 ficheros y 69 GB, de ellos
+102 ejecutables (94 firmados por Valve).
+
+- **Lo que se protege es lo que se rompe de verdad.** Los ficheros se leen de uno en uno, y cada uno entero solo si cabe con holgura en la memoria libre (la mitad);
+  si no, solo su huella, leída por trozos (y Defender y YARA si está en el disco). Lo que se saca de un instalador o contenedor tiene que caber en el disco de la
+  carpeta temporal dejando 2 GB libres, y 7-Zip, innoextract e innounp tienen tiempo según lo que sacan. Una bomba zip se rechaza por lo que es y antes de leer nada:
+  ficheros que se pisan (dicen ocupar, comprimidos, más que el zip entero: la bomba «plana»; `zipfile` se protege de ella, pero `pyzipper`, que abre los zips
+  cifrados, no) o uno que no cabe en memoria y se comprime más de lo que se comprime ningún fichero de verdad (más de 1.100 veces). El relleno de ceros que usa el
+  malware para que los antivirus no lo miren («file-pumped») sí se lee, si cabe en memoria.
+- **Qué se mira a fondo.** Un paquete de hasta 50 ficheros (el zip de una muestra) se mira entero a fondo, como siempre. Con más (un juego), a fondo va lo que se
+  ejecuta o lo abre algo que ejecuta: ejecutables, instaladores, contenedores, documentos, accesos directos, scripts con su extensión y los formatos de texto que se
+  usan en ataques (`.scf`, `.inf`, `.iqy`, `.slk`, `.library-ms`...). Texturas, sonido, vídeo, fuentes, shaders y datos no se ejecutan solos: su huella contra las
+  listas locales y YARA, sin Defender, DIE, EMBER2024 ni capa por fichero (el informe lo dice: «no aplica: fichero de datos de un paquete»). Y capa, que tarda
+  minutos por ejecutable, solo mira los ejecutables sin firma válida.
+- **La extensión, en un juego.** Los juegos llevan extensiones propias (`.frag`, `.vert`, `.pak`, `.vpk`, `.asi`) que Magika no conoce o confunde (un shader GLSL le
+  parece JavaScript). En un paquete grande la extensión solo «engaña» si sirve para esconder algo: un ejecutable de Windows con una extensión que no es de
+  ejecutable (una carga guardada como `.dat` o `.jpg`), o un script o documento con la extensión de un formato que da confianza (`factura.pdf` que es un script).
+  Medido con Wallpaper Engine (5.664 ficheros): de 1.890 «sospechoso» por la extensión a ninguno.
+- **Cómo se enseña.** En la ventana, un paquete grande no abre miles de pestañas: salen las de los 50 primeros ficheros y las de lo que tiene indicios, el avance
+  («Paquete: 1.234 de 5.664 ficheros mirados») y, al acabar, el veredicto de todos contado. La terminal hace lo mismo (y el avance va por la salida de errores), y
+  el MCP le da al agente los informes con indicios y la cuenta del resto. Una carpeta no se ejecuta: sin análisis dinámico.
+- **Recomponer un juego.** De un instalador se queda ahora con todo lo que instala, no solo con los ejecutables. Con «Solo lo verificado» (lo de serie) los datos
+  de un juego se irían (nunca llevan firma) y lo que quedara no funcionaría: la ventana lo detecta y propone «Probar sin «Solo lo verificado»», que quita solo lo que
+  tiene evidencias y deja el resto (la copia sale sin verificar, en un zip con contraseña). Lo que se queda va midiéndose a un zip de espera cifrado en una carpeta
+  temporal, nunca todo en memoria.
+
+**Medido el 2026-11-25 con Wallpaper Engine** (la carpeta instalada desde Steam, 1,5 GB): `remany identifica` sobre sus 5.664 ficheros, 194 s y ninguna falsa alarma; el estático completo (sin red), 5664 ficheros en 52 min: 264 a fondo (40 min; el más lento, libcef.dll, 296 s) y 5400 de datos por su huella y YARA (12 min, 129 ms cada uno); 3 «sospechoso» (UnityEngine.UI.dll, dxcompiler.dll). Las tres son de la regla SUPLANTACION: dos `dxcompiler.dll` (el compilador de shaders de DirectX: su versión dice Microsoft y lo firma Skutta Software, el fabricante de Wallpaper Engine, que lo redistribuye) y `UnityEngine.UI.dll` (de un proyecto de Unity: dice «Microsoft», el valor por defecto de las plantillas de .NET, y no lleva firma). Se deja así: es la misma forma que tiene el malware que se hace pasar por Microsoft, y el veredicto lo enseña con su prueba para que se vea por qué. El banco de juegos con malware real (`evaluacion/evaluar_juegos.py`, 88 muestras de MalwareBazaar con etiquetas de juegos) está preparado para el Espacio aislado y aún sin cifras: el 2026-11-25 el Espacio aislado de este equipo no arrancaba.
 
 ## Recomponer (experimental)
 
