@@ -30,7 +30,7 @@ import webview
 import webview.util
 from webview.dom import _dnd_state
 
-from remany import DATOS, __version__, actualiza, analisis, documentos, ember, enlinea, herramientas, limpieza, listas, mapa, migrar_datos, nombres_de_clave, recomposicion, requisitos, veredicto
+from remany import DATOS, __version__, actualiza, analisis, documentos, ember, enlinea, herramientas, identificacion, limpieza, listas, mapa, migrar_datos, nombres_de_clave, recomposicion, requisitos, veredicto
 from remany import dinamico as modulo_dinamico  # con otro nombre: el parámetro «dinamico» de Puente.analizar tapa el del módulo dentro de sus métodos
 from remany import vm as modulo_vm  # y este por lo mismo que aquel: los dos motores del dinámico se nombran igual
 
@@ -340,6 +340,36 @@ TEXTO_SIN_WEBVIEW2 = (
 )
 
 
+class _ResumenPaquete:
+    """Un paquete grande en la página (más de identificacion.A_FONDO_TODO ficheros: un juego tiene miles, y miles de pestañas no se pueden mirar): de cada fichero se
+    guardan sus partes hasta que llega su veredicto, y solo se mandan las de los A_FONDO_TODO primeros y las de lo que tiene indicios, con su índice de pestaña en la
+    página (seguidos: 0, 1, 2...). Del resto solo se cuenta su veredicto, y cada medio segundo sale {"tipo": "paquete", "hechos", "total", "mostrados"} para el avance."""
+
+    def __init__(self, puente, total):
+        self.puente, self.total = puente, total
+        self.partes, self.hechos, self.mostrados, self.ultimo, self.niveles = [], 0, 0, 0.0, {}
+
+    def avisar(self, indice, parte, valor):
+        self.puente._sin_cancelar()
+        self.partes.append((parte, valor))
+        if parte != "veredicto":
+            return
+        nivel = str((valor or {}).get("veredicto", "?")) if isinstance(valor, dict) else "?"
+        self.niveles[nivel] = self.niveles.get(nivel, 0) + 1
+        self.hechos += 1
+        if indice < identificacion.A_FONDO_TODO or nivel != "sin indicios":
+            for parte_, valor_ in self.partes:
+                self.puente._enviar({"tipo": "parte", "indice": self.mostrados, "parte": parte_, "valor": valor_})
+            self.mostrados += 1
+        self.partes = []
+        if time.monotonic() - self.ultimo > 0.5 or self.hechos == self.total:
+            self.ultimo = time.monotonic()
+            self.puente._enviar({"tipo": "paquete", **self.cuentas()}, grabar=self.hechos == self.total)  # al historial, solo el último: el resto es avance
+
+    def cuentas(self):
+        return {"hechos": self.hechos, "total": self.total, "mostrados": self.mostrados, "niveles": dict(self.niveles), "a_fondo_todo": identificacion.A_FONDO_TODO}
+
+
 class Puente:
     """Lo que la página puede llamar de Python (window.pywebview.api). Solo es puente lo que main() expone por nombre.
 
@@ -480,6 +510,22 @@ class Puente:
         if elegidos:  # None si el usuario cancela
             self._fijar(elegidos[0])
 
+    def elegir_carpeta(self):
+        """Como elegir(), con el diálogo de carpetas de Windows: una carpeta (un juego instalado) se analiza y se recompone como un paquete (2026-11-25)."""
+        if self._ocupado:
+            return self._enviar({"tipo": "rechazado", "texto": "Hay una tarea en marcha: espera a que termine"})
+        if not self._dialogo.acquire(blocking=False):
+            return
+        try:
+            elegidas = self._ventana.create_file_dialog(webview.FileDialog.FOLDER)
+        except Exception:
+            registro.exception("no se pudo abrir el diálogo de carpetas")
+            return self._enviar({"tipo": "rechazado", "texto": "No se pudo abrir el diálogo de carpetas"})
+        finally:
+            self._dialogo.release()
+        if elegidas:  # None si el usuario cancela
+            self._fijar(elegidas[0])
+
     def analizar(self, clave="", sin_red=False, dinamico=False, tiempo=modulo_dinamico.TIEMPO, motor="noriben"):
         """Analiza el fichero elegido en un hilo aparte, avisando a la página parte a parte. Devuelve {"ok": True} o {"ok": False, "motivo": ...}.
 
@@ -507,6 +553,7 @@ class Puente:
                 return rechazo("No hay ningún fichero elegido")
             self._ocupado = self._analizando = True
             self._motor = motor  # lo lee _dinamico: el mismo hilo, tras el estático
+            dinamico = dinamico and not os.path.isdir(self._elegido)  # una carpeta no se ejecuta
             self._cancelado.clear()
             self._cancelador = None
             ruta = self._elegido
@@ -588,8 +635,15 @@ class Puente:
     def _fijar(self, ruta):
         """Fija el fichero elegido (una ruta de fiar: del soltar o del diálogo) y avisa a la página. True si lo fijó."""
         try:
-            if os.path.isdir(ruta):
-                return self._rechazar("Eso es una carpeta: remAny analiza ficheros, suelta uno solo")
+            if os.path.isdir(ruta):  # una carpeta (2026-11-25: un juego instalado): un paquete, con todos sus ficheros; no se ejecuta
+                ficheros = len(identificacion.ficheros_carpeta(ruta))
+                with self._cerrojo:
+                    if self._ocupado:
+                        return self._rechazar("Hay una tarea en marcha: espera a que termine")
+                    self._elegido = ruta
+                self._enviar({"tipo": "elegido", "nombre": os.path.basename(os.path.normpath(ruta)) or ruta, "bytes": None, "carpeta": ficheros, "es_zip": False,
+                              "formato": None, "documento": False})
+                return True
             tamano = os.path.getsize(ruta)
             es_zip = pyzipper.is_zipfile(ruta)  # por el contenido, no por la extensión
         except OSError as error:
@@ -642,13 +696,23 @@ class Puente:
         grabacion = self._grabacion = []  # lo que ve la página de ESTE análisis, para el historial
         try:
             self._enviar({"tipo": "inicio", "partes": list(PARTES)})
+            # Un paquete grande (más de identificacion.A_FONDO_TODO ficheros: un juego, una carpeta) va resumido (_ResumenPaquete) y sin dinámico: no hay una muestra
+            # que ejecutar, y capa va dentro del estático (aparte, sus avisos llegarían con un índice de pestaña que ya no es el suyo)
+            total = analisis.cuantos_ficheros(ruta, clave)
+            resumen = _ResumenPaquete(self, total) if total > identificacion.A_FONDO_TODO else None
+            dinamico = dinamico and resumen is None
             # Con dinámico, capa (la parte lenta) se deja aparte: el informe sale y la máquina aislada arranca sin esperarla, y corre a la vez en otro hilo
             aparte = [] if dinamico else None
             inicio = time.monotonic()
-            informes = list(analisis.informes(ruta, clave, sin_red, avisar=self._avisar, capa_aparte=aparte))  # se guardan: el dinámico recalcula el veredicto con el estático
+            if resumen:
+                for _ in analisis.informes(ruta, clave, sin_red, avisar=resumen.avisar):  # no se guardan: sin dinámico no hacen falta, y son miles
+                    pass
+                informes = []
+            else:
+                informes = list(analisis.informes(ruta, clave, sin_red, avisar=self._avisar, capa_aparte=aparte))  # se guardan: el dinámico recalcula el veredicto con el estático
             self._sin_cancelar()  # una cancelación posterior a la última parte también descarta el informe, mientras la página no lo haya visto
             modulo_dinamico.apuntar_tiempo("estatico", time.monotonic() - inicio)  # para el «tiempo aproximado» (estado_dinamico): con dinámico, sin capa, que va a la vez
-            final = {"tipo": "terminado", "ficheros": len(informes)}
+            final = {"tipo": "terminado", "ficheros": len(informes)} if resumen is None else {"tipo": "terminado", "ficheros": resumen.mostrados, "paquete": resumen.cuentas()}
             if dinamico:
                 capa = threading.Thread(target=self._capa_aparte, args=(aparte,), name="remany-capa", daemon=True)
                 capa.start()
@@ -1076,7 +1140,7 @@ def main(func=None, **opciones):
     # sin filtrar (webview/util.py, js_bridge_call). Medido en 6.2.1: una página que manda el mensaje en bruto (chrome.webview.postMessage) llama a un método «_privado»
     # y hasta a «version.__globals__.update(...)», que le cambia las variables del módulo. Con expose() el nombre se busca exacto entre los expuestos y ahí acaba.
     expuestas = (puente.abrir_historial, puente.abrir_salida, puente.actualizar, puente.analizar, puente.cancelar, puente.comprobar_enlace, puente.destino, puente.elegir,
-                 puente.elegir_destino, puente.estado_dinamico, puente.guardar_informe, puente.historial)
+                 puente.elegir_carpeta, puente.elegir_destino, puente.estado_dinamico, puente.guardar_informe, puente.historial)
     ventana.expose(*map(sin_trazas, expuestas + (puente.recomponer, puente.requisitos, puente.version)))
     # ponytail: parche de webview.util.js_bridge_call, que es interno de pywebview 6.x (pyproject lo limita a <7). Tiene que hacerse antes de webview.start(): edgechromium.py:25
     # lo importa por su nombre al cargarse, dentro de start(). Si pywebview cambia, el test de la ventana real (parámetros «null» y «5») lo canta. Mejorar: arreglarlo en pywebview

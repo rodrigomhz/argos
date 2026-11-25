@@ -248,16 +248,18 @@ for valor in (1, 3):
     assert sin.no_aplicado == {"estado": "no aplicado", "detalle": "remAny no escribe la muestra en disco con el envío automático de muestras activado"}
 tempfile.TemporaryDirectory = crear_carpeta
 estatico.consentimiento_muestras = lambda: 2
-leer = Path.read_bytes
+abrir = Path.open
 
 
-def bloqueado(self):
-    raise PermissionError("Defender bloqueó el fichero")
+def bloqueado(self, mode="r", *args, **kwargs):  # escribir la copia va bien; leerla, no (desde el 2026-11-25 se lee solo su principio, con Path.open)
+    if mode == "rb":
+        raise PermissionError("Defender bloqueó el fichero")
+    return abrir(self, mode, *args, **kwargs)
 
 
-Path.read_bytes = bloqueado  # lo mismo que ve remAny cuando Defender borra o bloquea la copia nada más escribirla
+Path.open = bloqueado  # lo mismo que ve remAny cuando Defender borra o bloquea la copia nada más escribirla
 sin = sin_copia(b"x", "x.exe")
-Path.read_bytes = leer
+Path.open = abrir
 assert sin.defender["estado"] == "DETECTADO" and sin.no_aplicado == {"estado": "no aplicado", "detalle": "Defender bloqueó la copia de la muestra"}
 assert not list(Path(tempfile.gettempdir()).glob("remany-defender-*"))
 

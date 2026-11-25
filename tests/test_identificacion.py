@@ -50,8 +50,10 @@ with tempfile.TemporaryDirectory() as carpeta:
     texto = salida.getvalue()
     assert "\x1b" not in texto and texto.count("\nListas:") == 1, texto
 
-    # 2026-11-23: la terminal en español también en los mensajes de argparse, y una carpeta no es «un fichero que no existe»
-    for orden, esperado in ((["identifica", carpeta], "eso es una carpeta: remAny analiza ficheros"), (["identifica", str(Path(carpeta) / "no-hay.exe")], "no existe el fichero"),
+    # 2026-11-23: la terminal en español también en los mensajes de argparse, y una carpeta no es «un fichero que no existe»; desde el 2026-11-24 una carpeta se
+    # analiza (un juego instalado), pero no se ejecuta
+    for orden, esperado in ((["dinamico", carpeta], "una carpeta se analiza o se recompone, no se ejecuta"),
+                            (["identifica", str(Path(carpeta) / "no-hay.exe")], "no existe el fichero ni la carpeta"),
                             (["compara", "x"], "faltan estos argumentos: candidata"), (["vm"], "faltan estos argumentos: {crear,borrar}"),
                             (["estatico", "x", "--motor"], "argumentos que no se conocen: --motor")):
         sys.argv = ["remany", *orden]

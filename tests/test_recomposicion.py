@@ -28,20 +28,21 @@ estatico.consentimiento_muestras = lambda: 2  # puerta abierta; con 1 se cierra
 herramientas.capa = herramientas.die = lambda fichero: {"estado": "no disponible", "detalle": ""}
 ember.puntuar = lambda datos: {"estado": "no disponible", "detalle": ""}
 magika = Magika()
-analisis.Magika = lambda: magika  # el motor crea un Magika por llamada y cargar el modelo cuesta unos segundos
+analisis.Magika = recomposicion.Magika = lambda: magika  # el motor crea un Magika por llamada y cargar el modelo cuesta unos segundos
 
-# Lo que recibe el motor común en cada recomponer(): los nombres de lo que mide, si va sin red y la huella de lo medido
+# Lo que recibe el motor común en cada recomponer(), un componente cada vez y en orden (2026-11-24: antes, una sola pasada con todo en memoria): el nombre de lo que
+# mide, si va sin red y la huella de lo medido
 llamadas = []
-analizar_de_verdad = analisis.analizar
+informe_de_verdad = analisis.informe_de
 
 
-def espiar(ruta, clave=None, sin_red=False, *args, **kwargs):
-    informes = analizar_de_verdad(ruta, clave, sin_red, *args, **kwargs)
-    llamadas.append(([i["nombre"] for i in informes], sin_red, [i["identificacion"]["sha256"] for i in informes]))
-    return informes
+def espiar(nombre, datos, sin_red=False, *args, **kwargs):
+    informe = informe_de_verdad(nombre, datos, sin_red, *args, **kwargs)
+    llamadas.append((informe["nombre"], sin_red, informe["identificacion"]["sha256"]))
+    return informe
 
 
-analisis.analizar = espiar
+analisis.informe_de = espiar
 
 base = Path(sys.base_prefix) / "python.exe"
 assert base.is_file(), f"no encuentro el python base: {base}"
@@ -134,8 +135,8 @@ with tempfile.TemporaryDirectory() as t:
     llamadas.clear()
     r = recomposicion.recomponer(entrada, None, [], True)
     assert r["estado"] == "VERIFICADO", r
-    # Las evidencias salen de UNA pasada del motor común, y sobre los bytes finales (los recortados), no sobre los de la entrada
-    assert llamadas == [(["programa.exe"], True, [sha256_original])], llamadas
+    # Las evidencias salen del motor común, y sobre los bytes finales (los recortados), no sobre los de la entrada
+    assert llamadas == [("programa.exe", True, sha256_original)], llamadas
     salida = tmp / "programa-recompuesto.exe"
     assert salida.read_bytes() == original
     assert verificar_firma(salida)["estado"] == "válida"
@@ -174,8 +175,8 @@ with tempfile.TemporaryDirectory() as t:
     crear_zip(tmp / "paquete.zip", miembros)
     llamadas.clear()
     r = recomposicion.recomponer(tmp / "paquete.zip", CLAVE, [], True)
-    assert [(nombres, sin_red) for nombres, sin_red, _ in llamadas] == [(["programa.exe", "leeme.txt", "../escape.bat"], True)], llamadas  # una sola pasada
-    assert llamadas[0][2][0] == sha256_original  # el ejecutable se midió ya recortado
+    assert [(nombre, sin_red) for nombre, sin_red, _ in llamadas] == [("programa.exe", True), ("leeme.txt", True), ("../escape.bat", True)], llamadas  # uno a uno
+    assert llamadas[0][2] == sha256_original  # el ejecutable se midió ya recortado
     por_nombre = {c["nombre"]: c for c in r["componentes"]}
     assert por_nombre["programa.exe"]["decision"] == "recortado" and por_nombre["programa.exe"]["verificado"]
     assert por_nombre["leeme.txt"]["decision"] == "conservado" and not por_nombre["leeme.txt"]["evidencias"]
@@ -340,7 +341,7 @@ with tempfile.TemporaryDirectory() as t:
         sin_macros = z.read("factura.docx")
     assert hashlib.sha256(sin_macros).hexdigest() == c["sha256_despues"] and len(sin_macros) == c["bytes_despues"]
     # El motor mide lo que se queda (el .docx, con su nombre nuevo), no lo que entró
-    assert llamadas == [(["factura.docx"], True, [c["sha256_despues"]])], llamadas
+    assert llamadas == [("factura.docx", True, c["sha256_despues"])], llamadas
     # Lo que sale es el .docx de partida: las mismas partes con los mismos bytes, salvo el índice de tipos, que dice lo mismo
     assert sorted(partes_de(sin_macros)) == sorted(partes_de(docx))
     assert all(partes_de(sin_macros)[n] == d for n, d in partes_de(docx).items() if n not in ("[Content_Types].xml", "word/_rels/document.xml.rels"))
@@ -392,11 +393,11 @@ with tempfile.TemporaryDirectory() as t:
         ("instalador.exe", "quitado", False), (nombre_firmado, "conservado", True), (nombre_otro, "conservado", False)], p
     assert p["estado"] == "SIN VERIFICAR" and p["propuesta"] == [] and p["componentes"][0]["motivo"] == recomposicion.ENVOLTORIO + " sin evidencias"
     assert contenido(tmp) == ["instalador.exe"]
-    # c) Recomponer con abrir: una pasada del motor (el envoltorio también se mide) y un zip cifrado con los dos de dentro, porque uno queda sin verificar
+    # c) Recomponer con abrir: el motor mide cada uno (el envoltorio también) y sale un zip cifrado con los dos de dentro, porque uno queda sin verificar
     llamadas.clear()
     r = recomposicion.recomponer(entrada, None, [], True, abrir=True)
     assert r["estado"] == "SIN VERIFICAR" and contenido(tmp) == ["instalador-recompuesto.json", "instalador-recompuesto.zip", "instalador.exe"], r
-    assert [nombres for nombres, _, _ in llamadas] == [["instalador.exe", nombre_firmado, nombre_otro]], llamadas
+    assert [nombre for nombre, _, _ in llamadas] == ["instalador.exe", nombre_firmado, nombre_otro], llamadas
     with pyzipper.AESZipFile(tmp / "instalador-recompuesto.zip") as z:
         z.setpassword(recomposicion.CLAVE_POR_DEFECTO.encode())
         assert z.namelist() == [nombre_firmado, nombre_otro] and z.read(nombre_firmado) == original and z.read(nombre_otro) == solo_programa
@@ -576,11 +577,13 @@ if instaladores.siete():
         # a) Sin --abrir: un fichero suelto, como siempre
         r = recomposicion.recomponer(tmp / "setup.exe", None, [], True)
         assert r["estado"] == "SIN CAMBIOS" and contenido(tmp) == ["carga", "setup.exe"], r
-        # b) Con --abrir: se abre como instalador 7z, se queda con los dos ejecutables (el texto no) y el envoltorio fuera
+        # b) Con --abrir: se abre como instalador 7z, se queda con todo lo que instala (desde el 2026-11-24 también el texto: de un juego, sus datos) y el
+        # envoltorio fuera; con tan pocos ficheros, el texto también se mira a fondo (Defender lo escanea)
         p = recomposicion.propuesta(tmp / "setup.exe", None, True, abrir=True)
         assert [(c["nombre"], c["decision"], c["verificado"]) for c in p["componentes"]] == [
-            ("setup.exe", "quitado", False), ("lanzador.exe", "conservado", False), ("programa.exe", "conservado", True)], p
-        assert "instalador 7z abierto con 7-Zip: 2 ejecutables y 1 fichero más que no es un ejecutable y no se conserva" in p["componentes"][0]["motivo"], p
+            ("setup.exe", "quitado", False), ("lanzador.exe", "conservado", False), ("leeme.txt", "conservado", False), ("programa.exe", "conservado", True)], p
+        assert "instalador 7z abierto con 7-Zip: 2 ejecutables y 1 fichero más" in p["componentes"][0]["motivo"], p
+        assert not any("Defender" in s for s in p["componentes"][2]["sin_comprobar"]), p["componentes"][2]
         # c) Con --solo-verificados sale solo el firmado, idéntico; y lo mismo dentro de un zip cifrado (--clave)
         r = recomposicion.recomponer(tmp / "setup.exe", None, [], True, abrir=True, solo_verificados=True)
         assert r["estado"] == "VERIFICADO", r
@@ -675,7 +678,7 @@ else:
 
 # Inno Setup (lo abre innoextract, de mentira aquí): se reconoce por su marca, y si saca algo y falla en un fichero vale lo sacado y el tipo lo dice
 def innoextract_de_mentira(ruta, destino, codigo=2):
-    destino.mkdir()
+    destino.mkdir(exist_ok=True)  # desde el 2026-11-24 la carpeta ya existe (instaladores._carpeta_temporal), como para innoextract de verdad
     (destino / "app").mkdir()
     (destino / "app" / "programa.exe").write_bytes(original)
     (destino / "app" / "leeme.txt").write_bytes(b"texto")

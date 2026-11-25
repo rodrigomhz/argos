@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import io
 import json
+import shutil
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -172,25 +173,66 @@ try:
         except ErrorAnalisis as error:
             assert str(error) == texto_error, error
     assert avisos == []
-    # 5b. 2026-11-23: una bomba zip (o un zip con demasiados ficheros) se rechaza antes de leer nada, por lo que declara cada fichero; con los topes de verdad, dos.zip pasa
+    # 5b. Sin topes fijos (2026-11-24; antes, 500 ficheros y 1 GiB): una bomba zip se rechaza por lo que es y antes de leer nada. a) Ficheros que se pisan: lo que
+    # dicen ocupar comprimidos pasa de lo que ocupa el zip (aquí, haciéndole creer que el zip ocupa 10 bytes)
     from remany import identificacion  # noqa: E402
 
     leidos = []
-    for topes, motivo in (({"TOPE_ZIP_BYTES": 10}, "y 0 MB descomprimido, más del tope (500 ficheros y 0 MB)"), ({"TOPE_ZIP_FICHEROS": 1}, "lleva 2 ficheros")):
-        with mock.patch.multiple(identificacion, **topes):
-            try:
-                analisis.analizar(texto, "infected", sin_red=True, avisar=avisar)
-                raise AssertionError("tendría que haber fallado")
-            except ErrorAnalisis as error:
-                assert "bomba zip" in str(error) and "no se abre" in str(error) and motivo in str(error), error
-    assert avisos == []
-    with mock.patch.object(pyzipper.AESZipFile, "read", lambda *a, **k: leidos.append(a) or b""), mock.patch.object(identificacion, "TOPE_ZIP_BYTES", 10):
+    with mock.patch.object(pyzipper.AESZipFile, "read", lambda *a, **k: leidos.append(a) or b""), mock.patch.object(identificacion, "_tamano", lambda f: 10):
         try:
-            list(identificacion.miembros_zip(texto, "infected"))
-        except identificacion.ZipDemasiadoGrande:
-            pass
-    assert leidos == [], "no se lee ningún fichero antes de comprobar los topes"
+            analisis.analizar(texto, "infected", sin_red=True, avisar=avisar)
+            raise AssertionError("tendría que haber fallado")
+        except ErrorAnalisis as error:
+            assert "se pisan unos a otros" in str(error) and "bomba zip" in str(error) and "no se abre" in str(error), error
+    assert avisos == [] and leidos == [], "no se lee ningún fichero antes de comprobarlo"
+    # b) Uno que no cabe en memoria y se comprime más que ningún fichero de verdad (ceros en bzip2: miles de veces); si cabe, se lee (el relleno de ceros es un truco
+    # del malware para que los antivirus no lo miren, y se analiza)
+    ceros = tmp / "ceros.zip"
+    with pyzipper.AESZipFile(ceros, "w", compression=pyzipper.ZIP_BZIP2, encryption=pyzipper.WZ_AES) as z:
+        z.setpassword(b"infected")
+        z.writestr("ceros.bin", b"\0" * 20_000_000)
+    with mock.patch.object(identificacion, "cabe_en_memoria", lambda tamano: tamano < 1_000_000):
+        try:
+            list(identificacion.miembros_zip(str(ceros), "infected"))
+            raise AssertionError("tendría que haber fallado")
+        except identificacion.ZipBomba as error:
+            assert "veces más que comprimido" in str(error), error
+    [(nombre, datos)] = identificacion.miembros_zip(str(ceros), "infected")
+    assert nombre == "ceros.bin" and datos == b"\0" * 20_000_000
+    # c) Sin tope de número: 600 ficheros (antes, con más de 500 no se abría)
+    assert sum(1 for _ in identificacion.miembros_zip(zip_aes("muchos.zip", {f"f{i}.txt": b"x" for i in range(600)}), "infected")) == 600
+    # d) Lo que no cabe en memoria sale como Grande: su huella, leída por trozos, y lo que necesita el fichero entero, «no aplicado» con el motivo
+    with mock.patch.object(identificacion, "cabe_en_memoria", lambda tamano: tamano < 5):
+        informes = analisis.analizar(texto, "infected", sin_red=True)
+    assert [i["identificacion"]["sha256"] for i in informes] == [hashlib.sha256(b"hola remany").hexdigest(), hashlib.sha256(b"adios remany").hexdigest()], informes
+    assert all(i["estatico"]["ember"]["estado"] == "no aplicado" and "no cabe en memoria" in i["estatico"]["ember"]["detalle"] for i in informes), informes
     assert [n for n, _ in identificacion.miembros_zip(texto, "infected")] == ["uno.txt", "dos.txt"]
+    # e) Una carpeta (un juego instalado): cada fichero con su ruta dentro. Con más de A_FONDO_TODO, lo que no se ejecuta solo (aquí, texto) va por su huella y YARA:
+    # Defender, DIE, EMBER y capa dicen DATOS_DE_PAQUETE; el ejecutable, a fondo
+    juego = tmp / "juego"
+    (juego / "datos").mkdir(parents=True)
+    for i in range(identificacion.A_FONDO_TODO):
+        (juego / "datos" / f"textura{i:02}.txt").write_bytes(b"pixeles %d" % i)
+    (juego / "juego.exe").write_bytes(Path(notepad).read_bytes())
+    with contextlib.ExitStack() as pila:
+        sustituir(pila, estatico, defender=lambda ruta, puerta=True: {"estado": "sin amenazas", "detalle": ""})
+        sustituir(pila, ember, puntuar=lambda datos: {"estado": "ok", "puntuacion": 0.01})
+        sustituir(pila, herramientas, die=lambda ruta: {"estado": "ok", "detectado": {}}, capa=lambda ruta: {"estado": "ok", "capacidades": []})
+        informes = analisis.analizar(str(juego), sin_red=True)
+    assert [i["nombre"] for i in informes] == ["juego.exe"] + [f"datos/textura{i:02}.txt" for i in range(identificacion.A_FONDO_TODO)], [i["nombre"] for i in informes]
+    exe, textura = informes[0]["estatico"], informes[1]["estatico"]
+    assert exe["pe"] is not None and exe["defender"]["estado"] == "sin amenazas", exe
+    # capa (minutos por ejecutable) salta en un paquete grande lo que lleva firma válida (notepad la lleva en el catálogo de Windows)
+    assert exe["capa"] == (analisis.CAPA_FIRMADO if exe["firma"]["estado"] == "válida" else {"estado": "ok", "capacidades": []}), (exe["firma"], exe["capa"])
+    assert all(textura[parte] == analisis.DATOS_DE_PAQUETE for parte in ("defender", "ember", "die", "capa")) and textura["yara"] in ([], None), textura
+    assert any("fichero de datos de un paquete" in falta for falta in informes[1]["veredicto"]["no_comprobado"]), informes[1]["veredicto"]
+    # ...y con A_FONDO_TODO o menos (el zip de una muestra), todo a fondo como siempre
+    (juego / "juego.exe").unlink()
+    with contextlib.ExitStack() as pila:
+        sustituir(pila, estatico, defender=lambda ruta, puerta=True: {"estado": "sin amenazas", "detalle": ""})
+        sustituir(pila, herramientas, die=lambda ruta: {"estado": "ok", "detectado": {}})
+        informes = analisis.analizar(str(juego), sin_red=True)
+    assert len(informes) == identificacion.A_FONDO_TODO and informes[0]["estatico"]["defender"]["estado"] == "sin amenazas", informes[0]
 
     # 6. Las secciones limitadas calculan solo lo pedido: sin el estático no se toca nada de él, y al revés
     with contextlib.ExitStack() as pila:
@@ -267,8 +309,6 @@ try:
         [informe] = analisis.informes(zip_pe, "x", sin_red=True, secciones=("estatico",), partes=("capa",))
         assert eventos == ["copia", ("capa", True), "borrada"] and informe["estatico"]["capa"]["estado"] == "ok", (eventos, informe)
 finally:
-    for hijo in tmp.iterdir():
-        hijo.unlink()
-    tmp.rmdir()
+    shutil.rmtree(tmp)  # con la carpeta del juego de 5b dentro
 
 print("OK")

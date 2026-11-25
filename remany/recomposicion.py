@@ -6,17 +6,21 @@ cuando lleva bytes que no son del certificado, quitar las macros de un documento
 (abrir), tratar un ejecutable como el paquete de los ejecutables que lleva dentro a la vista (incrustados.buscar).
 Las evidencias salen del motor común (analisis), medidas sobre los bytes que se quedan.
 """
+import contextlib
 import hashlib
-import io
 import json
+import secrets
+import shutil
 import struct
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
 
 import pefile
 import pyzipper
+from magika import Magika
 
-from remany import analisis, documentos, estatico, herramientas, incrustados, instaladores, listas, pdf, veredicto
+from remany import analisis, documentos, estatico, herramientas, identificacion, incrustados, instaladores, listas, pdf, veredicto
 
 SEGURIDAD = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
 NOTA = "la recomposición no cambia el veredicto del análisis"
@@ -126,17 +130,9 @@ def _nombre_peligroso(nombre):
     return bool(ruta.drive or ruta.root or ".." in ruta.parts)
 
 
-def _informes(medidos, sin_red):
-    """Un informe del motor común (analisis.analizar) por cada (nombre, bytes) de `medidos`, en el mismo orden, con solo las partes de PARTES.
-
-    El motor lee ficheros y miembros de zip, no bytes sueltos: se le da un zip en memoria y sin cifrar. Nada de la muestra toca el disco
-    salvo la copia temporal que el propio motor escribe tras pasar la puerta de Defender (estatico.copia_temporal).
-    """
-    memoria = io.BytesIO()
-    with pyzipper.AESZipFile(memoria, "w") as z:
-        for nombre, datos in medidos:
-            z.writestr(nombre, datos)
-    return analisis.analizar(memoria, "", sin_red, partes=PARTES)  # clave vacía: el zip no está cifrado
+def _tamano(datos):
+    """Bytes de unos bytes o de un identificacion.Grande."""
+    return datos.tamano if isinstance(datos, identificacion.Grande) else len(datos)
 
 
 def _evidencias(nombre, informe):
@@ -156,7 +152,7 @@ def _evidencias(nombre, informe):
     antivirus = e["defender"]
     if antivirus["estado"] == "DETECTADO":
         evidencias.append(f"Defender: {antivirus['detalle']}")
-    elif antivirus["estado"] != "sin amenazas":
+    elif antivirus["estado"] not in ("sin amenazas", "no aplica"):  # «no aplica»: un fichero de datos de un paquete (analisis.DATOS_DE_PAQUETE), que no se escanea
         sin_comprobar.append(f"Defender ({antivirus['estado']})")
     firma = e["firma"]
     if firma is not None and firma.get("serie"):
@@ -225,7 +221,7 @@ def _ficha(nombre, antes, decision, final, motivo, queda_como, informe):
     if queda_como != nombre:
         motivo += f"; pasa a llamarse {queda_como.rpartition('/')[2]}"
     sha_final = informe["identificacion"]["sha256"]
-    sha_antes = sha_final if final is antes else hashlib.sha256(antes).hexdigest()
+    sha_antes = sha_final if final is antes else hashlib.sha256(antes).hexdigest()  # un identificacion.Grande nunca cambia: final es antes
     pe, firma = informe["estatico"]["pe"], informe["estatico"]["firma"]
     evidencias, sin_comprobar = _evidencias(nombre, informe)
     sospechas, sin_ember = _sospechas(informe)
@@ -246,8 +242,8 @@ def _ficha(nombre, antes, decision, final, motivo, queda_como, informe):
         "nombre_despues": None if quitado else queda_como,
         "sha256_antes": sha_antes,
         "sha256_despues": None if quitado else sha_final,
-        "bytes_antes": len(antes),
-        "bytes_despues": None if quitado else len(final),
+        "bytes_antes": _tamano(antes),
+        "bytes_despues": None if quitado else _tamano(final),
         "decision": decision,
         "motivo": motivo,
         "evidencias": evidencias,
@@ -258,9 +254,10 @@ def _ficha(nombre, antes, decision, final, motivo, queda_como, informe):
     }
 
 
-def _escribir(ruta, clave, suelto, verificado, finales, resultado, carpeta=None):
+def _escribir(ruta, clave, suelto, verificado, espera, resultado, carpeta=None):
     """Escribe el manifiesto y la salida en `carpeta` (None: junto a la entrada). Nunca sobrescribe: si ya hay una copia de antes, la nueva lleva un número
-    (<nombre>-recompuesto-2...; recomponer dos veces el mismo fichero daba error, 2026-11-23). Si aun así aparece entre medias, error ("x": crear o fallar)."""
+    (<nombre>-recompuesto-2...; recomponer dos veces el mismo fichero daba error, 2026-11-23). Si aun así aparece entre medias, error ("x": crear o fallar).
+    espera: el zip de espera de recomponer, abierto para leer: lo que se queda, en orden; se copia por trozos (2026-11-24: nada entero en memoria)."""
     carpeta = Path(carpeta).absolute() if carpeta else ruta.parent  # absoluta: es la ruta que se enseña
     if not carpeta.is_dir():
         raise ErrorRecomposicion(f"la carpeta de salida no existe: {carpeta}")
@@ -274,16 +271,18 @@ def _escribir(ruta, clave, suelto, verificado, finales, resultado, carpeta=None)
     else:
         raise ErrorRecomposicion(f"ya hay 999 copias recompuestas de {ruta.name} en {carpeta}: borra alguna y repite")
     resultado["salidas"] = [str(salida), str(manifiesto)]
+    piezas = espera.infolist()
     if suelto and verificado:
-        with open(salida, "xb") as f:
-            f.write(finales[0][1])
+        with espera.open(piezas[0]) as origen, open(salida, "xb") as destino:
+            shutil.copyfileobj(origen, destino, 1024 * 1024)
     else:
         cifrado = not verificado  # un zip verificado sale sin cifrar
         with pyzipper.AESZipFile(salida, "x", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES if cifrado else None) as z:
             if cifrado:
                 z.setpassword((clave or CLAVE_POR_DEFECTO).encode())
-            for nombre, datos in finales:
-                z.writestr(nombre, datos)
+            for info in piezas:
+                with espera.open(info) as origen, z.open(info.filename, "w", force_zip64=True) as destino:
+                    shutil.copyfileobj(origen, destino, 1024 * 1024)
     with open(manifiesto, "x", encoding="utf-8") as f:
         json.dump(resultado, f, ensure_ascii=False, indent=2)
 
@@ -351,131 +350,178 @@ def _soltados(ruta, clave, ejecutar, avisar=None, datos=b""):
     return piezas, nota, rutas
 
 
-def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, ejecutar=None, clave_contenedor=None):
-    """El informe de recomposición de una entrada, sin escribir nada. avisar({"fase": ...}), si se da, cuenta el progreso. abrir, solo_verificados y
-    clave_contenedor: ver recomponer."""
-    ruta = Path(ruta).absolute()  # para que las rutas que se imprimen y van al manifiesto no dependan de la carpeta de trabajo
-    suelto = clave is None and not abrir
-    nota_envoltorio, rutas_soltados = "", {}
-    if abrir:
+def _zip(ruta, clave, pila):
+    """El zip de la entrada, abierto en pila, y sus ficheros; con los mismos mensajes que el análisis para el zip roto y la bomba zip."""
+    try:
+        z, infos = identificacion.abrir_zip(ruta, clave)
+    except pyzipper.BadZipFile:
+        raise ErrorRecomposicion("el fichero no es un zip válido o está roto") from None
+    except identificacion.ZipBomba as error:
+        raise ErrorRecomposicion(str(error)) from None
+    pila.enter_context(z)
+    return z, infos
+
+
+def _miembro(z, info):
+    """identificacion.leer_miembro con los mensajes del análisis: pyzipper da RuntimeError con la contraseña mala, y BadZipFile con un fichero roto."""
+    try:
+        return identificacion.leer_miembro(z, info)
+    except RuntimeError:
+        raise ErrorRecomposicion("contraseña incorrecta") from None
+    except pyzipper.BadZipFile as error:
+        raise ErrorRecomposicion(f"el zip está roto: {error}") from None
+
+
+def _piezas(ruta, clave, abrir, ejecutar, clave_contenedor, avisar, pila):
+    """Los componentes de una entrada para medirlos de uno en uno: ([(nombre, cargar)], nota del envoltorio, rutas de lo soltado, si se quitan los repetidos), con
+    cargar() → bytes o identificacion.Grande; los nombres se saben antes de leer ninguno. Lo que tiene que seguir abierto mientras se leen (el zip, la carpeta de lo
+    que sacó 7-Zip) va a pila. Con abrir, el primero es el envoltorio. ErrorRecomposicion (o AbrirNoAplica, ContenedorCifrado) si no se puede."""
+    if not abrir:
+        if clave is None and ruta.is_dir():
+            # Una carpeta (2026-11-24: un juego instalado): cada fichero es un componente, como en un zip; sin seguir enlaces ni uniones
+            return [(dentro, lambda f=fichero: identificacion.cargar(f)) for dentro, fichero in identificacion.ficheros_carpeta(ruta)], "", {}, False
         if clave is None:
-            nombre_entrada, entero = ruta.name, ruta.read_bytes()
-        else:
-            # Con --clave, el ejecutable es el único fichero de un zip cifrado (como llegan las muestras): se abre en memoria y nunca toca el disco en claro
-            try:
-                contenido = analisis.miembros(ruta, clave)
-            except analisis.ErrorAnalisis as error:
-                raise ErrorRecomposicion(str(error)) from None
-            if len(contenido) != 1:
-                raise AbrirNoAplica(f"con --clave, --abrir necesita un zip con un solo fichero (el ejecutable); este lleva {len(contenido)}",
-                                    f"el zip lleva {len(contenido)} ficheros, y se abre un ejecutable cada vez")
-            nombre_entrada, entero = contenido[0]
-        # Un contenedor (ISO, IMG, 7z, RAR...: no es un ejecutable) se abre entero con 7-Zip y cada fichero de dentro se recompone por separado (ejecutables,
-        # documentos, accesos directos); el contenedor, el envoltorio, no se conserva
+            # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de remAny (--clave es obligatoria para abrir paquetes).
+            # Tampoco se abren los instaladores autoextraíbles (NSIS, Inno): sin --abrir son un solo componente
+            return [(ruta.name, lambda: identificacion.cargar(ruta))], "", {}, False
+        z, infos = _zip(ruta, clave, pila)
+        return [(info.filename, lambda info=info: _miembro(z, info)) for info in infos], "", {}, False
+    if clave is None:
+        if ruta.is_dir():
+            raise AbrirNoAplica("--abrir es para un fichero (un ejecutable, un instalador o un contenedor): de una carpeta ya se recompone cada fichero por separado",
+                                "es una carpeta: cada fichero ya se recompone por separado")
+        nombre_entrada, entero = ruta.name, identificacion.cargar(ruta)
+    else:
+        # Con --clave, el ejecutable es el único fichero de un zip cifrado (como llegan las muestras): se abre en memoria y nunca toca el disco en claro
+        z, infos = _zip(ruta, clave, pila)
+        if len(infos) != 1:
+            raise AbrirNoAplica(f"con --clave, --abrir necesita un zip con un solo fichero (el ejecutable); este lleva {len(infos)}",
+                                f"el zip lleva {len(infos)} ficheros, y se abre un ejecutable cada vez")
+        nombre_entrada, entero = infos[0].filename, _miembro(z, infos[0])
+    envoltorio = (nombre_entrada, lambda: entero)
+    # Un contenedor (ISO, IMG, 7z, RAR...: no es un ejecutable) se abre entero con 7-Zip y cada fichero de dentro se recompone por separado (ejecutables,
+    # documentos, accesos directos, datos); el contenedor, el envoltorio, no se conserva
+    if not ejecutar:
         try:
-            contenedor = instaladores.abrir_contenedor(entero, nombre_entrada, clave_contenedor) if not ejecutar else None
+            contenedor = pila.enter_context(instaladores.contenedor(entero, nombre_entrada, clave_contenedor))
         except instaladores.ContenedorCifrado as error:
             raise ContenedorCifrado(str(error)) from None
         except instaladores.ErrorInstalador as error:
             raise ErrorRecomposicion(str(error)) from None
         if contenedor and contenedor[1]:
             tipo, ficheros, bloqueados = contenedor
-            piezas = [(nombre_entrada, entero)] + ficheros
-            nota_envoltorio = f"; contenedor {tipo} abierto con 7-Zip: {len(ficheros)} {'fichero' if len(ficheros) == 1 else 'ficheros'}" + (
+            nota = f"; contenedor {tipo} abierto con 7-Zip: {len(ficheros)} {'fichero' if len(ficheros) == 1 else 'ficheros'}" + (
                 f" ({len(bloqueados)} más los bloqueó Defender al sacarlos)" if bloqueados else "")
-        else:
-            dentro, codificados = incrustados.buscar(entero), incrustados.codificados(entero) + incrustados.cifrados(entero)
-            soltados, nota_soltados, rutas_soltados = _soltados(ruta, clave, ejecutar, avisar, entero) if ejecutar else ([], "", {})
-            # Un instalador (NSIS, autoextraíble de 7-Zip o WinRAR, cabinet) se abre con 7-Zip: lo que instala va comprimido y no se ve a la vista.
-            # Si 7-Zip lo reconoce pero no puede abrirlo, se sigue con lo que se vea a la vista, y el motivo del envoltorio lo cuenta
-            try:
-                instalador = instaladores.abrir(entero, nombre_entrada)
-            except instaladores.ErrorInstalador as error:
-                instalador, nota_envoltorio = None, f"; no se pudo abrir como instalador: {error}"
-                if not dentro and not codificados and not ejecutar:
-                    raise ErrorRecomposicion(str(error)) from None
-            if instalador and instalador[1]:  # sin ejecutables no cuenta como instalador: p. ej. un lanzador con un zip de scripts pegado (el remany.exe de pip)
-                tipo, ejecutables, resto = instalador
-                con = "" if tipo == "zip" else f" con {instaladores.inno_con(tipo.split()[2])}" if tipo.startswith("Inno Setup") else " con 7-Zip"
-                nota_envoltorio = f"; instalador {tipo} abierto{con}: {len(ejecutables)} {'ejecutable' if len(ejecutables) == 1 else 'ejecutables'}" + (
-                    (f" y 1 fichero más que no es un ejecutable y no se conserva" if len(resto) == 1 else
-                     f" y {len(resto)} ficheros más que no son ejecutables y no se conservan") if resto else "")
-                # El primero es el propio fichero, el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
-            a_la_vista = [(nombre, entero[inicio:fin]) for nombre, inicio, fin in dentro] + codificados + soltados
-            nota_envoltorio += nota_soltados
-            if instalador and instalador[1] or a_la_vista:
-                # Lo que instala y lo que va a la vista o en base64, juntos: un instalador puede llevar algo pegado detrás (un autoextraíble de malware con el
-                # programa legítimo pegado: visto con evaluar_recomposicion.py). El mismo contenido por dos caminos sale una sola vez
-                vistos, unicos = set(), []
-                for nombre, contenido in (instalador[1] if instalador and instalador[1] else []) + a_la_vista:
-                    huella = hashlib.sha256(contenido).digest()
-                    if huella not in vistos:
-                        vistos.add(huella)
-                        unicos.append((nombre, contenido))
-                piezas = [(nombre_entrada, entero)] + unicos
-            elif ejecutar:  # ejecutado y sin nada que soltara (o solo copias de Windows): solo el envoltorio, que se mide y se quita; sale NO RECUPERABLE con el porqué
-                piezas = [(nombre_entrada, entero)]
-            else:
-                raise AbrirNoAplica("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
-                                         "(los instaladores Inno Setup necesitan innoextract e innounp, que baja «remany actualiza», y los demás 7-Zip instalado)",
-                                    "no se ve ningún ejecutable dentro (o no es un ejecutable, o lo que lleva va comprimido o cifrado)")
-    elif suelto:
-        # ponytail: un zip sin contraseña se trata como un fichero suelto, como en el resto de remAny (--clave es obligatoria para abrir paquetes).
-        # Tampoco se abren los instaladores autoextraíbles (NSIS, Inno): en v1 son un solo componente. Y el fichero entero va a memoria, como en «estatico»
-        piezas = [(ruta.name, ruta.read_bytes())]
-    else:
-        try:
-            piezas = analisis.miembros(ruta, clave)  # los mismos mensajes que el análisis para la contraseña mala y el zip roto
-        except analisis.ErrorAnalisis as error:
+            return [envoltorio] + [(dentro, cargar) for dentro, cargar, _ in ficheros], nota, {}, False
+    # Lo que va a la vista, en base64 o cifrado dentro de sus bytes (en uno que no cabe en memoria no se busca)
+    grande = isinstance(entero, identificacion.Grande)
+    dentro = [] if grande else incrustados.buscar(entero)
+    codificados = [] if grande else incrustados.codificados(entero) + incrustados.cifrados(entero)
+    soltados, nota_soltados, rutas_soltados = _soltados(ruta, clave, ejecutar, avisar, entero) if ejecutar else ([], "", {})
+    # Un instalador (NSIS, Inno Setup, MSI, autoextraíble de 7-Zip o WinRAR, cabinet): lo que instala va comprimido y no se ve a la vista. Si se reconoce pero no se
+    # puede abrir, se sigue con lo que se vea a la vista, y el motivo del envoltorio lo cuenta
+    nota_envoltorio, instalado = "", []
+    try:
+        instalador = pila.enter_context(instaladores.instalador(entero, nombre_entrada))
+    except instaladores.ErrorInstalador as error:
+        instalador, nota_envoltorio = None, f"; no se pudo abrir como instalador: {error}"
+        if not dentro and not codificados and not ejecutar:
             raise ErrorRecomposicion(str(error)) from None
-    nombres = [nombre for nombre, _ in piezas]
-    for nombre in quitar:
-        if nombre not in nombres:
-            raise ErrorRecomposicion(f"--quitar {nombre!r}: no hay ningún componente con ese nombre; los que hay son: {', '.join(map(repr, nombres)) or 'ninguno'}")
-    if avisar:
-        avisar({"fase": "midiendo", "componentes": len(piezas)})
+    # Sin ejecutables no cuenta como instalador: p. ej. un lanzador con un zip de scripts pegado (el remany.exe de pip)
+    if instalador and any(es_pe for _, _, es_pe in instalador[1]):
+        tipo, ficheros, bloqueados = instalador
+        ejecutables = sum(es_pe for _, _, es_pe in ficheros)
+        con = "" if tipo == "zip" else f" con {instaladores.inno_con(tipo.split()[2])}" if tipo.startswith("Inno Setup") else " con 7-Zip"
+        # Desde el 2026-11-24 se queda TODO lo que instala, no solo los ejecutables: de un juego, sus datos (con «Solo lo verificado» se van igual: no llevan firma)
+        nota_envoltorio = f"; instalador {tipo} abierto{con}: {ejecutables} {'ejecutable' if ejecutables == 1 else 'ejecutables'}" + (
+            f" y {len(ficheros) - ejecutables} {'fichero' if len(ficheros) - ejecutables == 1 else 'ficheros'} más" if len(ficheros) > ejecutables else "") + (
+            f" ({len(bloqueados)} más los bloqueó Defender al sacarlos)" if bloqueados else "")
+        instalado = [(dentro_, cargar) for dentro_, cargar, _ in ficheros]
+    a_la_vista = [(nombre, lambda inicio=inicio, fin=fin: entero[inicio:fin]) for nombre, inicio, fin in dentro] + [
+        (nombre, lambda contenido=contenido: contenido) for nombre, contenido in codificados + soltados]
+    nota_envoltorio += nota_soltados
+    if instalado or a_la_vista:
+        # Lo que instala y lo que va a la vista o en base64, juntos: un instalador puede llevar algo pegado detrás (un autoextraíble de malware con el programa
+        # legítimo pegado: visto con evaluar_recomposicion.py). El mismo contenido por dos caminos sale una sola vez (al medirlo)
+        return [envoltorio] + instalado + a_la_vista, nota_envoltorio, rutas_soltados, True
+    if ejecutar:  # ejecutado y sin nada que soltara (o solo copias de Windows): solo el envoltorio, que se mide y se quita; sale NO RECUPERABLE con el porqué
+        return [envoltorio], nota_envoltorio, rutas_soltados, False
+    raise AbrirNoAplica("no se ve ningún ejecutable dentro de este fichero: o no es un ejecutable de Windows, o lo que lleva va comprimido o cifrado "
+                        "(los instaladores Inno Setup necesitan innoextract e innounp, que baja «remany actualiza», y los demás 7-Zip instalado)",
+                        "no se ve ningún ejecutable dentro (o no es un ejecutable, o lo que lleva va comprimido o cifrado)")
 
-    # (nombre, antes, decisión, bytes que se quedan, motivo, nombre con el que se quedan); todo se mide sobre los bytes finales, ya recortados o desarmados,
-    # en una sola pasada del motor
-    decididos = [(nombre, antes, *(("quitado", antes, ENVOLTORIO + nota_envoltorio, nombre) if abrir and i == 0 else _decidir(nombre, antes, nombre in quitar)))
-                 for i, (nombre, antes) in enumerate(piezas)]
-    # Un documento sin macros cambia de extensión: si en el zip ya había otro fichero con ese nombre, el desarmado lleva «-sin-macros» para no taparlo
-    ocupados = set(nombres)
-    for i, (nombre, antes, decision, final, motivo, queda_como) in enumerate(decididos):
-        while queda_como != nombre and queda_como in ocupados:
-            base, punto, extension = queda_como.rpartition(".")
-            queda_como = f"{base}-sin-macros{punto}{extension}"
-        ocupados.add(queda_como)
-        decididos[i] = (nombre, antes, decision, final, motivo, queda_como)
-    if herramientas.cortado():  # cerrar la ventana a mitad de una recomposición: no se sigue midiendo ni se escribe nada
-        raise ErrorRecomposicion("remAny se está cerrando")
-    informes = _informes([(queda_como, final) for _, _, _, final, _, queda_como in decididos], sin_red)
-    fichas = [_ficha(*decidido, informe) for decidido, informe in zip(decididos, informes, strict=True)]
-    for ficha in fichas:  # rama B: dónde lo escribió la muestra
-        if ejecutar and ficha["nombre"] in rutas_soltados:
-            ficha["motivo"] += f"; soltado en C:\\{rutas_soltados[ficha['nombre']]}"
-    # Rama B: de lo soltado, lo que es del propio Windows no es un programa que llevara la muestra, aunque sea íntegro: lo verificado SOLO por un catálogo de
-    # Windows (lo escribe el sistema mientras corre la muestra: 2026-11-22, dos DLL junto al python.exe del dropper de prueba) y lo firmado como «Microsoft
-    # Windows», el certificado del sistema operativo (un CoinMiner trae DLL de Windows de otra compilación para cargar las suyas en su lugar). Los programas de
-    # Microsoft que no son Windows firman como «Microsoft Corporation» y siguen saliendo
-    for ficha in fichas:
-        firma = ficha["firma"] or {}
-        if ejecutar and ficha["nombre"].startswith("soltado-") and ficha["verificado"] and (
-                firma.get("tipo") == "en un catálogo de Windows" or (firma.get("firmante") or "").startswith("CN=Microsoft Windows,")):
-            ficha.update(decision="quitado", verificado=False, nombre_despues=None, sha256_despues=None, bytes_despues=None,
-                         motivo=f"componente de Windows ({'verificado solo por un catálogo de Windows' if firma.get('tipo') == 'en un catálogo de Windows' else 'firmado como «Microsoft Windows»'}): "
-                                "lo escribió el sistema o la muestra lo trae para usarlo, pero no es un programa recuperado" + ficha["motivo"][ficha["motivo"].find("; soltado en"):] * ("; soltado en" in ficha["motivo"]))
-    if solo_verificados:  # lo que no se puede verificar se va, lo haya nombrado el usuario o no: lo que sale es solo lo que firmó su fabricante
-        for ficha in fichas:
-            if ficha["decision"] != "quitado" and not ficha["verificado"]:
+
+def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, ejecutar=None, clave_contenedor=None, guardar=None):
+    """El informe de recomposición de una entrada. avisar({"fase": ...}), si se da, cuenta el progreso. abrir, solo_verificados y clave_contenedor: ver recomponer.
+    Los componentes se miden de uno en uno, sin tenerlos todos en memoria (2026-11-24); guardar(nombre, bytes o identificacion.Grande), si se da, recibe cada uno
+    que se queda en cuanto está medido (recomponer lo escribe así en su zip de espera)."""
+    ruta = Path(ruta).absolute()  # para que las rutas que se imprimen y van al manifiesto no dependan de la carpeta de trabajo
+    suelto = clave is None and not abrir and not ruta.is_dir()
+    with contextlib.ExitStack() as pila:
+        piezas, nota_envoltorio, rutas_soltados, sin_repetidos = _piezas(ruta, clave, abrir, ejecutar, clave_contenedor, avisar, pila)
+        nombres = [nombre for nombre, _ in piezas]
+        for nombre in quitar:
+            if nombre not in nombres:
+                raise ErrorRecomposicion(f"--quitar {nombre!r}: no hay ningún componente con ese nombre; los que hay son: {', '.join(map(repr, nombres)) or 'ninguno'}")
+        if avisar:
+            avisar({"fase": "midiendo", "componentes": len(piezas)})
+        # Un documento sin macros cambia de extensión: si en el paquete ya había otro fichero con ese nombre, el desarmado lleva «-sin-macros» para no taparlo
+        ocupados, vistos, fichas = set(nombres), set(), []
+        magika = Magika()
+        for i, (nombre, cargar) in enumerate(piezas):
+            if herramientas.cortado():  # cerrar la ventana a mitad de una recomposición: no se sigue midiendo ni se escribe nada
+                raise ErrorRecomposicion("remAny se está cerrando")
+            if avisar and len(piezas) > 1:
+                avisar({"fase": "midiendo", "componentes": len(piezas), "hecho": i})
+            try:
+                antes = cargar()
+            except OSError as error:  # Defender lo borró entre que se sacó y se leyó, o el fichero de la carpeta está en uso
+                fichas.append(_ficha_sin_leer(nombre, f"no se pudo leer ({error.strerror or error}): no se conserva"))
+                continue
+            if sin_repetidos and i > 0 and not isinstance(antes, identificacion.Grande):
+                huella = hashlib.sha256(antes).digest()
+                if huella in vistos:
+                    continue
+                vistos.add(huella)
+            if abrir and i == 0:  # el envoltorio: se mide como los demás (sus evidencias cuentan qué es) pero nunca se conserva
+                decision, final, motivo, queda_como = "quitado", antes, ENVOLTORIO + nota_envoltorio, nombre
+            elif isinstance(antes, identificacion.Grande):  # no cabe en memoria: ni se desarma ni se recorta; se mira su huella (y Defender y YARA si está en el disco)
+                decision, final, queda_como = ("quitado" if nombre in quitar else "conservado"), antes, nombre
+                motivo = "lo quitaste tú" if nombre in quitar else f"no cabe en memoria ({antes.tamano / 1024 ** 3:.1f} GB): solo se comprobó su huella" + (
+                    ", Defender y YARA" if antes.ruta else "")
+            else:
+                decision, final, motivo, queda_como = _decidir(nombre, antes, nombre in quitar)
+            while queda_como != nombre and queda_como in ocupados:
+                base, punto, extension = queda_como.rpartition(".")
+                queda_como = f"{base}-sin-macros{punto}{extension}"
+            ocupados.add(queda_como)
+            # En un paquete grande (un juego), lo que no se ejecuta solo (texturas, sonido...) se mide por su huella y YARA (analisis.informe_de); uno pequeño, entero
+            informe = analisis.informe_de(queda_como, final, sin_red, partes=PARTES, magika=magika, paquete=len(piezas) > identificacion.A_FONDO_TODO)
+            ficha = _ficha(nombre, antes, decision, final, motivo, queda_como, informe)
+            if ejecutar and ficha["nombre"] in rutas_soltados:  # rama B: dónde lo escribió la muestra
+                ficha["motivo"] += f"; soltado en C:\\{rutas_soltados[ficha['nombre']]}"
+            # Rama B: de lo soltado, lo que es del propio Windows no es un programa que llevara la muestra, aunque sea íntegro: lo verificado SOLO por un catálogo de
+            # Windows (lo escribe el sistema mientras corre la muestra: 2026-11-22, dos DLL junto al python.exe del dropper de prueba) y lo firmado como «Microsoft
+            # Windows», el certificado del sistema operativo (un CoinMiner trae DLL de Windows de otra compilación para cargar las suyas en su lugar). Los programas de
+            # Microsoft que no son Windows firman como «Microsoft Corporation» y siguen saliendo
+            firma = ficha["firma"] or {}
+            if ejecutar and ficha["nombre"].startswith("soltado-") and ficha["verificado"] and (
+                    firma.get("tipo") == "en un catálogo de Windows" or (firma.get("firmante") or "").startswith("CN=Microsoft Windows,")):
+                ficha.update(decision="quitado", verificado=False, nombre_despues=None, sha256_despues=None, bytes_despues=None,
+                             motivo=f"componente de Windows ({'verificado solo por un catálogo de Windows' if firma.get('tipo') == 'en un catálogo de Windows' else 'firmado como «Microsoft Windows»'}): "
+                                    "lo escribió el sistema o la muestra lo trae para usarlo, pero no es un programa recuperado" + ficha["motivo"][ficha["motivo"].find("; soltado en"):] * ("; soltado en" in ficha["motivo"]))
+            # Lo que no se puede verificar se va, lo haya nombrado el usuario o no: lo que sale es solo lo que firmó su fabricante
+            if solo_verificados and ficha["decision"] != "quitado" and not ficha["verificado"]:
                 ficha.update(decision="quitado", motivo=SIN_VERIFICAR_FUERA, nombre_despues=None, sha256_despues=None, bytes_despues=None)
-    # finales: (nombre, bytes) de lo que queda
-    finales = [(queda_como, final) for (_, _, _, final, _, queda_como), ficha in zip(decididos, fichas) if ficha["decision"] != "quitado"]
-
+            fichas.append(ficha)
+            if guardar and ficha["decision"] != "quitado":
+                guardar(queda_como, final)
     estado, no_escrito = _estado(fichas, suelto)
-
-    with ruta.open("rb") as f:
-        sha_entrada = hashlib.file_digest(f, "sha256").hexdigest()
+    if ruta.is_dir():
+        sha_entrada = None  # una carpeta no tiene huella: la tiene cada fichero
+    else:
+        with ruta.open("rb") as f:
+            sha_entrada = hashlib.file_digest(f, "sha256").hexdigest()
     resultado = {
         "entrada": {"nombre": ruta.name, "sha256": sha_entrada},
         "fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -490,8 +536,13 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
     }
     if avisar:
         avisar({"fase": "medido", "estado": estado})
-    resultado["_finales"] = finales  # privado: los bytes que se quedan, para que recomponer escriba sin volver a medir; propuesta lo quita
     return resultado
+
+
+def _ficha_sin_leer(nombre, motivo):
+    """La ficha de un componente que no se pudo leer: fuera, con su motivo."""
+    return {"nombre": nombre, "programa": "", "nombre_despues": None, "sha256_antes": None, "sha256_despues": None, "bytes_antes": None, "bytes_despues": None,
+            "decision": "quitado", "motivo": motivo, "evidencias": [], "sospechas": [], "sin_comprobar": [], "firma": None, "verificado": False}
 
 
 def propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, solo_verificados=False, clave_contenedor=None):
@@ -506,15 +557,14 @@ def propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, avisar=None, sol
             if ficha["nombre"] in propuestos:
                 ficha["decision"] = "quitado"
                 ficha["sha256_despues"] = ficha["bytes_despues"] = None
-        resultado["estado"], resultado["no_escrito"] = _estado(resultado["componentes"], clave is None and not abrir)
+        resultado["estado"], resultado["no_escrito"] = _estado(resultado["componentes"], clave is None and not abrir and not Path(ruta).is_dir())
         resultado["aviso"] = AVISO_SIN_RED if sin_red and resultado["estado"] == "VERIFICADO" else None
-    resultado.pop("_finales", None)
     return resultado
 
 
 def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verificados=False, carpeta=None, ejecutar=None, clave_contenedor=None):
-    """Recompone un fichero (o un zip, con su clave): recorta la zona de firma de los PE, quita las macros de los documentos de Office y quita los componentes
-    que se nombren en `quitar`.
+    """Recompone un fichero, un zip (con su clave) o una carpeta: recorta la zona de firma de los PE, quita las macros de los documentos de Office y quita los
+    componentes que se nombren en `quitar`.
 
     abrir: el fichero es un ejecutable y se recompone como el paquete de los ejecutables que lleva dentro a la vista (él mismo, el envoltorio, no se conserva).
     solo_verificados: de lo que quedaría, se va también todo lo que no esté verificado por la firma de su fabricante.
@@ -523,19 +573,40 @@ def recomponer(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_veri
     clave_contenedor: con abrir, la contraseña de un 7z o RAR cifrado con la suya propia (la que manda el atacante aparte); no va al manifiesto.
     Devuelve un dict con todo para imprimir y para el manifiesto (es también el contenido del .json). ErrorRecomposicion si no se puede.
     avisar({"fase": ...}), si se da, cuenta el progreso; herramientas.cortar() (cerrar la ventana) para antes de escribir.
+
+    Sin topes (2026-11-24): lo que se queda va, en cuanto se mide, a un zip de espera cifrado con una clave al azar en una carpeta temporal (nunca en claro ni todo en
+    memoria), y la salida se copia de él por trozos. Si no se puede escribir en el disco (la puerta de Defender), se mide igual y no se escribe nada.
     """
-    resultado = _medir(ruta, clave, quitar, sin_red, avisar, abrir or bool(ejecutar), solo_verificados, ejecutar, clave_contenedor)
-    finales = resultado.pop("_finales")
-    if resultado["estado"] in ("VERIFICADO", "SIN VERIFICAR"):
-        if herramientas.cortado():
-            raise ErrorRecomposicion("remAny se está cerrando")
-        puerta = estatico._puerta()  # escribir la salida en el disco es lo que haría que Windows la enviase a Microsoft con el envío automático activado
-        if puerta:
-            resultado["no_escrito"] = estatico.motivo_puerta(puerta)
-        else:
-            if avisar:
-                avisar({"fase": "escribiendo"})
-            _escribir(Path(ruta).absolute(), clave, clave is None and not abrir, resultado["estado"] == "VERIFICADO", finales, resultado, carpeta)
+    puerta = estatico._puerta()  # escribir en el disco es lo que haría que Windows lo enviase a Microsoft con el envío automático activado
+    with contextlib.ExitStack() as pila:
+        espera = None
+        if not puerta:
+            temporal = Path(pila.enter_context(tempfile.TemporaryDirectory(prefix="remany-recompone-", ignore_cleanup_errors=True)))
+            clave_espera = secrets.token_hex(16).encode()
+            espera = pila.enter_context(pyzipper.AESZipFile(temporal / "espera.zip", "w", compression=pyzipper.ZIP_STORED, encryption=pyzipper.WZ_AES))
+            espera.setpassword(clave_espera)
+
+        def guardar(nombre, datos):
+            if isinstance(datos, identificacion.Grande):
+                with datos.abrir() as origen, espera.open(nombre, "w", force_zip64=True) as destino:
+                    shutil.copyfileobj(origen, destino, 1024 * 1024)
+            else:
+                espera.writestr(nombre, datos)
+        resultado = _medir(ruta, clave, quitar, sin_red, avisar, abrir or bool(ejecutar), solo_verificados, ejecutar, clave_contenedor,
+                           guardar if espera is not None else None)
+        if resultado["estado"] in ("VERIFICADO", "SIN VERIFICAR"):
+            if herramientas.cortado():
+                raise ErrorRecomposicion("remAny se está cerrando")
+            if puerta:
+                resultado["no_escrito"] = estatico.motivo_puerta(puerta)
+            else:
+                if avisar:
+                    avisar({"fase": "escribiendo"})
+                espera.close()
+                with pyzipper.AESZipFile(temporal / "espera.zip") as leida:
+                    leida.setpassword(clave_espera)
+                    _escribir(Path(ruta).absolute(), clave, clave is None and not abrir and not Path(ruta).is_dir(), resultado["estado"] == "VERIFICADO", leida, resultado,
+                              carpeta)
     if avisar:
         avisar({"fase": "fin"})
     return resultado

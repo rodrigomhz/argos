@@ -307,7 +307,7 @@ try:
     ventana.precalentar = lambda: precalentados.append(threading.current_thread().name)
     # 1. El puente: la versión, y de público solo lo que la página puede llamar (un método «_privado» o nuevo sin pensar sería una puerta más desde la página)
     assert [nombre for nombre in dir(ventana.Puente) if not nombre.startswith("_")] == ["abrir_historial", "abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir",
-                                                                                         "elegir_destino", "estado_dinamico", "guardar_informe", "historial", "recomponer", "requisitos", "version"]
+                                                                                         "elegir_carpeta", "elegir_destino", "estado_dinamico", "guardar_informe", "historial", "recomponer", "requisitos", "version"]
     assert ventana.Puente(VentanaFalsa()).version() == __version__
     # 1b. Comprobar un enlace (2026-11-23): lo mal escrito se rechaza sin preguntar a nadie; a analisis.indicadores le llega la forma normal como URL y sin_red solo si es
     # True de verdad; el nivel es el de veredicto.riesgo_host; una IP privada no se consulta (sin nivel); y un fallo es un rechazo sin traza
@@ -395,6 +395,27 @@ try:
     respuesta_dialogo = [None]  # cancelado: el destino no cambia
     assert pd.elegir_destino() == {"ok": True, "carpeta": str(tmp)}
     assert pd.abrir_salida()["ok"] is False
+    # 1c. Una carpeta (2026-11-25: un juego instalado) se elige con el diálogo de carpetas o soltándola: «elegido» dice cuántos ficheros lleva, sin bytes ni zip
+    juego = tmp / "juego-de-prueba"
+    (juego / "datos").mkdir(parents=True)
+    for nombre in ("juego.exe", "datos/a.png", "datos/b.ogg"):
+        (juego / nombre).write_bytes(b"x")
+    pd._ventana.js.clear()
+    respuesta_dialogo = [(str(juego),)]
+    pd.elegir_carpeta()
+    [elegida] = pd._ventana.mensajes()
+    assert pedidos_dialogo[-1] == webview.FileDialog.FOLDER and pd._elegido == str(juego), pedidos_dialogo
+    assert elegida == {"tipo": "elegido", "nombre": "juego-de-prueba", "bytes": None, "carpeta": 3, "es_zip": False, "formato": None, "documento": False}, elegida
+    # ...y un paquete grande va resumido: de los A_FONDO_TODO primeros y de lo que tiene indicios, todas sus partes con su índice de pestaña (seguidos); del resto, la cuenta
+    resumen = ventana._ResumenPaquete(pd, ventana.identificacion.A_FONDO_TODO + 2)
+    for indice in range(ventana.identificacion.A_FONDO_TODO + 2):
+        nivel = "sospechoso" if indice == ventana.identificacion.A_FONDO_TODO + 1 else "sin indicios"
+        for parte, valor in (("nombre", f"f{indice}"), ("pe", None), ("veredicto", {"veredicto": nivel})):
+            resumen.avisar(indice, parte, valor)
+    partes = [m for m in pd._ventana.mensajes() if m["tipo"] == "parte"]
+    nombres = {m["indice"]: m["valor"] for m in partes if m["parte"] == "nombre"}
+    assert nombres[ventana.identificacion.A_FONDO_TODO] == f"f{ventana.identificacion.A_FONDO_TODO + 1}" and len(nombres) == ventana.identificacion.A_FONDO_TODO + 1, nombres
+    assert resumen.cuentas() == {"hechos": 52, "total": 52, "mostrados": 51, "niveles": {"sin indicios": 51, "sospechoso": 1}, "a_fondo_todo": 50}, resumen.cuentas()
 
     # 2. La página: CSP cerrada y nada externo ni montado con HTML
     html = files("remany").joinpath("ventana.html").read_text(encoding="utf-8")
@@ -565,13 +586,14 @@ try:
         p_doc._hilo.join(10)
     assert del_motor == [(docx, None, True)], del_motor
 
-    # 3d. Una carpeta se rechaza con mensaje y el elegido no cambia
+    # 3d. Una carpeta soltada (2026-11-25: un juego instalado) se elige como un paquete: «elegido» dice cuántos ficheros lleva (antes se rechazaba)
     carpeta = tmp / "carpeta"
     carpeta.mkdir()
+    (carpeta / "dentro.txt").write_bytes(b"x")
     entregar(str(carpeta))
     puente._soltar(evento(str(carpeta)))
     [m] = w.mensajes()
-    assert m["tipo"] == "rechazado" and "carpeta" in m["texto"] and puente._elegido == falso_zip, m
+    assert m == {"tipo": "elegido", "nombre": "carpeta", "bytes": None, "carpeta": 1, "es_zip": False, "formato": None, "documento": False} and puente._elegido == str(carpeta), m
 
     # 3e. Varios ficheros: se coge el primero y se dice
     otro = fichero("b.txt", b"adios")
@@ -1937,7 +1959,7 @@ try:
     assert hilo_closed is not None and hilo_closed.daemon, cortar_din.hilos
     assert len(cortar_din.hilos) == 6 and set(cortar_din.hilos) == {(q, h) for q in ("herramientas", "dinamico", "vm") for h in (hilo_closed, principal)}, cortar_din.hilos  # el mismo hilo daemon corre los tres
     assert ("dinamico", principal) in cortar_din.al_volver and ("vm", principal) in cortar_din.al_volver, cortar_din.al_volver  # y cuando main() vuelve, la VM ya acabó en el hilo principal
-    assert [f.__name__ for f in v.expuestas] == ["abrir_historial", "abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_destino",
+    assert [f.__name__ for f in v.expuestas] == ["abrir_historial", "abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_carpeta", "elegir_destino",
                                                  "estado_dinamico", "guardar_informe", "historial", "recomponer", "requisitos", "version"]  # sin_trazas conserva los nombres
     expuesta = {f.__name__: f for f in v.expuestas}  # por nombre: la lista crece (destino, elegir_destino, abrir_salida) y los índices cambiarían
     assert expuesta["version"]() == __version__ and expuesta["analizar"](1, 2, 3, 4, 5, 6) == sobra and expuesta["version"](1) == sobra and expuesta["analizar"]("x" * 300, True)["ok"] is False
@@ -2318,6 +2340,16 @@ try:
             resultado["dos_visible_tras_clic"] = del_panel("p.querySelector('.nombre-fichero').textContent")
             resultado["dos_panel_hostil"] = del_panel("p.textContent")
             resultado["dos_visibles"] = w.evaluate_js("document.querySelectorAll('.informe-fichero:not([hidden])').length")
+            # Un paquete grande (2026-11-25, un juego): el avance mientras dura y, al acabar, el veredicto de todos arriba del informe y en la barra (un nivel hostil, como texto)
+            mandar({"tipo": "inicio", "partes": PARTES})
+            mandar({"tipo": "paquete", "hechos": 40, "total": 5664, "mostrados": 1, "niveles": {"sin indicios": 40}, "a_fondo_todo": 50})
+            resultado["paquete_avance"] = w.evaluate_js("[document.getElementById('avance-paquete').hidden, document.getElementById('avance-paquete').textContent]")
+            mandar({"tipo": "parte", "indice": 0, "parte": "nombre", "valor": "uno.txt"})
+            for parte in PARTES:
+                mandar({"tipo": "parte", "indice": 0, "parte": parte, "valor": notepad_falso()[parte]})
+            mandar({"tipo": "terminado", "ficheros": 1, "paquete": {"hechos": 5664, "total": 5664, "mostrados": 1, "niveles": {"sin indicios": 5663, HOSTIL: 1}, "a_fondo_todo": 50}})
+            resultado["paquete_fin"] = w.evaluate_js("""[document.getElementById('resumen-paquete').hidden, document.getElementById('resumen-paquete').textContent,
+                document.getElementById('resumen').textContent, document.querySelectorAll('#resumen-paquete *').length]""")
 
             # Un veredicto con otra forma de la esperada, o con un nivel o un nombre hostiles («__proto__», «constructor»), no tira la página: «no se pudo mostrar», o el nivel desconocido sin color
             hostil_nivel = {"id": HOSTIL, "nivel": "constructor", "que": HOSTIL, "prueba": HOSTIL}
@@ -2922,7 +2954,7 @@ try:
 
     assert "error" not in resultado, resultado["error"]
     assert resultado["pie"] == f"Versión {__version__}", resultado  # el puente contestó desde dentro de la CSP
-    assert resultado["api"] == ["abrir_historial", "abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_destino", "estado_dinamico",
+    assert resultado["api"] == ["abrir_historial", "abrir_salida", "actualizar", "analizar", "cancelar", "comprobar_enlace", "destino", "elegir", "elegir_carpeta", "elegir_destino", "estado_dinamico",
                                 "guardar_informe", "historial", "recomponer", "requisitos", "version"], resultado  # lo único que la página ve del puente
     assert privado == [] and ventana.__version__ == __version__, (privado, ventana.__version__)  # la página no llegó a nada más que a lo expuesto
     assert resultado["falso_elegido"] is None and resultado["falso_visible"] is False, resultado  # el drop de mentira no fijó nada
@@ -3007,6 +3039,8 @@ try:
     assert resultado["botones"] == [False] * 6 + [True] and resultado["avance_oculto"] is False, resultado  # al terminar se vuelve a poder todo, y el recuadro se queda como «Análisis terminado»
     assert resultado["dos_pestanas"] == [["uno.txt", "true"], [HOSTIL, "false"]] and resultado["dos_visible"] == "uno.txt", resultado  # dos miembros: dos pestañas, la primera abierta
     assert resultado["dos_tras_clic"] == [["uno.txt", "false"], [HOSTIL, "true"]] and resultado["dos_visible_tras_clic"] == HOSTIL and resultado["dos_visibles"] == 1, resultado
+    assert resultado["paquete_avance"] == [False, "Paquete: 40 de 5664 ficheros mirados; en pestañas, 1 (los 50 primeros y lo que tiene indicios)"], resultado["paquete_avance"]
+    assert resultado["paquete_fin"][0] is False and resultado["paquete_fin"][3] == 0 and "Paquete de 5664 ficheros (5663 sin indicios, 1 " in resultado["paquete_fin"][1]         and resultado["paquete_fin"][2].startswith("Terminado: 5664 ficheros analizados; veredicto: 5663 sin indicios, 1 "), resultado["paquete_fin"]
     # Los veredictos que no tienen la forma esperada: el resumen lo dice y nada más; con una forma buena y un nivel hostil, el nombre sale sin color y todo como texto
     no_se_pudo = "no se pudo mostrar (datos inesperados)"
     assert [r[0] for r in resultado["raros_veredicto"][:4]] == [no_se_pudo] * 4 and [r[1:] for r in resultado["raros_veredicto"][:4]] == [[[], 0]] * 4, resultado["raros_veredicto"]

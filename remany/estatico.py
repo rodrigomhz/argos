@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -338,15 +339,21 @@ def motivo_puerta(puerta):
 
 @contextlib.contextmanager
 def copia_temporal(datos, nombre):
-    """Da la ruta de una copia en disco de unos bytes, en una carpeta temporal que se borra siempre. SinCopia si no se debe o no se puede."""
+    """Da la ruta de una copia en disco de unos bytes, en una carpeta temporal que se borra siempre. SinCopia si no se debe o no se puede. datos también puede ser algo
+    con abrir() (un identificacion.Grande, que no cabe en memoria): se copia por trozos."""
     puerta = _puerta()  # antes de escribir: guardar el fichero en el disco es lo que haría que Windows lo enviase a Microsoft
     if puerta:
         raise SinCopia(puerta, motivo_puerta(puerta))
     with tempfile.TemporaryDirectory(prefix="remany-defender-") as carpeta:
         ruta = Path(carpeta) / _nombre_seguro(nombre)
         try:
-            ruta.write_bytes(datos)
-            ruta.read_bytes()
+            if hasattr(datos, "abrir"):
+                with datos.abrir() as origen, ruta.open("wb") as destino:
+                    shutil.copyfileobj(origen, destino, 1024 * 1024)
+            else:
+                ruta.write_bytes(datos)
+            with ruta.open("rb") as leida:  # Defender lo borra o lo bloquea nada más escribirlo; para saberlo basta empezar a leerlo
+                leida.read(1024 * 1024)
         except OSError:
             # Defender lo ha borrado o bloqueado nada más escribirlo: eso ES una detección
             # ponytail: cualquier OSError se toma por una detección; también puede ser disco lleno o falta de permisos
@@ -389,10 +396,16 @@ def cargar_reglas_propias():
     return yara_x.compile(files("remany").joinpath("scripts.yar").read_text(encoding="utf-8"))
 
 
-def yara(datos):
+def yara_fichero(ruta):
+    """Lo mismo que yara(), para un fichero del disco que no se carga en memoria (YARA-X lo proyecta en memoria y lo lee de ahí)."""
+    return yara(None, ruta)
+
+
+def yara(datos, ruta=None):
     """[(nombre, descripción)] de las reglas YARA que coinciden con unos bytes: las de YARA Forge y las propias de remAny. None si faltan las de YARA Forge y las propias
-    no encuentran nada (lo que encuentren las propias se dice aunque falten las otras)."""
-    coinciden = lambda reglas: [(r.identifier, dict(r.metadata).get("description", "")) for r in reglas.scan(datos).matching_rules]  # noqa: E731
+    no encuentran nada (lo que encuentren las propias se dice aunque falten las otras). ruta: un fichero del disco en vez de los bytes (yara_fichero)."""
+    escanear = (lambda reglas: yara_x.Scanner(reglas).scan_file(str(ruta))) if ruta is not None else (lambda reglas: reglas.scan(datos))  # noqa: E731
+    coinciden = lambda reglas: [(r.identifier, dict(r.metadata).get("description", "")) for r in escanear(reglas).matching_rules]  # noqa: E731
     propias = coinciden(cargar_reglas_propias())
     reglas = cargar_reglas()
     if reglas is None:

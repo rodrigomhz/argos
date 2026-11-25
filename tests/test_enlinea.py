@@ -230,7 +230,7 @@ with pyzipper.AESZipFile(tmp / "m.zip", "w", encryption=pyzipper.WZ_AES) as z:
 principal.avisar = lambda: None  # el aviso de datos nuevos es otro asunto (test_aviso)
 principal.migrar_datos = lambda: None  # la migración de la carpeta de datos es otro asunto (test_migracion): este test no mueve la tuya
 identificacion.identificar = lambda ruta: ficha("suelto")
-identificacion.identificar_datos = lambda datos, nombre, magika: ficha(nombre)
+identificacion.identificar_datos = lambda datos, nombre, magika, paquete_grande=False: ficha(nombre)
 analisis.Magika = lambda: None  # no hace falta el modelo de Magika: la ficha es falsa
 
 

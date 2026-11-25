@@ -123,4 +123,12 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
                                     "veredictos": {"notepad.exe": "sin indicios"}}, texto(r)
     assert llamadas[-1]["secciones"] == analisis.SECCIONES
 
-print("OK: MCP initialize, ping, tools/list, identifica, estatico, recomposicion y errores")
+# Un paquete grande (2026-11-25: un juego, miles de ficheros): enteros solo los informes con indicios, y la cuenta; uno pequeño, entero; y lo mismo con los componentes
+informes = [{"nombre": f"f{n}", "veredicto": {"veredicto": "sospechoso" if n == 7 else "sin indicios"}} for n in range(mcp.identificacion.A_FONDO_TODO + 10)]
+resumen = mcp._paquete(informes)
+assert resumen["paquete"]["ficheros"] == 60 and resumen["paquete"]["veredictos"] == {"sin indicios": 59, "sospechoso": 1} and [i["nombre"] for i in resumen["con_indicios"]] == ["f7"], resumen
+assert mcp._paquete(informes[:3]) == informes[:3]
+componentes = [{"nombre": f"c{n}", "decision": "quitado" if n == 2 else "conservado", "evidencias": [], "sospechas": []} for n in range(60)]
+r = mcp._componentes({"componentes": componentes, "estado": "SIN VERIFICAR"})
+assert [c["nombre"] for c in r["componentes"]] == ["c2"] and r["componentes_tal_cual"] == 59 and r["estado"] == "SIN VERIFICAR", r
+print("OK: MCP initialize, ping, tools/list, identifica, estatico, recomposicion, paquetes grandes y errores")

@@ -4,7 +4,7 @@ import sys
 from http.client import HTTPException
 from pathlib import Path
 
-from remany import __version__, analisis, comparar, dinamico, enlinea, limpieza, listas, mcp, migrar_datos, recomposicion, requisitos, veredicto, vm
+from remany import identificacion, __version__, analisis, comparar, dinamico, enlinea, limpieza, listas, mcp, migrar_datos, recomposicion, requisitos, veredicto, vm
 from remany.actualiza import actualizar, avisar
 from remany.estatico import ENTROPIA_ALTA, nombre_firmante
 
@@ -37,8 +37,14 @@ argparse.ngettext = lambda uno, varios, n: (lambda t: TRADUCCIONES_ARGPARSE.get(
 
 
 def no_es_fichero(ruta):
-    """Por qué una ruta no vale para analizar: no existe, o es una carpeta (antes las dos decían «no existe el fichero»)."""
-    return f"eso es una carpeta: remAny analiza ficheros: {ruta}" if Path(ruta).is_dir() else f"no existe el fichero: {ruta}"
+    """Por qué una ruta no vale para comparar o ejecutar: no existe, o es una carpeta (antes las dos decían «no existe el fichero»)."""
+    return f"eso es una carpeta: aquí va un fichero: {ruta}" if Path(ruta).is_dir() else f"no existe el fichero: {ruta}"
+
+
+def progreso(texto):
+    """Una línea de progreso que se va pisando, en la salida de errores y solo en una consola (en un fichero o un tubo no ensucia nada)."""
+    if sys.stderr.isatty():
+        print(f"\r{texto[:110]:<110}", end="", file=sys.stderr, flush=True)
 
 
 MOSTRAR_CAPACIDADES = 3  # cuántas capacidades de capa se enseñan; el resto solo se cuenta
@@ -359,7 +365,10 @@ def mostrar_recomposicion(resultado):
 
     decir(f"Recomposición de {resultado['entrada']['nombre']}:")
     componentes = resultado["componentes"]
-    for c in componentes:
+    # Un paquete grande (un juego: miles de ficheros): solo lo que cambia o lleva algo; lo que se queda tal cual y sin nada se cuenta (el detalle va en el .json)
+    tal_cual = [c for c in componentes if c["decision"] == "conservado" and not c["evidencias"] and not c.get("sospechas")] \
+        if len(componentes) > identificacion.A_FONDO_TODO else []
+    for c in (c for c in componentes if c not in tal_cual):
         linea = [f"{c['decision']} ({c['motivo']})"]
         if c["evidencias"]:
             linea.append("evidencias: " + " | ".join(c["evidencias"]))
@@ -373,6 +382,8 @@ def mostrar_recomposicion(resultado):
             linea.append("sin comprobar: " + ", ".join(c["sin_comprobar"]))
         programa = f" ({c['programa']})" if c.get("programa") else ""  # qué programa es: «CutePDF Writer Setup 4.0.1.2»
         decir(f"  {c['nombre']}{programa}: " + "; ".join(linea))
+    if tal_cual:
+        decir(f"  …y {len(tal_cual)} componentes más que se quedan tal cual y sin evidencias (uno a uno, en el .json de la recomposición)")
     estado = resultado["estado"]
     if estado == "VERIFICADO":
         firmantes = ", ".join(f"«{f}»" for f in sorted({nombre_firmante(c["firma"]) for c in componentes if c["verificado"]}))
@@ -508,8 +519,12 @@ def main():
         print(f"Conclusión: {c['conclusion']}")
         print(c["nota"])
         return
-    if not Path(args.fichero).is_file():
-        parser.error(no_es_fichero(args.fichero))
+    # Una carpeta (2026-11-24: un juego instalado) se identifica, se analiza y se recompone como un paquete; no se ejecuta, y no lleva --clave
+    carpeta = Path(args.fichero).is_dir()
+    if carpeta and (args.orden == "dinamico" or args.clave is not None):
+        parser.error(f"una carpeta se analiza o se recompone, no se ejecuta ni lleva --clave: {args.fichero}")
+    if not carpeta and not Path(args.fichero).is_file():
+        parser.error(f"no existe el fichero ni la carpeta: {args.fichero}")
     if args.orden == "dinamico":
         if args.motor != "noriben" and not args.vm:
             parser.error("CAPEsolo solo va en la VM de VMware: añade --vm")
@@ -546,9 +561,14 @@ def main():
     if args.orden == "recompone":
         if args.clave_contenedor is not None and not args.abrir:
             sys.exit("error: --clave-contenedor va con --abrir: sin abrirlo, el contenedor se trata como un fichero")
+        def avanzar(evento):  # en un paquete grande, por dónde va
+            if evento.get("fase") == "midiendo" and "hecho" in evento:
+                progreso(f"Midiendo {evento['hecho'] + 1} de {evento['componentes']}…")
+            elif evento.get("fase") == "medido":
+                progreso("")
         try:
             mostrar_recomposicion(recomposicion.recomponer(args.fichero, args.clave, args.quitar, args.sin_red, abrir=args.abrir, solo_verificados=args.solo_verificados,
-                                                             carpeta=args.salida, ejecutar=args.ejecutar, clave_contenedor=args.clave_contenedor))
+                                                             carpeta=args.salida, ejecutar=args.ejecutar, clave_contenedor=args.clave_contenedor, avisar=avanzar))
         except recomposicion.ContenedorCifrado as error:
             sys.exit(f"error: {visible(str(error))} (la contraseña del contenedor se da con --clave-contenedor)")
         except recomposicion.ErrorRecomposicion as error:
@@ -559,14 +579,31 @@ def main():
     # la identificación y su veredicto dice en «No se pudo comprobar» que el estático no se ejecutó
     secciones, mostrar_seccion = (("identificacion",), mostrar) if args.orden == "identifica" else (analisis.SECCIONES, mostrar_estatico)
     try:
-        # Uno a uno: cada fichero de un zip se imprime en cuanto está, sin esperar a los demás (capa tarda minutos por ejecutable)
-        for i, informe in enumerate(analisis.informes(args.fichero, args.clave, args.sin_red, secciones=secciones)):
-            if args.clave is not None:  # un fichero suelto no lleva cabecera; uno de un zip, sí
-                if i:
+        # Uno a uno: cada fichero de un zip se imprime en cuanto está, sin esperar a los demás (capa tarda minutos por ejecutable). En un paquete grande (un juego, una
+        # carpeta: miles de ficheros) solo sale entero lo que tiene indicios, y al final un resumen
+        paquete, omitidos, cuenta, impresos = args.clave is not None or carpeta, [], {}, 0
+        for i, informe in enumerate(analisis.informes(args.fichero, args.clave, args.sin_red, secciones=secciones, omitidos=omitidos)):
+            nivel = informe["veredicto"]["veredicto"]
+            cuenta[nivel] = cuenta.get(nivel, 0) + 1
+            if paquete and i >= identificacion.A_FONDO_TODO and nivel == "sin indicios":
+                progreso(f"Analizados {i + 1}: {visible(informe['nombre'])}")
+                continue
+            progreso("")
+            if paquete:  # un fichero suelto no lleva cabecera; uno de un zip o de una carpeta, sí
+                if impresos:
                     print()
                 print(f"Dentro de {Path(args.fichero).name}: {visible(informe['nombre'])}")
+            impresos += 1
             mostrar_veredicto(informe["veredicto"])
             mostrar_seccion(informe)
+        progreso("")
+        total = sum(cuenta.values())
+        if paquete and total > identificacion.A_FONDO_TODO:
+            print(f"\nPaquete: {total} ficheros; " + ", ".join(f"{n} {nivel}" for nivel, n in sorted(cuenta.items())) +
+                  f". Sale entero lo que tiene indicios (y los {identificacion.A_FONDO_TODO} primeros); lo demás, sin indicios. De más de {identificacion.A_FONDO_TODO} "
+                  "ficheros, lo que no se ejecuta solo (texturas, sonido, datos) se mira por su huella y YARA, sin Defender, DIE, EMBER2024 ni capa.")
+        for dentro, motivo in omitidos:
+            print(visible(f"No se pudo leer {dentro}: {motivo}"))
     except analisis.ErrorAnalisis as error:  # contraseña mala o zip roto: salta antes del primer fichero, con nada impreso
         sys.exit(f"error: {error}")
 

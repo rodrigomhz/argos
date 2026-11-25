@@ -33,16 +33,28 @@ def puntuar_ember(datos, es_pe):
     return ember.puntuar(datos) if es_pe else {"estado": "no aplica", "detalle": "solo ejecutables de Windows (PE)"}
 
 
-def miembros(ruta, clave):
-    """[(nombre, bytes)] de cada fichero del zip; ErrorAnalisis si la contraseña o el zip fallan."""
+# Un fichero de datos de un paquete (identificacion.a_fondo): lo que se calcula de él y lo que dicen las partes que no (2026-11-24)
+PARTES_DATOS = ("pe", "yara")
+CAPA_FIRMADO = {"estado": "no aplica", "detalle": "ejecutable con firma válida en un paquete grande: capa (minutos por ejecutable) solo mira los que no la llevan"}
+DATOS_DE_PAQUETE = {"estado": "no aplica", "detalle": "fichero de datos de un paquete: no se ejecuta solo; se mira su huella contra las listas locales y YARA"}
+
+
+def miembros_uno_a_uno(ruta, clave):
+    """(nombre, bytes o identificacion.Grande) de cada fichero del zip, de uno en uno; ErrorAnalisis si la contraseña o el zip fallan (al pedir el primero)."""
     try:
-        return list(identificacion.miembros_zip(ruta, clave))
+        yield from identificacion.miembros_zip(ruta, clave)
     except RuntimeError:  # pyzipper lo lanza con la contraseña mala o vacía
         raise ErrorAnalisis("contraseña incorrecta") from None
     except pyzipper.BadZipFile:  # ojo: no es zipfile.BadZipFile, pyzipper lleva su propia copia
         raise ErrorAnalisis("el fichero no es un zip válido o está roto") from None
-    except identificacion.ZipDemasiadoGrande as error:  # una bomba zip, o algo que no cabe en memoria
+    except identificacion.ZipBomba as error:
         raise ErrorAnalisis(str(error)) from None
+
+
+def miembros(ruta, clave):
+    """[(nombre, bytes)] de cada fichero del zip; ErrorAnalisis si la contraseña o el zip fallan. Todos a la vez en memoria: para los zips de una muestra; un
+    paquete se recorre con miembros_uno_a_uno."""
+    return list(miembros_uno_a_uno(ruta, clave))
 
 
 def _anotador(informe, indice, avisar):
@@ -61,12 +73,29 @@ def _anotador(informe, indice, avisar):
     return listo
 
 
-def _estatico(datos, nombre, ruta, listo, partes, aparte=None):
+def _estatico_grande(grande, listo):
+    """Las partes del estático de un fichero que no cabe en memoria (identificacion.Grande): Defender y YARA, si está en el disco, que lo leen de ahí; lo demás
+    necesita el fichero entero en memoria y sale «no aplicado» con el motivo."""
+    motivo = {"estado": "no aplicado", "detalle": f"no cabe en memoria ({grande.tamano / 1024 ** 3:.1f} GB): solo su huella"
+              + (", Defender y YARA" if grande.ruta else "")}
+    for parte in ("pe", "firma", "suplantacion"):
+        listo(parte, None)
+    listo("defender", estatico.defender(grande.ruta) if grande.ruta else motivo)
+    listo("yara", estatico.yara_fichero(grande.ruta) if grande.ruta else None)
+    for parte in ("ember", "die", "capa"):
+        listo(parte, motivo)
+
+
+def _estatico(datos, nombre, ruta, listo, partes, aparte=None, datos_de_paquete=False, de_paquete_grande=False):
     """Las partes del estático de unos bytes. ruta: el fichero en el disco; None si solo están en memoria (un miembro de un zip). partes: las que se calculan (ver informes).
-    aparte: si es una lista, capa no se calcula aquí: se anota CAPA_EN_CURSO y se añade a la lista una función que la calcula y la anota, dueña de la copia temporal."""
+    aparte: si es una lista, capa no se calcula aquí: se anota CAPA_EN_CURSO y se añade a la lista una función que la calcula y la anota, dueña de la copia temporal.
+    datos_de_paquete: un fichero de datos de un paquete (solo PARTES_DATOS); las demás herramientas dicen DATOS_DE_PAQUETE en vez de NO_PEDIDO.
+    de_paquete_grande: un fichero de un paquete grande; capa salta los ejecutables con firma válida (CAPA_FIRMADO)."""
+    no_pedido = DATOS_DE_PAQUETE if datos_de_paquete else NO_PEDIDO
+
     def calcular(parte, hacer):
-        """Anota la parte: hacer() si se pidió; si no, NO_PEDIDO o None, sin calcular nada. Devuelve lo anotado."""
-        valor = hacer() if parte in partes else NO_PEDIDO if parte in ("defender", "ember", "die", "capa") else None
+        """Anota la parte: hacer() si se pidió; si no, NO_PEDIDO (o DATOS_DE_PAQUETE) o None, sin calcular nada. Devuelve lo anotado."""
+        valor = hacer() if parte in partes else no_pedido if parte in ("defender", "ember", "die", "capa") else None
         listo(parte, valor)
         return valor
 
@@ -91,7 +120,12 @@ def _estatico(datos, nombre, ruta, listo, partes, aparte=None):
         calcular("die", lambda: sin_copia.no_aplicado if sin_copia else herramientas.die(ruta))
 
         def hacer_capa():
-            return sin_copia.no_aplicado if sin_copia else herramientas.capa(ruta) if es_pe else SIN_CAPA
+            if sin_copia:
+                return sin_copia.no_aplicado
+            if not es_pe:
+                return SIN_CAPA
+            # En un paquete grande (un juego: CS2 lleva 102 ejecutables), capa, que tarda minutos por ejecutable, solo mira los que no llevan una firma válida
+            return CAPA_FIRMADO if de_paquete_grande and (firma or {}).get("estado") == "válida" else herramientas.capa(ruta)
 
         if aparte is None or "capa" not in partes:
             calcular("capa", hacer_capa)
@@ -109,7 +143,7 @@ def _estatico(datos, nombre, ruta, listo, partes, aparte=None):
 
 
 def analizar(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, partes=PARTES_ESTATICAS):
-    """Un informe (dict) por fichero analizado: uno si es suelto, uno por miembro si hay clave (el zip se lee en memoria, nunca se extrae).
+    """Un informe (dict) por fichero analizado: uno si es suelto, uno por miembro si hay clave (el zip se lee en memoria, nunca se extrae) o por fichero de una carpeta.
 
     Cada informe lleva "nombre" y, según secciones: "identificacion" y "en_linea" (None con sin_red), "estatico" (un dict con
     PARTES_ESTATICAS: pe, firma, suplantacion... lo que no aplica sale None) y siempre, la última, "veredicto" (veredicto.decidir sobre lo anterior; lo que no se
@@ -122,12 +156,16 @@ def analizar(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
     return list(informes(ruta, clave, sin_red, secciones, avisar, partes))
 
 
-def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, partes=PARTES_ESTATICAS, capa_aparte=None):
+def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, partes=PARTES_ESTATICAS, capa_aparte=None, omitidos=None):
     """Lo mismo que analizar(), pero entrega cada informe en cuanto está: la terminal imprime un fichero de un zip mientras se analiza el siguiente.
 
     ErrorAnalisis (contraseña mala, zip roto) salta al pedir el primero, antes de que haya nada que imprimir.
-    ruta: un fichero del disco o, con clave, un zip; el zip también puede ser un objeto de archivo en memoria (io.BytesIO), que se lee sin tocar el disco
-    (así le pasa recomposicion lo que mide; un zip sin cifrar va con clave="", no con None).
+    ruta: un fichero del disco, una carpeta (todos sus ficheros, como un paquete) o, con clave, un zip; el zip también puede ser un objeto de archivo en memoria
+    (io.BytesIO), que se lee sin tocar el disco (un zip sin cifrar va con clave="", no con None).
+    Sin topes de tamaño ni de número de ficheros (2026-11-24): se leen de uno en uno, y uno que no cabe en memoria solo da su huella (y Defender y YARA si está en el
+    disco). En un paquete de más de identificacion.A_FONDO_TODO ficheros (un juego), lo que no se ejecuta solo (identificacion.a_fondo) se mira por su huella y
+    YARA (PARTES_DATOS; el resto dice DATOS_DE_PAQUETE).
+    omitidos: una lista donde quedan (ruta, motivo) de los ficheros de una carpeta que no se pudieron leer.
     partes: cuáles de PARTES_ESTATICAS se calculan. Por defecto todas, y entonces nada cambia para la terminal ni la ventana. Las que no se piden no se calculan
     (capa tarda ~90 s por ejecutable) y salen NO_PEDIDO (defender, ember, die, capa) o None (las demás). pe se calcula siempre: de él depende qué aplica a las demás.
     El veredicto se calcula igual sobre lo que haya: lo no pedido sale en su "no_comprobado", y con partes incompletas no vale como veredicto del fichero.
@@ -136,29 +174,82 @@ def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
     """
     if not set(partes) <= set(PARTES_ESTATICAS):
         raise ValueError(f"partes que no existen: {sorted(set(partes) - set(PARTES_ESTATICAS))}")
-    # (nombre, bytes); bytes None = el fichero se queda en el disco y se lee de ahí
-    ficheros = [(Path(ruta).name, None)] if clave is None else miembros(ruta, clave)
-    # Un Magika para todo el zip (cargar el modelo cuesta); un fichero suelto lo crea identificacion.identificar
-    magika = Magika() if clave is not None and "identificacion" in secciones else None
+    # (nombre, bytes o identificacion.Grande), de uno en uno; bytes None = un fichero suelto, que se queda en el disco y se lee de ahí. Una carpeta (2026-11-24) es un
+    # paquete como un zip: se recorre entera, sin seguir enlaces
+    carpeta = clave is None and Path(ruta).is_dir()
+    if carpeta:
+        lista = identificacion.ficheros_carpeta(ruta)
+        ficheros, cuantos = identificacion.miembros_carpeta(ruta, omitidos, lista), len(lista)
+    elif clave is None:
+        ficheros, cuantos = [(Path(ruta).name, None)], 1
+    else:
+        ficheros, cuantos = miembros_uno_a_uno(ruta, clave), _cuantos(ruta)
+    # Un Magika para todo el paquete (cargar el modelo cuesta): para identificar sus ficheros y, en uno grande, para decidir qué se mira a fondo. Un fichero suelto lo
+    # crea identificacion.identificar
+    grande = cuantos > identificacion.A_FONDO_TODO
+    magika = Magika() if (clave is not None or carpeta) and ("identificacion" in secciones or grande) else None
     for indice, (nombre, datos) in enumerate(ficheros):
-        informe = {"nombre": nombre}
-        if avisar:  # la ventana necesita el nombre de cada fichero de un zip antes de recibir sus partes
-            avisar(indice, "nombre", nombre)
-        listo = _anotador(informe, indice, avisar)
-        if "identificacion" in secciones:
-            ficha = identificacion.identificar(ruta) if datos is None else identificacion.identificar_datos(datos, nombre, magika)
-            listo("identificacion", ficha)
-            # ponytail: una consulta en línea por miembro, y el VirusTotal gratuito admite 4 por minuto: con un zip grande los últimos saldrán «límite».
-            # Mejorar: esperar entre consultas o dejar de preguntar a VirusTotal al primer «límite»
-            listo("en_linea", None if sin_red else enlinea.consultar(ficha["sha256"]))
-        if "estatico" in secciones:
-            if datos is None:
-                # ponytail: el fichero entero en memoria; los ejecutables suelen ocupar poco
-                _estatico(Path(ruta).read_bytes(), nombre, ruta, listo, partes, capa_aparte)
-            else:
-                _estatico(datos, nombre, None, listo, partes, capa_aparte)
-        listo("veredicto", veredicto.decidir(informe))  # el análisis dinámico, si se hace, lo recalcula con lo suyo (ventana.Puente._dinamico)
-        yield informe
+        yield _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, capa_aparte, magika, paquete=grande)
+
+
+def cuantos_ficheros(ruta, clave=None):
+    """Cuántos ficheros analiza informes(): 1 de un fichero suelto, los de un zip (con clave) o los de una carpeta. Un zip que no se puede leer cuenta 1: el error lo
+    dice el análisis, con su mensaje de siempre."""
+    if clave is not None:
+        try:
+            return _cuantos(ruta)
+        except ErrorAnalisis:
+            return 1
+    return len(identificacion.ficheros_carpeta(ruta)) if Path(ruta).is_dir() else 1
+
+
+def _cuantos(ruta):
+    """Cuántos ficheros lleva un zip (sin leerlos); ErrorAnalisis si no es un zip."""
+    try:
+        with pyzipper.AESZipFile(ruta) as z:
+            return sum(1 for info in z.infolist() if not info.is_dir())
+    except pyzipper.BadZipFile:
+        raise ErrorAnalisis("el fichero no es un zip válido o está roto") from None
+
+
+def informe_de(nombre, datos, sin_red=False, partes=PARTES_ESTATICAS, magika=None, paquete=True):
+    """El informe de unos bytes (o un identificacion.Grande) sin fichero propio: el mismo que informes() da para un fichero de un zip, también en lo que se mira a
+    fondo si es de un paquete grande (paquete=False: todo a fondo). Lo usa recomposicion, que mide sus componentes de uno en uno."""
+    return _informe(nombre, datos, None, 0, sin_red, SECCIONES, None, partes, None, magika or Magika(), paquete)
+
+
+def _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, capa_aparte, magika, paquete):
+    """El informe de un fichero. datos None: el fichero suelto de ruta, que se lee del disco; si no, bytes o un identificacion.Grande (magika: el de todo el
+    paquete). paquete: en un paquete de más de identificacion.A_FONDO_TODO ficheros, lo que no se ejecuta solo (identificacion.a_fondo) se mira por su huella y YARA."""
+    informe = {"nombre": nombre}
+    if avisar:  # la ventana necesita el nombre de cada fichero de un zip antes de recibir sus partes
+        avisar(indice, "nombre", nombre)
+    listo = _anotador(informe, indice, avisar)
+    grande = datos if isinstance(datos, identificacion.Grande) else None
+    if datos is None and not identificacion.cabe_en_memoria(tamano := Path(ruta).stat().st_size):  # un fichero suelto que no cabe en memoria
+        grande = identificacion.Grande(tamano, lambda: open(ruta, "rb"), Path(ruta))
+    de_datos = paquete and datos is not None and grande is None and not identificacion.a_fondo(nombre, datos, magika.identify_bytes(datos).output)
+    if "identificacion" in secciones:
+        if datos is None:
+            ficha = identificacion.identificar(ruta)  # lee el fichero por trozos: vale también si no cabe en memoria
+        elif grande is not None:
+            ficha = identificacion.identificar_grande(grande, nombre, magika, paquete)
+        else:
+            ficha = identificacion.identificar_datos(datos, nombre, magika, paquete)
+        listo("identificacion", ficha)
+        # ponytail: una consulta en línea por miembro, y el VirusTotal gratuito admite 4 por minuto: con un zip grande los últimos saldrán «límite».
+        # Mejorar: esperar entre consultas o dejar de preguntar a VirusTotal al primer «límite». Un fichero de datos de un paquete no se consulta ({}: miles de
+        # texturas agotarían las cuotas; su huella va contra las listas locales)
+        listo("en_linea", None if sin_red else {} if de_datos else enlinea.consultar(ficha["sha256"]))
+    if "estatico" in secciones:
+        if grande is not None:
+            _estatico_grande(grande, listo)
+        elif datos is None:
+            _estatico(Path(ruta).read_bytes(), nombre, ruta, listo, partes, capa_aparte)
+        else:
+            _estatico(datos, nombre, None, listo, tuple(p for p in partes if p in PARTES_DATOS) if de_datos else partes, capa_aparte, de_datos, paquete)
+    listo("veredicto", veredicto.decidir(informe))  # el análisis dinámico, si se hace, lo recalcula con lo suyo (ventana.Puente._dinamico)
+    return informe
 
 
 def indicadores(hosts, sin_red, urls=(), cancelado=None):
