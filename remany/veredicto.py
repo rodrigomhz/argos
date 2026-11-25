@@ -104,9 +104,32 @@ def _malwarebazaar(informe, dinamico, indicadores):
     return "MalwareBazaar: " + "; ".join(donde) if donde else None
 
 
-def _defender(informe, dinamico, indicadores):
+# Defender pone el tipo delante del nombre de lo que detecta (Tipo:Plataforma/Familia: «HackTool:Win32/Keygen», «Trojan:Win32/Lumma»). Estos tipos son herramientas o
+# programas no deseados, no malware por sí mismos: el crack o el keygen de un juego, un minero, un programa con publicidad (2026-11-26, Calvo: que remAny sirva para
+# juegos de fuentes no oficiales). Salen «sospechoso» (DEFENDER-HERRAMIENTA); el resto (troyanos, stealers, puertas traseras, ransomware, gusanos, exploits, y un
+# nombre que no se sabe), «malicioso» como siempre
+TIPOS_DEFENDER_HERRAMIENTA = {"hacktool", "pua", "puadlmanager", "puabundler", "puaminer", "puamisc", "program", "softwarebundler", "adware", "browsermodifier",
+                              "monitoringtool", "remoteaccess", "tool", "settingsmodifier", "joke", "misleading"}
+
+
+def _detectado_por_defender(informe):
+    """(nombre de lo detectado, si es una herramienta o un programa no deseado) si Defender lo detecta; None si no."""
     r = _dict(_parte(informe, "defender"))
-    return "Defender: " + _texto(r.get("detalle") or "DETECTADO") if r.get("estado") == "DETECTADO" else None
+    if r.get("estado") != "DETECTADO":
+        return None
+    nombre = str(r.get("detalle") or "DETECTADO")
+    tipo = nombre.split(":", 1)[0].strip().lower() if ":" in nombre else ""
+    return nombre, tipo in TIPOS_DEFENDER_HERRAMIENTA
+
+
+def _defender(informe, dinamico, indicadores):
+    detectado = _detectado_por_defender(informe)
+    return "Defender: " + _texto(detectado[0]) if detectado and not detectado[1] else None
+
+
+def _defender_herramienta(informe, dinamico, indicadores):
+    detectado = _detectado_por_defender(informe)
+    return "Defender: " + _texto(detectado[0]) if detectado and detectado[1] else None
 
 
 def _yara(informe, dinamico, indicadores):
@@ -372,6 +395,8 @@ REGLAS = (
     ("VT-MALICIOSO", "malicioso", f"VirusTotal: {VT_MALICIOSO} o más motores lo detectan", lambda i, d, ind: _virustotal(i, VT_MALICIOSO)),
     ("RED-MALWARE", "malicioso", "La muestra intentó contactar con un host que URLhaus o ThreatFox dan como malware", _red_malware),
     ("CAPE-FAMILIA", "malicioso", "CAPEsolo reconoce la familia de malware y saca su configuración", lambda i, d, ind: _firmas_cape(d, FIRMAS_CAPE_FAMILIA)),
+    ("DEFENDER-HERRAMIENTA", "sospechoso", "Microsoft Defender lo detecta como herramienta o programa no deseado (un crack, un keygen, un minero...): no es un troyano por "
+     "sí mismo, pero eso no quiere decir que no lleve nada más", _defender_herramienta),
     ("YARA", "sospechoso", "Coincide alguna regla de YARA", _yara),
     ("SUPLANTACION", "sospechoso", "Indicios de suplantación", _suplantacion),
     ("EXTENSION", "sospechoso", "La extensión no corresponde al contenido", _extension),

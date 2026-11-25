@@ -112,6 +112,14 @@ solo_mb_linea = con(notepad(), en_linea=en_linea(mb=("malware", "MALWARE CONOCID
 assert regla(decidir(solo_mb_linea), "MB")["prueba"] == "MalwareBazaar: consulta en línea: MALWARE CONOCIDO" and decidir(solo_mb_linea)["veredicto"] == "malicioso"
 solo_defender = con(notepad(), defender={"estado": "DETECTADO", "detalle": ""})
 assert decidir(solo_defender)["veredicto"] == "malicioso" and regla(decidir(solo_defender), "DEFENDER")["prueba"] == "Defender: DETECTADO"
+# DEFENDER-HERRAMIENTA (2026-11-26): lo que Defender da como herramienta o programa no deseado (el crack o el keygen de un juego, un minero) sale «sospechoso»; un
+# troyano, un stealer o un nombre que no se sabe, «malicioso» como siempre. Por el tipo que va delante del nombre, sin mirar mayúsculas
+for nombre, nivel, regla_id in (("HackTool:Win32/Keygen", "sospechoso", "DEFENDER-HERRAMIENTA"), ("hacktool:Win64/Crack!MTB", "sospechoso", "DEFENDER-HERRAMIENTA"),
+                                ("PUA:Win32/Presenoker", "sospechoso", "DEFENDER-HERRAMIENTA"), ("Program:Win32/Wacapew.C!ml", "sospechoso", "DEFENDER-HERRAMIENTA"),
+                                ("Trojan:Win32/Lumma.A", "malicioso", "DEFENDER"), ("TrojanSpy:MSIL/AgentTesla.SP!MTB", "malicioso", "DEFENDER"),
+                                ("PWS:Win32/Vidar", "malicioso", "DEFENDER"), ("nombre no disponible", "malicioso", "DEFENDER")):
+    r = decidir(con(notepad(), defender={"estado": "DETECTADO", "detalle": nombre}))
+    assert r["veredicto"] == nivel and [x["id"] for x in r["reglas"] if x["nivel"] != "nota"] == [regla_id] and regla(r, regla_id)["prueba"] == f"Defender: {nombre}", (nombre, r)
 assert decidir(con(notepad(), defender={"estado": "sin amenazas", "detalle": ""}))["veredicto"] == "sin indicios"
 
 # --- 3. VirusTotal por tramos: 1 es una nota (rockyou.txt dio 1, un falso positivo), de 2 a 4 sospechoso, 5 o más malicioso ---

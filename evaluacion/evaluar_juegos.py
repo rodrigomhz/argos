@@ -34,7 +34,9 @@ def analizar(zip_muestra):
         return {"veredicto": "error", "detalle": str(error)[:200]}
     niveles = [i["veredicto"]["veredicto"] for i in informes]
     return {"veredicto": max(niveles, key=NIVELES.index) if niveles else "vacío", "ficheros": len(informes),
-            "reglas": sorted({r["id"] for i in informes for r in i["veredicto"]["reglas"] if r["nivel"] in ("sospechoso", "malicioso")})}
+            "reglas": sorted({r["id"] for i in informes for r in i["veredicto"]["reglas"] if r["nivel"] in ("sospechoso", "malicioso")}),
+            "defender": sorted({str(i["estatico"]["defender"].get("detalle")) for i in informes if (i["estatico"].get("defender") or {}).get("estado") == "DETECTADO"}),
+            "yara": sorted({c[0] for i in informes for c in (i["estatico"].get("yara") or [])})}
 
 
 def recomponer(zip_muestra, solo_verificados):

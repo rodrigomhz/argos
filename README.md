@@ -109,11 +109,12 @@ Las reglas son la tabla `REGLAS` de `remany/veredicto.py`; cambiar una o un umbr
 | Nivel | Regla | Se dispara cuando |
 |---|---|---|
 | malicioso | `MB` | MalwareBazaar lo tiene como malware (lista local o consulta en línea) |
-| malicioso | `DEFENDER` | Microsoft Defender lo detecta |
+| malicioso | `DEFENDER` | Microsoft Defender lo detecta como malware: un troyano, un stealer, una puerta trasera, ransomware, un gusano, un exploit (o un nombre que no se sabe) |
 | malicioso | `CERTIFICADO-MALWARE` | lo firma un certificado de la CSCB de MalwareBazaar (certificados que abuse.ch ha visto firmar malware; número de serie + emisor). La baja `remany actualiza` cada día con la clave de abuse.ch (~480 certificados, unos 170 KB). Medido el 2026-11-17: ninguna de las 30 muestras firmadas del corpus usa uno de esa lista, que solo guarda certificados recientes |
 | malicioso | `VT-MALICIOSO` | VirusTotal: 5 o más motores lo detectan |
 | malicioso | `RED-MALWARE` | la muestra intentó contactar con un host que URLhaus o ThreatFox dan como malware (consulta en línea) |
 | malicioso | `CAPE-FAMILIA` | solo con CAPEsolo: reconoce la familia de malware con sus reglas y saca su configuración (firmas `cape_detected_threat` y `cape_extracted_config`; medido el 2026-11-12: 4 de 19 muestras, 0 de 5 legítimos) |
+| sospechoso | `DEFENDER-HERRAMIENTA` | Microsoft Defender lo detecta como herramienta o programa no deseado (tipos `HackTool`, `PUA`, `Program`, `Adware`, `RemoteAccess`...): el crack o el keygen de un juego, un minero. No es un troyano por sí mismo, pero eso no quiere decir que no lleve nada más; desde el 2026-11-26 (antes, «malicioso» como todo lo de Defender) |
 | sospechoso | `YARA` | coincide alguna regla de YARA |
 | sospechoso | `SUPLANTACION` | indicios de suplantación (empresa conocida sin su firma, bytes añadidos a la firma...) |
 | sospechoso | `EXTENSION` | la extensión no corresponde al contenido |
