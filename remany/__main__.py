@@ -581,11 +581,13 @@ def main():
     try:
         # Uno a uno: cada fichero de un zip se imprime en cuanto está, sin esperar a los demás (capa tarda minutos por ejecutable). En un paquete grande (un juego, una
         # carpeta: miles de ficheros) solo sale entero lo que tiene indicios, y al final un resumen
-        paquete, omitidos, cuenta, impresos = args.clave is not None or carpeta, [], {}, 0
+        paquete, omitidos, cuenta, impresos, sin_abrir = args.clave is not None or carpeta, [], {}, 0, 0
         for i, informe in enumerate(analisis.informes(args.fichero, args.clave, args.sin_red, secciones=secciones, omitidos=omitidos)):
             nivel = informe["veredicto"]["veredicto"]
             cuenta[nivel] = cuenta.get(nivel, 0) + 1
-            if paquete and i >= identificacion.A_FONDO_TODO and nivel == "sin indicios":
+            no_mirado = bool((informe.get("identificacion") or {}).get("sin_abrir"))  # un repack: lo de dentro no se ha mirado
+            sin_abrir += no_mirado
+            if paquete and i >= identificacion.A_FONDO_TODO and nivel == "sin indicios" and not no_mirado:
                 progreso(f"Analizados {i + 1}: {visible(informe['nombre'])}")
                 continue
             progreso("")
@@ -602,6 +604,9 @@ def main():
             print(f"\nPaquete: {total} ficheros; " + ", ".join(f"{n} {nivel}" for nivel, n in sorted(cuenta.items())) +
                   f". Sale entero lo que tiene indicios (y los {identificacion.A_FONDO_TODO} primeros); lo demás, sin indicios. De más de {identificacion.A_FONDO_TODO} "
                   "ficheros, lo que no se ejecuta solo (texturas, sonido, datos) se mira por su huella y YARA, sin Defender, DIE, EMBER2024 ni capa.")
+        if paquete and sin_abrir:
+            print(f"OJO: {sin_abrir} {'fichero es' if sin_abrir == 1 else 'ficheros son'} de un repack que remAny no puede abrir (FreeArc, o su desempaquetador): lo "
+                  "que instalaría no se ha mirado, así que «sin indicios» no cubre lo más importante.")
         for dentro, motivo in omitidos:
             print(visible(f"No se pudo leer {dentro}: {motivo}"))
     except analisis.ErrorAnalisis as error:  # contraseña mala o zip roto: salta antes del primer fichero, con nada impreso

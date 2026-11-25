@@ -415,7 +415,12 @@ try:
     partes = [m for m in pd._ventana.mensajes() if m["tipo"] == "parte"]
     nombres = {m["indice"]: m["valor"] for m in partes if m["parte"] == "nombre"}
     assert nombres[ventana.identificacion.A_FONDO_TODO] == f"f{ventana.identificacion.A_FONDO_TODO + 1}" and len(nombres) == ventana.identificacion.A_FONDO_TODO + 1, nombres
-    assert resumen.cuentas() == {"hechos": 52, "total": 52, "mostrados": 51, "niveles": {"sin indicios": 51, "sospechoso": 1}, "a_fondo_todo": 50}, resumen.cuentas()
+    assert resumen.cuentas() == {"hechos": 52, "total": 52, "mostrados": 51, "niveles": {"sin indicios": 51, "sospechoso": 1}, "a_fondo_todo": 50, "sin_abrir": 0}, resumen.cuentas()
+    # ...y lo que un repack no deja mirar (identificacion.sin_abrir) también lleva su pestaña, aunque salga sin indicios, y se cuenta
+    pd._ventana.js.clear()
+    for parte, valor in (("nombre", "data1.bin"), ("identificacion", {"sin_abrir": "comprimido con FreeArc"}), ("veredicto", {"veredicto": "sin indicios"})):
+        resumen.avisar(ventana.identificacion.A_FONDO_TODO + 5, parte, valor)
+    assert [m["valor"] for m in pd._ventana.mensajes() if m.get("parte") == "nombre"] == ["data1.bin"] and resumen.cuentas()["sin_abrir"] == 1, resumen.cuentas()
 
     # 2. La página: CSP cerrada y nada externo ni montado con HTML
     html = files("remany").joinpath("ventana.html").read_text(encoding="utf-8")

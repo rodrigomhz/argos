@@ -203,7 +203,9 @@ def _paquete(informes):
     return {"paquete": {"ficheros": len(informes), "veredictos": niveles,
                         "nota": f"de más de {identificacion.A_FONDO_TODO} ficheros, lo que no se ejecuta solo (texturas, sonido, datos) se mira por su huella y YARA, y capa "
                                 "solo mira los ejecutables sin firma válida; aquí solo van enteros los informes con indicios"},
-            "con_indicios": [i for i in informes if i["veredicto"]["veredicto"] != "sin indicios"]}
+            "con_indicios": [i for i in informes if i["veredicto"]["veredicto"] != "sin indicios"],
+            # lo que un repack no deja mirar (FreeArc, su desempaquetador): «sin indicios» no lo cubre
+            "sin_abrir": [i["nombre"] for i in informes if (i.get("identificacion") or {}).get("sin_abrir")]}
 
 
 def _llamar(nombre, argumentos):

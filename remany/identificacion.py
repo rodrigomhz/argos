@@ -112,6 +112,22 @@ EXTENSIONES_DE_CONFIANZA = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", 
                             "tiff", "webp", "svg", "mp3", "mp4", "wav", "avi", "mkv", "mov", "wmv", "zip", "rar", "7z", "iso", "htm", "html"}
 
 
+# Lo que remAny no sabe abrir y es típico de los repacks de juegos (2026-11-25): un instalador Inno Setup que al instalar descomprime, con su ISDone o su unarc,
+# archivos FreeArc (.bin, .arc) con el juego. remAny abre el Inno Setup, pero no lo de esos archivos: si no se dice, «sin indicios» se leería como «limpio»
+FIRMAS_SIN_ABRIR = ((b"ArC\x01", "comprimido con FreeArc, el formato de los repacks de juegos, que remAny no abre: lo que lleva dentro (lo que se instalaría) no se ha mirado"),)
+NOMBRES_REPACK = {"unarc.dll", "isdone.dll"}
+
+
+def sin_abrir(nombre, cabeza):
+    """Qué no se ha podido mirar de un fichero de un repack (ver FIRMAS_SIN_ABRIR), o None. cabeza: sus primeros bytes."""
+    for firma, texto in FIRMAS_SIN_ABRIR:
+        if cabeza.startswith(firma):
+            return texto
+    if nombre.replace("\\", "/").rpartition("/")[2].lower() in NOMBRES_REPACK:
+        return "desempaquetador de un repack: al instalar descomprime archivos (FreeArc y otros) que remAny no abre, así que lo que instale no se ha mirado"
+    return None
+
+
 def _engana_en_paquete(extension, tipo, cabeza):
     """Si la extensión de un fichero de un paquete grande sirve para esconder algo (ver EXTENSIONES_PE)."""
     if cabeza[:2] == b"MZ":
@@ -136,15 +152,17 @@ def _ficha(huella256, huella1, tamano, tipo, nombre, cabeza=b"", paquete_grande=
         "extensiones_esperadas": esperadas,
         "malwarebazaar": listas.en_malwarebazaar(huella256),
         "circl": listas.en_circl(huella1),
+        "sin_abrir": sin_abrir(nombre, cabeza),
     }
 
 
 def identificar(ruta):
     ruta = Path(ruta)
     with ruta.open("rb") as f:
-        huella256, huella1 = _huellas(_bloques(f))
+        cabeza = f.read(1024 * 1024)
+        huella256, huella1 = _huellas(itertools.chain([cabeza], _bloques(f)))
     tipo = Magika().identify_path(ruta).output
-    return _ficha(huella256, huella1, ruta.stat().st_size, tipo, ruta.name)
+    return _ficha(huella256, huella1, ruta.stat().st_size, tipo, ruta.name, cabeza[:8])
 
 
 def _tamano(fichero):
@@ -228,7 +246,7 @@ def identificar_datos(datos, nombre, magika, paquete_grande=False):
     """La misma ficha que identificar(), para unos bytes que ya están en memoria. paquete_grande: el aviso de extensión de un paquete grande."""
     huella256, huella1 = _huellas([datos])
     tipo = magika.identify_bytes(datos).output
-    return _ficha(huella256, huella1, len(datos), tipo, nombre, datos[:2], paquete_grande)
+    return _ficha(huella256, huella1, len(datos), tipo, nombre, datos[:8], paquete_grande)
 
 
 def identificar_grande(grande, nombre, magika, paquete_grande=False):
@@ -236,7 +254,7 @@ def identificar_grande(grande, nombre, magika, paquete_grande=False):
     with grande.abrir() as f:
         cabeza = f.read(1024 * 1024)
         huella256, huella1 = _huellas(itertools.chain([cabeza], _bloques(f)))
-    return _ficha(huella256, huella1, grande.tamano, magika.identify_bytes(cabeza).output, nombre, cabeza[:2], paquete_grande)
+    return _ficha(huella256, huella1, grande.tamano, magika.identify_bytes(cabeza).output, nombre, cabeza[:8], paquete_grande)
 
 
 def identificar_zip(ruta_zip, clave):

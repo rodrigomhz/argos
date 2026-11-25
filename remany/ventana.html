@@ -2235,7 +2235,9 @@
           resumenEstatico = limpiar(`Terminado: ${plural(Number(p.total), "fichero analizado", "ficheros analizados")}; veredicto: ${niveles}`);
           $("resumen-paquete").textContent = limpiar(`Paquete de ${Number(p.total)} ficheros (${niveles}). En pestañas, los ${Number(p.a_fondo_todo)} primeros y lo que tiene `
             + `indicios (${Number(p.mostrados)}); lo demás salió sin indicios. Con más de ${Number(p.a_fondo_todo)} ficheros, lo que no se ejecuta solo (texturas, sonido, `
-            + "datos) se mira por su huella y YARA, sin Defender, DIE, EMBER2024 ni capa, y capa solo mira los ejecutables sin firma válida.");
+            + "datos) se mira por su huella y YARA, sin Defender, DIE, EMBER2024 ni capa, y capa solo mira los ejecutables sin firma válida."
+            + (Number(p.sin_abrir) > 0 ? ` OJO: ${plural(Number(p.sin_abrir), "fichero es", "ficheros son")} de un repack que remAny no puede abrir (FreeArc, `
+              + "o su desempaquetador): lo que instalaría no se ha mirado, así que «sin indicios» no cubre lo más importante. Tienen su pestaña." : ""));
           $("resumen-paquete").hidden = false;
         }
         // Con "dinamico": true Python sigue con la máquina aislada (la VM o el Espacio aislado): todo queda bloqueado (menos Cancelar) hasta el último mensaje «dinamico» (fase fin, error, no_disponible o cancelado). Pero el

@@ -276,6 +276,13 @@ puestos a ojo (500 ficheros, 1 GiB por zip y 2 GiB por instalador) y un juego de
 - **Cómo se enseña.** En la ventana, un paquete grande no abre miles de pestañas: salen las de los 50 primeros ficheros y las de lo que tiene indicios, el avance
   («Paquete: 1.234 de 5.664 ficheros mirados») y, al acabar, el veredicto de todos contado. La terminal hace lo mismo (y el avance va por la salida de errores), y
   el MCP le da al agente los informes con indicios y la cuenta del resto. Una carpeta no se ejecuta: sin análisis dinámico.
+- **Lo que un repack no deja mirar.** Los juegos de fuentes no oficiales suelen llegar como un *repack*: un instalador Inno Setup que, al instalar, descomprime con
+  su `unarc.dll` o su `ISDone.dll` archivos FreeArc (`.bin`, `.arc`) con el juego. remAny abre el Inno Setup, pero no esos archivos, así que lo que instalaría
+  no se mira; antes, eso salía «sin indicios» sin más. Ahora un fichero FreeArc (por su firma, `ArC\x01`, con cualquier nombre) o un desempaquetador de repack
+  (por su nombre) lo dicen en «No se pudo comprobar» («lo de dentro: … no se ha mirado»), llevan siempre su pestaña en la ventana aunque salgan sin indicios, y
+  el resumen del paquete (ventana, terminal y MCP) avisa: «OJO: N ficheros son de un repack que remAny no puede abrir». Abrir FreeArc queda fuera: tampoco lo
+  abre 7-Zip. Un crack (una DLL de Steam cambiada, un ejecutable parcheado) es código modificado: remAny dice lo que detectan Defender y YARA, pero no puede
+  asegurar que un crack no lleve nada más, ni quitarlo sin romper el juego.
 - **Recomponer un juego.** De un instalador se queda ahora con todo lo que instala, no solo con los ejecutables. Con «Solo lo verificado» (lo de serie) los datos
   de un juego se irían (nunca llevan firma) y lo que quedara no funcionaría: la ventana lo detecta y propone «Probar sin «Solo lo verificado»», que quita solo lo que
   tiene evidencias y deja el resto (la copia sale sin verificar, en un zip con contraseña). Lo que se queda va midiéndose a un zip de espera cifrado en una carpeta

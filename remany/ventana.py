@@ -347,17 +347,20 @@ class _ResumenPaquete:
 
     def __init__(self, puente, total):
         self.puente, self.total = puente, total
-        self.partes, self.hechos, self.mostrados, self.ultimo, self.niveles = [], 0, 0, 0.0, {}
+        self.partes, self.hechos, self.mostrados, self.ultimo, self.niveles, self.sin_abrir = [], 0, 0, 0.0, {}, 0
 
     def avisar(self, indice, parte, valor):
         self.puente._sin_cancelar()
         self.partes.append((parte, valor))
         if parte != "veredicto":
             return
+        # Lo que un repack no deja mirar (identificacion.sin_abrir) también lleva su pestaña: es justo lo que «sin indicios» no cubre
+        no_mirado = any(p == "identificacion" and isinstance(v, dict) and v.get("sin_abrir") for p, v in self.partes)
+        self.sin_abrir += no_mirado
         nivel = str((valor or {}).get("veredicto", "?")) if isinstance(valor, dict) else "?"
         self.niveles[nivel] = self.niveles.get(nivel, 0) + 1
         self.hechos += 1
-        if indice < identificacion.A_FONDO_TODO or nivel != "sin indicios":
+        if indice < identificacion.A_FONDO_TODO or nivel != "sin indicios" or no_mirado:
             for parte_, valor_ in self.partes:
                 self.puente._enviar({"tipo": "parte", "indice": self.mostrados, "parte": parte_, "valor": valor_})
             self.mostrados += 1
@@ -367,7 +370,8 @@ class _ResumenPaquete:
             self.puente._enviar({"tipo": "paquete", **self.cuentas()}, grabar=self.hechos == self.total)  # al historial, solo el último: el resto es avance
 
     def cuentas(self):
-        return {"hechos": self.hechos, "total": self.total, "mostrados": self.mostrados, "niveles": dict(self.niveles), "a_fondo_todo": identificacion.A_FONDO_TODO}
+        return {"hechos": self.hechos, "total": self.total, "mostrados": self.mostrados, "niveles": dict(self.niveles), "a_fondo_todo": identificacion.A_FONDO_TODO,
+                "sin_abrir": self.sin_abrir}
 
 
 class Puente:

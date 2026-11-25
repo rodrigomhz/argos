@@ -411,6 +411,8 @@ def _no_comprobado(informe, dinamico, indicadores, estado, maquina=None, red_fal
     if not isinstance(ident, dict):
         falta.append("identificación (huellas, tipo, listas locales) y consulta en línea de la huella: no se ejecutaron")
     else:
+        if ident.get("sin_abrir"):  # un repack (identificacion.sin_abrir): lo de dentro no se ha mirado
+            falta.append("lo de dentro: " + _texto(ident["sin_abrir"], 200))
         if ident.get("malwarebazaar") is None:
             falta.append("lista local de MalwareBazaar: no disponible (ejecuta «remany actualiza»)")
         if informe.get("en_linea") is None:

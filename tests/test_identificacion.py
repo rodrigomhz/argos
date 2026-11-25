@@ -78,4 +78,18 @@ with tempfile.TemporaryDirectory() as carpeta:
         ficha = identificar(Path(carpeta) / nombre)
         assert ficha["extension_engana"] is True and ficha["extensiones_esperadas"] == ["bat", "cmd"], (nombre, ficha)
 
+# Lo que un repack de un juego no deja mirar (2026-11-25): un FreeArc (por su firma «ArC\x01», con cualquier nombre) y el desempaquetador (unarc.dll, ISDone.dll);
+# lo demás, nada. El veredicto lo pone en lo no comprobado
+from remany import veredicto  # noqa: E402
+
+with tempfile.TemporaryDirectory() as carpeta:
+    for nombre, contenido, dice in (("data1.bin", b"ArC\x01" + bytes(range(200)), "FreeArc"), ("Unarc.dll", b"MZ\x90\x00", "desempaquetador de un repack"),
+                                    ("ISDone.DLL", b"MZ", "desempaquetador"), ("textura.bin", b"ArC\x02 no es", None), ("leeme.txt", b"hola", None)):
+        (Path(carpeta) / nombre).write_bytes(contenido)
+        ficha = identificar(Path(carpeta) / nombre)
+        assert (ficha["sin_abrir"] is None) if dice is None else (dice in ficha["sin_abrir"]), (nombre, ficha["sin_abrir"])
+    ficha = identificar(Path(carpeta) / "data1.bin")
+    falta = veredicto.decidir({"nombre": "data1.bin", "identificacion": ficha, "en_linea": None})["no_comprobado"]
+    assert any(f.startswith("lo de dentro: comprimido con FreeArc") for f in falta), falta
+
 print("OK")

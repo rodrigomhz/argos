@@ -140,6 +140,8 @@ def _evidencias(nombre, informe):
     e = informe["estatico"]
     evidencias, sin_comprobar = [], []
     # EMBER2024 y capa NO deciden a propósito: EMBER solo da «sospechoso» (no es una prueba; veredicto.EMBER_UMBRAL) y una capacidad (capa) no es una prueba de que sea malicioso
+    if informe["identificacion"].get("sin_abrir"):  # un repack de un juego: lo de dentro no se ha mirado (identificacion.sin_abrir)
+        sin_comprobar.append("lo de dentro: " + informe["identificacion"]["sin_abrir"])
     lista = informe["identificacion"]["malwarebazaar"]  # None si falta la lista; si no, [está, fecha]
     if lista is None:
         sin_comprobar.append("lista local de MalwareBazaar")
