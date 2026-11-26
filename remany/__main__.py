@@ -393,6 +393,8 @@ def mostrar_recomposicion(resultado):
     decir(f"Estado: {estado} ({texto})")
     if resultado.get("aviso"):
         decir(f"Aviso: {resultado['aviso']}")
+    if resultado.get("con_malware"):  # lo quitado por eso no hace falta nombrarlo (recomposicion.CON_MALWARE_FUERA)
+        decir(f"OJO: {resultado['con_malware']}")
     if resultado["propuesta"]:
         decir("remAny propone quitar (no quita nada por su cuenta): " + " ".join(f'--quitar "{nombre}"' for nombre in resultado["propuesta"]))
     if resultado["salidas"]:

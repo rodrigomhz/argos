@@ -1430,7 +1430,7 @@
     recomponeEstado.textContent = `Propuesta: ${estadoRecompone(resultado.estado)}. ${sinDesarmar ? `${resultado.no_escrito}.` : SI_ESCRIBES[resultado.estado] || ""}`
       + (resultado.no_escrito && !yaDicho ? ` (${resultado.no_escrito})` : "");
     // Lo que matiza la propuesta, cada cosa en su párrafo y antes de la lista: que «Abrir el paquete» no aplicaba y el aviso de «Sin red»
-    recomponeLista.replaceChildren(...[resultado.sin_abrir, resultado.aviso && `Aviso: ${resultado.aviso.replace("repite sin --sin-red", "desmarca «Sin red» y repite")}`]
+    recomponeLista.replaceChildren(...[resultado.con_malware, resultado.sin_abrir, resultado.aviso && `Aviso: ${resultado.aviso.replace("repite sin --sin-red", "desmarca «Sin red» y repite")}`]
       .filter(Boolean).map((texto) => el("p", "nota", texto)));
     const propuesta = new Set(resultado.propuesta || []);
     // Primero lo bueno: lo que se queda, verificado por su fabricante (lo que el usuario quería salvar)
@@ -1562,6 +1562,7 @@
         ? "El zip va sin contraseña: dentro solo hay lo verificado. Al lado, el .json dice qué se quitó y por qué."
         : "El zip va cifrado (con la contraseña del original, o «infected») para que nadie lo abra por accidente. Al lado, el .json dice qué se quitó y por qué.") : null,
       abrir,
+      resultado.con_malware ? el("p", "nota", resultado.con_malware) : null,
       resultado.sin_abrir ? el("p", "nota", resultado.sin_abrir) : null,
       resultado.aviso ? el("p", "nota", `Aviso: ${resultado.aviso.replace("repite sin --sin-red", "desmarca «Sin red» y repite")}`) : null,
       el("p", "nota", resultado.nota ? resultado.nota.charAt(0).toUpperCase() + resultado.nota.slice(1) + "." : ""))));

@@ -261,22 +261,51 @@ for existente in ("programa-recompuesto.json", "programa-recompuesto.exe"):
         assert (tmp / existente).read_bytes() == b"lo mio, no lo toques"
         assert contenido(tmp) == sorted(["programa.exe", existente, "programa-recompuesto-2.exe", "programa-recompuesto-2.json"])
 
-# 9. Una evidencia simulada (YARA) en un miembro: aparece en la propuesta; sin cambios no se escribe nada
+# 9. Una evidencia de malware simulada (YARA) en un miembro: el paquete lleva malware y lo que tiene evidencias se va solo, sin que haga falta nombrarlo (2026-11-26,
+# CON_MALWARE_FUERA; antes solo se proponía y, sin cambios, no se escribía nada); un texto, que no se ejecuta, se queda
 estatico.yara = lambda datos: [("regla_falsa", "regla de prueba")] if datos == b"marca" else []
 with tempfile.TemporaryDirectory() as t:
     tmp = Path(t)
     crear_zip(tmp / "paquete.zip", [("bueno.txt", b"texto inofensivo"), ("malo.bin", b"marca")])
     r = recomposicion.recomponer(tmp / "paquete.zip", CLAVE, [], True)
-    assert r["propuesta"] == ["malo.bin"], r["propuesta"]
     malo = next(c for c in r["componentes"] if c["nombre"] == "malo.bin")
-    assert malo["evidencias"] == ["YARA: regla_falsa (regla de prueba)"] and malo["decision"] == "conservado"
-    assert r["estado"] == "SIN CAMBIOS" and r["salidas"] == [] and contenido(tmp) == ["paquete.zip"]
-    assert r["no_escrito"] == recomposicion.SIN_DESARMAR, r["no_escrito"]  # ni ejecutables ni documentos: «sin cambios» no suena a «está limpio» (2026-11-23)
-    # La propuesta simula quitar lo que propone (pero no escribe): el estado es el que quedaría
+    assert malo["evidencias"] == ["YARA: regla_falsa (regla de prueba)"] and malo["decision"] == "quitado" and malo["motivo"] == recomposicion.CON_MALWARE_FUERA, malo
+    assert r["propuesta"] == [] and r["estado"] == "SIN VERIFICAR" and "malo.bin: YARA" in r["con_malware"], r
+    with pyzipper.AESZipFile(r["salidas"][0]) as z:
+        assert z.namelist() == ["bueno.txt"], z.namelist()
+    # La propuesta dice lo mismo, sin escribir
     p = recomposicion.propuesta(tmp / "paquete.zip", CLAVE, True)
-    assert p["estado"] == "SIN VERIFICAR" and p["propuesta"] == ["malo.bin"] and p["salidas"] == [], p
+    assert p["estado"] == "SIN VERIFICAR" and p["propuesta"] == [] and p["salidas"] == [] and p["con_malware"] == r["con_malware"], p
     assert next(c for c in p["componentes"] if c["nombre"] == "malo.bin")["decision"] == "quitado"
-    assert contenido(tmp) == ["paquete.zip"]
+
+# 9b. Un juego falso (2026-11-26, el banco de juegos): con malware en el paquete, lo que no está verificado y se ejecuta (un .exe sin firma, sin evidencias propias) o
+# lleva código (un .class) también se va, aunque esté antes que lo que lo delata y ya estuviera en el zip de espera; los datos (una textura, un texto) y lo verificado
+# por su firma (el python.exe base de Windows) se quedan. Sin el malware, el mismo paquete lo conserva todo
+CLASE = bytes.fromhex("cafebabe00000034") + b"\x00\x10" + b"\x07\x00\x02\x01\x00\x04Main" * 40
+PNG = bytes.fromhex("89504e470d0a1a0a") + b"\x00" * 200
+JUEGO = [("juego.exe", b"MZ" + b"\x00" * 300), ("mods/Main.class", CLASE), ("datos/textura.png", PNG), ("datos/leeme.txt", b"texto del juego"),
+         ("bin/python.exe", original)]
+with tempfile.TemporaryDirectory() as t:
+    tmp = Path(t)
+    crear_zip(tmp / "juego.zip", JUEGO + [("zz/malo.dll", b"marca")])
+    r = recomposicion.recomponer(tmp / "juego.zip", CLAVE, [], True)
+    decisiones = {c["nombre"]: (c["decision"], c["codigo"]) for c in r["componentes"]}
+    assert decisiones == {"juego.exe": ("quitado", True), "mods/Main.class": ("quitado", True), "datos/textura.png": ("conservado", False),
+                          "datos/leeme.txt": ("conservado", False), "bin/python.exe": ("conservado", True), "zz/malo.dll": ("quitado", True)}, decisiones
+    assert r["estado"] == "SIN VERIFICAR" and "(zz/malo.dll: YARA" in r["con_malware"] and "código: 3 ficheros." in r["con_malware"], r["con_malware"]
+    assert "Se queda 1 fichero verificado por la firma de su fabricante y 2 ficheros de datos" in r["con_malware"], r["con_malware"]
+    with pyzipper.AESZipFile(r["salidas"][0]) as z:
+        z.setpassword(CLAVE.encode())
+        assert sorted(z.namelist()) == ["bin/python.exe", "datos/leeme.txt", "datos/textura.png"], z.namelist()
+        assert z.read("bin/python.exe") == original
+    crear_zip(tmp / "limpio.zip", JUEGO)
+    r = recomposicion.propuesta(tmp / "limpio.zip", CLAVE, True)
+    assert r["con_malware"] is None and all(c["decision"] == "conservado" for c in r["componentes"]) and r["estado"] == "SIN CAMBIOS", r
+# Qué cuenta como malware: no una suplantación, un nombre peligroso ni un crack (lo que Defender llama herramienta); sí Defender con un troyano, YARA o la lista
+assert recomposicion._malware(["suplantación: dice ser de Microsoft y no lleva firma", "nombre peligroso dentro del zip (ruta absoluta, con unidad o con «..»)",
+                               "Defender: HackTool:Win32/Keygen", "Defender: PUA:Win32/Presenoker"]) is None
+assert recomposicion._malware(["Defender: HackTool:Win32/Keygen", "Defender: Trojan:Win32/Wacatac.B!ml"]) == "Defender: Trojan:Win32/Wacatac.B!ml"
+assert recomposicion._malware(["MalwareBazaar (lista local del 2026-11-20): malware conocido"]).startswith("MalwareBazaar")
 
 # 10. Un fichero suelto con evidencia y nada que recortar: NO RECUPERABLE, nada escrito
 with tempfile.TemporaryDirectory() as t:
@@ -806,7 +835,8 @@ with tempfile.TemporaryDirectory() as t:
     crear_zip(tmp / "firmado.zip", [("programa.exe", original)])
     p = recomposicion.propuesta(tmp / "firmado.zip", CLAVE, True)
     c = p["componentes"][0]
-    assert not c["verificado"] and c["evidencias"][0].startswith("certificado de firma en la lista de MalwareBazaar") and p["propuesta"] == ["programa.exe"], p
+    assert not c["verificado"] and c["evidencias"][0].startswith("certificado de firma en la lista de MalwareBazaar") and c["decision"] == "quitado", p
+    assert p["estado"] == "NO RECUPERABLE" and p["con_malware"].endswith("No se queda nada."), p["con_malware"]  # con malware en el paquete se va solo (2026-11-26)
     prueba = veredicto._certificado_malware({"estatico": {"firma": firma_python}}, None, {})
     assert prueba and "Prueba" in prueba and firma_python["serie"] in prueba, prueba
     assert veredicto._certificado_malware({"estatico": {"firma": {**firma_python, "serie": "1234"}}}, None, {}) is None

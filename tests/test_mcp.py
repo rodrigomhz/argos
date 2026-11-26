@@ -24,6 +24,8 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
     inicio = mcp.responder(mensaje(1, "initialize", {"protocolVersion": mcp.PROTOCOLO}))
     assert inicio["result"]["serverInfo"]["name"] == "remany"
     assert inicio["result"]["protocolVersion"] == mcp.PROTOCOLO
+    # Las directrices de análisis para el modelo (2026-11-26): llegan al conectarse, antes de llamar a nada
+    assert inicio["result"]["instructions"] == mcp.INSTRUCCIONES and "no tú" in mcp.INSTRUCCIONES and "«descarga»" in mcp.INSTRUCCIONES
 
     assert mcp.responder({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
     assert mcp.responder(mensaje(2, "ping"))["result"] == {}
@@ -73,7 +75,7 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
     # recomposicion: la propuesta (solo lee), con abrir por defecto; si abrir no aplica, la del fichero tal cual y el motivo; y los errores, como error
     propuestas = []
 
-    def falsa_propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, clave_contenedor=None):
+    def falsa_propuesta(ruta, clave, sin_red, abrir=False, ejecutar=None, clave_contenedor=None, solo_verificados=False):
         propuestas.append((ruta, clave, sin_red, abrir, ejecutar, clave_contenedor))
         if abrir and ruta == "suelto.exe":
             raise mcp.recomposicion.AbrirNoAplica("largo", "no se ve ningún ejecutable dentro")
@@ -82,6 +84,8 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
     with mock.patch.object(mcp.recomposicion, "propuesta", falsa_propuesta):
         r = mcp.responder(mensaje(10, "tools/call", {"name": "recomposicion", "arguments": {"ruta": "dropper.zip", "clave": "infected"}}))
         assert json.loads(texto(r))["estado"] == "VERIFICADO" and propuestas[-1] == ("dropper.zip", "infected", True, True, None, None), propuestas
+        assert json.loads(texto(r))["siguiente_paso"] == ('El usuario puede escribir la copia con: remany recompone "dropper.zip" --clave "infected" --abrir '
+                                                          "--solo-verificados (sale sin cifrar: es idéntico a lo que firmó su fabricante)."), texto(r)
         r = mcp.responder(mensaje(11, "tools/call", {"name": "recomposicion", "arguments": {"ruta": "suelto.exe"}}))
         assert json.loads(texto(r))["abrir_no_aplica"] == "no se ve ningún ejecutable dentro" and propuestas[-1] == ("suelto.exe", None, True, False, None, None), propuestas
         # La contraseña de un 7z o RAR cifrado con la suya (2026-11-24): llega a la propuesta; si no es texto, error sin llamarla
@@ -96,7 +100,9 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
 
     # El prompt de la rama B: el procedimiento, con la ruta; y los errores
     assert "prompts" in inicio["result"]["capabilities"]
-    assert [p["name"] for p in mcp.responder(mensaje(13, "prompts/list"))["result"]["prompts"]] == ["reconstruir", "resumir"]
+    assert [p["name"] for p in mcp.responder(mensaje(13, "prompts/list"))["result"]["prompts"]] == ["descarga", "reconstruir", "resumir"]
+    texto_d = mcp.responder(mensaje(14, "prompts/get", {"name": "descarga", "arguments": {"ruta": "juego.zip"}}))["result"]["messages"][0]["content"]["text"]
+    assert "juego.zip" in texto_d and "«recomposicion»" in texto_d and "«siguiente_paso»" in texto_d and "«con_malware»" in texto_d and "«limpio»" in texto_d, texto_d
     texto_b = mcp.responder(mensaje(14, "prompts/get", {"name": "reconstruir", "arguments": {"ruta": "muestra.zip"}}))["result"]["messages"][0]["content"]["text"]
     assert "muestra.zip" in texto_b and "SIN VERIFICAR" in texto_b and "remany compara" in texto_b and "no la lances tú" in texto_b and "hace de juez" in texto_b, texto_b
     assert mcp.responder(mensaje(15, "prompts/get", {"name": "reconstruir", "arguments": {}}))["error"]["code"] == -32602
@@ -131,4 +137,13 @@ assert resumen["sin_abrir"] == [] and mcp._paquete(informes[:3]) == informes[:3]
 componentes = [{"nombre": f"c{n}", "decision": "quitado" if n == 2 else "conservado", "evidencias": [], "sospechas": []} for n in range(60)]
 r = mcp._componentes({"componentes": componentes, "estado": "SIN VERIFICAR"})
 assert [c["nombre"] for c in r["componentes"]] == ["c2"] and r["componentes_tal_cual"] == 59 and r["estado"] == "SIN VERIFICAR", r
+# El siguiente paso de cada estado (2026-11-26): la orden para el usuario, sin meter en ella los nombres que eligió el atacante (comillas, &: otra orden en la línea)
+paso = lambda r, ruta="j.zip", clave="infected": mcp.siguiente_paso(r, ruta, clave, True)  # noqa: E731
+assert paso({"estado": "NO RECUPERABLE"}).startswith("No queda nada que salvar")
+assert paso({"estado": "SIN CAMBIOS"}).startswith("No hay nada que quitar")
+assert "zip cifrado" in paso({"estado": "SIN VERIFICAR", "con_malware": "El paquete lleva malware (x)"}) and "no arranca" in paso({"estado": "SIN VERIFICAR", "con_malware": "x"})
+s = paso({"estado": "SIN VERIFICAR", "propuesta": ["malo.dll", r'x" & del /q C:\ & "', "otro.exe"]})
+assert '--quitar "malo.dll" --quitar "otro.exe" (y 1 más' in s and "del /q" not in s, s
+s = paso({"estado": "VERIFICADO"}, ruta=r'c:\a" & calc & ".zip')
+assert "en la ventana" in s and "calc" not in s, s
 print("OK: MCP initialize, ping, tools/list, identifica, estatico, recomposicion, paquetes grandes y errores")

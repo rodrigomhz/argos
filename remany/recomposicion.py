@@ -26,6 +26,10 @@ SEGURIDAD = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
 NOTA = "la recomposición no cambia el veredicto del análisis"
 # El motivo de lo que quita --solo-verificados (en la ventana, «Solo lo verificado»): sin malware a la vista, pero sin la firma de su fabricante que lo garantice
 SIN_VERIFICAR_FUERA = "no está verificado por la firma de su fabricante: fuera por --solo-verificados («Solo lo verificado»)"
+# Un paquete con malware (2026-11-26, banco de juegos: en 27 de 30 juegos falsos recompuestos sin «Solo lo verificado» se iba el envoltorio y se quedaba todo lo de
+# dentro, el malware también, porque ninguna pieza lo delataba por sí sola: el paquete entero estaba en MalwareBazaar). Si algo del paquete es malware, de lo que
+# no está verificado por su firma solo se quedan los datos que no se ejecutan solos (texturas, sonido, textos: identificacion.a_fondo) y sin evidencias
+CON_MALWARE_FUERA = "el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera"
 # Sin red, lo verificado no se contrasta por su huella: medido el 2026-11-17 con evaluar_recomposicion.py, un Amadey firmado con un certificado válido
 # («Global Microtrading PTE. LTD», de GoGetSSL) salió VERIFICADO en la VM sin red; conectado, MalwareBazaar y VirusTotal (41 de 71) lo habrían parado
 AVISO_SIN_RED = ("sin red no se ha consultado la huella de lo verificado: un programa malicioso firmado con un certificado válido (comprado o robado) "
@@ -201,6 +205,28 @@ def _sospechas(informe):
     return sospechas, ([] if estado in (None, "ok", "no aplica", "no pedido") else [f"EMBER2024 ({estado})"])
 
 
+def _malware(evidencias):
+    """La evidencia de que algo es malware (la lista de MalwareBazaar, YARA, Defender, un certificado de los que firman malware, un servicio en línea), o None. No
+    cuentan la suplantación ni el nombre peligroso (avisos que da también algo legítimo: una DLL de Unity sin firma que dice «Microsoft») ni lo que Defender llama
+    herramienta o programa no deseado (un crack: veredicto.TIPOS_DEFENDER_HERRAMIENTA)."""
+    for evidencia in evidencias:
+        if evidencia.startswith(("suplantación", "nombre peligroso")):
+            continue
+        if evidencia.startswith("Defender: ") and evidencia[10:].split(":", 1)[0].strip().lower() in veredicto.TIPOS_DEFENDER_HERRAMIENTA:
+            continue
+        return evidencia
+    return None
+
+
+def _codigo(nombre, datos, magika):
+    """Si un componente se ejecuta o lleva código (identificacion.a_fondo: un ejecutable, un script con su extensión, un .class, un documento, un comprimido); de uno
+    que no cabe en memoria se miran sus primeros bytes."""
+    if isinstance(datos, identificacion.Grande):
+        with datos.abrir() as f:
+            datos = f.read(64 * 1024)
+    return identificacion.a_fondo(nombre, datos, magika.identify_bytes(datos).output)
+
+
 def _decidir(nombre, antes, quitado):
     """(decisión, bytes que se quedan, motivo, nombre con el que se quedan) de un componente: quitado si lo pidió el usuario; si no, un documento de Office
     sin sus macros (cambia de extensión: .docm -> .docx) o un ejecutable con la zona de firma recortada, si sobraba algo."""
@@ -273,7 +299,8 @@ def _escribir(ruta, clave, suelto, verificado, espera, resultado, carpeta=None):
     else:
         raise ErrorRecomposicion(f"ya hay 999 copias recompuestas de {ruta.name} en {carpeta}: borra alguna y repite")
     resultado["salidas"] = [str(salida), str(manifiesto)]
-    piezas = espera.infolist()
+    quedan = {pyzipper.ZipInfo(f["nombre_despues"]).filename for f in resultado["componentes"] if f["decision"] != "quitado"}  # con la normalización del zip (\ → /)
+    piezas = [info for info in espera.infolist() if info.filename in quedan]  # lo que se quitó al final (CON_MALWARE_FUERA) ya estaba en espera
     if suelto and verificado:
         with espera.open(piezas[0]) as origen, open(salida, "xb") as destino:
             shutil.copyfileobj(origen, destino, 1024 * 1024)
@@ -500,6 +527,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
             # En un paquete grande (un juego), lo que no se ejecuta solo (texturas, sonido...) se mide por su huella y YARA (analisis.informe_de); uno pequeño, entero
             informe = analisis.informe_de(queda_como, final, sin_red, partes=PARTES, magika=magika, paquete=len(piezas) > identificacion.A_FONDO_TODO)
             ficha = _ficha(nombre, antes, decision, final, motivo, queda_como, informe)
+            ficha["codigo"] = _codigo(queda_como, final, magika)
             if ejecutar and ficha["nombre"] in rutas_soltados:  # rama B: dónde lo escribió la muestra
                 ficha["motivo"] += f"; soltado en C:\\{rutas_soltados[ficha['nombre']]}"
             # Rama B: de lo soltado, lo que es del propio Windows no es un programa que llevara la muestra, aunque sea íntegro: lo verificado SOLO por un catálogo de
@@ -518,6 +546,20 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
             fichas.append(ficha)
             if guardar and ficha["decision"] != "quitado":
                 guardar(queda_como, final)
+    # Con malware en el paquete (CON_MALWARE_FUERA), también se va lo que no está verificado y es código o tiene evidencias, aunque ya estuviera en el zip de
+    # espera (recomponer escribe solo lo que se queda): aquí, porque lo que lo delata puede ser el último fichero de una carpeta
+    con_malware = None if suelto else next(((f["nombre"], e) for f in fichas if (e := _malware(f["evidencias"]))), None)
+    if con_malware:
+        fuera = [f for f in fichas if f["decision"] != "quitado" and not f["verificado"] and (f.get("codigo") or f["evidencias"])]
+        for f in fuera:
+            f.update(decision="quitado", motivo=CON_MALWARE_FUERA, nombre_despues=None, sha256_despues=None, bytes_despues=None)
+        quedan = [f for f in fichas if f["decision"] != "quitado"]
+        verificados, datos = sum(f["verificado"] for f in quedan), sum(not f["verificado"] for f in quedan)
+        partes = ([f"{verificados} {'fichero verificado' if verificados == 1 else 'ficheros verificados'} por la firma de su fabricante"] if verificados else []) + (
+            [f"{datos} {'fichero' if datos == 1 else 'ficheros'} de datos que no se ejecutan solos (texturas, sonido, textos...)"] if datos else [])
+        con_malware = (f"El paquete lleva malware ({con_malware[0]}: {con_malware[1]}). Se va todo lo que no está firmado por su fabricante y se ejecuta o lleva código: "
+                       f"{len(fuera)} {'fichero' if len(fuera) == 1 else 'ficheros'}. " + (f"Se queda {' y '.join(partes)}." if partes else "No se queda nada.")
+                       + (" Un juego sin sus ejecutables no arrancará." if partes and fuera else ""))
     estado, no_escrito = _estado(fichas, suelto)
     if ruta.is_dir():
         sha_entrada = None  # una carpeta no tiene huella: la tiene cada fichero
@@ -535,6 +577,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
         "no_escrito": no_escrito,
         "nota": NOTA,
         "aviso": AVISO_SIN_RED if sin_red and estado == "VERIFICADO" else None,
+        "con_malware": con_malware,  # el texto de CON_MALWARE_FUERA, o None
     }
     if avisar:
         avisar({"fase": "medido", "estado": estado})
