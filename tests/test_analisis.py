@@ -354,6 +354,14 @@ try:
     engana = {i["nombre"]: i["identificacion"]["extension_engana"] for i in analisis.informes(envuelto, "infected", sin_red=True, secciones=("identificacion",))}
     assert engana == {"modpack.zip": False, "modpack.zip/config/iris.properties": False, "modpack.zip/renpy/gamecontrollerdb.txt": False,
                       "modpack.zip/textura.txt": True}, engana
+    # El zip entero de un zip sin contraseña grande no pasa por DIE (no es un ejecutable: 2026-11-26, en el de remAny, 171 MB, eran minutos); uno pequeño, sí
+    for cuantos, con_die in ((identificacion.A_FONDO_TODO + 1, False), (2, True)):
+        (tmp / "datos.zip").write_bytes(zip_plano({f"datos/t{i:02}.txt": b"x%d" % i for i in range(cuantos)}))
+        llamadas_die = []
+        with contextlib.ExitStack() as pila:
+            sustituir(pila, herramientas, die=lambda ruta: llamadas_die.append(ruta) or {"estado": "ok", "detectado": {}})
+            primero = next(iter(analisis.informes(str(tmp / "datos.zip"), sin_red=True, secciones=("estatico",), partes=("pe", "die"))))
+        assert primero["nombre"] == "datos.zip" and (primero["estatico"]["die"] == analisis.DIE_NO_PE) != con_die and bool(llamadas_die) == con_die, (cuantos, primero)
     hondo = b"fin"
     for _ in range(analisis.HONDO_ZIP + 2):  # zips dentro de zips: se abren HONDO_ZIP niveles por debajo del zip suelto, y de ahí abajo van como un fichero
         hondo = zip_plano({"n.zip": hondo})

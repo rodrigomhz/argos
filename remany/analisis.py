@@ -316,7 +316,8 @@ def _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, ca
         if grande is not None:
             _estatico_grande(grande, listo)
         elif datos is None:
-            _estatico(Path(ruta).read_bytes(), nombre, ruta, listo, partes, capa_aparte)
+            # paquete: el zip entero de un zip sin contraseña grande (sin DIE, que de un zip no saca nada y en uno de 171 MB tardaba minutos); un fichero suelto, False
+            _estatico(Path(ruta).read_bytes(), nombre, ruta, listo, partes, capa_aparte, de_paquete_grande=paquete)
         else:
             _estatico(datos, nombre, None, listo, tuple(p for p in partes if p in PARTES_DATOS) if de_datos else partes, capa_aparte, de_datos, paquete)
     listo("veredicto", veredicto.decidir(informe))  # el análisis dinámico, si se hace, lo recalcula con lo suyo (ventana.Puente._dinamico)
