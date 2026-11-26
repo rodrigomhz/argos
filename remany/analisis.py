@@ -1,7 +1,10 @@
 """El motor de remAny: analiza y devuelve datos, no imprime nada. La terminal (__main__) y la ventana usan el mismo."""
 import contextlib
+import io
+import itertools
 import json
 import time
+import zlib
 from pathlib import Path
 
 import pyzipper
@@ -177,39 +180,99 @@ def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
     # (nombre, bytes o identificacion.Grande), de uno en uno; bytes None = un fichero suelto, que se queda en el disco y se lee de ahí. Una carpeta (2026-11-24) es un
     # paquete como un zip: se recorre entera, sin seguir enlaces
     carpeta = clave is None and Path(ruta).is_dir()
+    suelto = clave is None and not carpeta and zip_suelto(ruta)
     if carpeta:
         lista = identificacion.ficheros_carpeta(ruta)
-        ficheros, cuantos = identificacion.miembros_carpeta(ruta, omitidos, lista), len(lista)
+        ficheros = identificacion.miembros_carpeta(ruta, omitidos, lista)
+    elif suelto:  # el zip, con su huella y su YARA, y detrás lo que lleva (con sus nombres, como uno con clave)
+        ficheros = itertools.chain([(Path(ruta).name, None)], miembros_uno_a_uno(ruta, ""))
     elif clave is None:
-        ficheros, cuantos = [(Path(ruta).name, None)], 1
+        ficheros = [(Path(ruta).name, None)]
     else:
-        ficheros, cuantos = miembros_uno_a_uno(ruta, clave), _cuantos(ruta)
+        ficheros = miembros_uno_a_uno(ruta, clave)
+    cuantos = cuantos_ficheros(ruta, clave)
+    ficheros = _con_zips(ficheros, 1 if suelto else 0)
     # Un Magika para todo el paquete (cargar el modelo cuesta): para identificar sus ficheros y, en uno grande, para decidir qué se mira a fondo. Un fichero suelto lo
     # crea identificacion.identificar
     grande = cuantos > identificacion.A_FONDO_TODO
-    magika = Magika() if (clave is not None or carpeta) and ("identificacion" in secciones or grande) else None
+    magika = Magika() if (clave is not None or carpeta or suelto) and ("identificacion" in secciones or grande) else None
     for indice, (nombre, datos) in enumerate(ficheros):
         yield _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, capa_aparte, magika, paquete=grande)
 
 
 def cuantos_ficheros(ruta, clave=None):
-    """Cuántos ficheros analiza informes(): 1 de un fichero suelto, los de un zip (con clave) o los de una carpeta. Un zip que no se puede leer cuenta 1: el error lo
-    dice el análisis, con su mensaje de siempre."""
-    if clave is not None:
-        try:
-            return _cuantos(ruta)
-        except ErrorAnalisis:
-            return 1
-    return len(identificacion.ficheros_carpeta(ruta)) if Path(ruta).is_dir() else 1
-
-
-def _cuantos(ruta):
-    """Cuántos ficheros lleva un zip (sin leerlos); ErrorAnalisis si no es un zip."""
+    """Cuántos ficheros analiza informes(): 1 de un fichero suelto, los de un zip (con clave), los de una carpeta o un zip sin contraseña y los suyos, con lo de
+    los .zip de dentro (_con_zips). Un zip que no se puede leer cuenta 1: el error lo dice el análisis, con su mensaje de siempre."""
+    if clave is None and Path(ruta).is_dir():
+        lista = identificacion.ficheros_carpeta(ruta)
+        return len(lista) + sum(_anidados(dentro, fichero.read_bytes(), 0) for dentro, fichero in lista
+                                if dentro.lower().endswith(".zip") and identificacion.cabe_en_memoria(fichero.stat().st_size))
+    suelto = clave is None and zip_suelto(ruta)
+    if clave is None and not suelto:
+        return 1
     try:
         with pyzipper.AESZipFile(ruta) as z:
-            return sum(1 for info in z.infolist() if not info.is_dir())
-    except pyzipper.BadZipFile:
-        raise ErrorAnalisis("el fichero no es un zip válido o está roto") from None
+            z.setpassword((clave or "").encode())
+            infos = [info for info in z.infolist() if not info.is_dir()]
+            hondo = 1 if suelto else 0
+            return suelto + len(infos) + sum(_anidados(info.filename, z.read(info), hondo) for info in infos
+                                             if _abre_por_nombre(info.filename, hondo) and identificacion.cabe_en_memoria(info.file_size))
+    except ERRORES_ZIP:
+        return 1
+
+
+# 2026-11-26 (el banco de juegos): un zip sin contraseña, suelto o dentro de un paquete, se abre en memoria y se mira fichero a fichero, como uno con clave. Antes iba
+# como un fichero más, y los ejecutables de un juego bajado en un zip no pasaban por EMBER2024, las reglas de YARA ni las listas (salvo con --clave ""). Solo lo que
+# se llama .zip (un jar, un documento de Office o un APK también son zips por dentro, y van como siempre), sin nada cifrado, hasta HONDO_ZIP niveles
+HONDO_ZIP = 3
+ERRORES_ZIP = (pyzipper.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError, ValueError, zlib.error, identificacion.ZipBomba)
+
+
+def _abre_por_nombre(nombre, hondo):
+    return hondo < HONDO_ZIP and nombre.lower().endswith(".zip")
+
+
+def _sin_cifrar(fuente):
+    """True si fuente (una ruta o un io.BytesIO) es un zip que se puede leer y no lleva nada cifrado."""
+    try:
+        with pyzipper.AESZipFile(fuente) as z:
+            return not any(info.flag_bits & 1 for info in z.infolist())
+    except ERRORES_ZIP:
+        return False
+
+
+def zip_suelto(ruta):
+    """Un fichero .zip sin nada cifrado: informes() lo mira como paquete (él y lo de dentro) aunque no se dé clave."""
+    return Path(ruta).suffix.lower() == ".zip" and Path(ruta).is_file() and _sin_cifrar(ruta)
+
+
+def _anidados(nombre, datos, hondo):
+    """Cuántas entradas añade _con_zips detrás de este fichero (0 si no es un .zip que se abra)."""
+    if not (_abre_por_nombre(nombre, hondo) and _sin_cifrar(io.BytesIO(datos))):
+        return 0
+    try:
+        with pyzipper.AESZipFile(io.BytesIO(datos)) as z:
+            infos = [info for info in z.infolist() if not info.is_dir()]
+            return len(infos) + sum(_anidados(info.filename, z.read(info), hondo + 1) for info in infos
+                                    if _abre_por_nombre(info.filename, hondo + 1) and identificacion.cabe_en_memoria(info.file_size))
+    except ERRORES_ZIP:
+        return 0
+
+
+def _con_zips(ficheros, hondo):
+    """Cada (nombre, datos) de ficheros y, detrás de un .zip sin nada cifrado que cabe en memoria, lo que lleva, como «nombre/dentro» (hasta HONDO_ZIP niveles)."""
+    for nombre, datos in ficheros:
+        yield nombre, datos
+        if isinstance(datos, bytes) and _abre_por_nombre(nombre, hondo) and _sin_cifrar(io.BytesIO(datos)):
+            yield from _con_zips(_de_zip(nombre, datos), hondo + 1)
+
+
+def _de_zip(nombre, datos):
+    try:
+        for dentro, contenido in identificacion.miembros_zip(io.BytesIO(datos), ""):
+            yield f"{nombre}/{dentro}", contenido
+    except ERRORES_ZIP:  # el .zip ya tiene su informe (su huella, YARA...): lo de dentro que no se puede leer no sale
+        return
 
 
 def informe_de(nombre, datos, sin_red=False, partes=PARTES_ESTATICAS, magika=None, paquete=True):

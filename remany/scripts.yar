@@ -66,6 +66,30 @@ rule remany_carga_en_memoria {
         uint16(0) != 0x5A4D and filesize < 10MB and $base64 and any of ($carga*)
 }
 
+// 2026-11-26, lo que el banco de juegos no cogía sin la lista de MalwareBazaar: un .ps1 de una «descarga de Steam» y el .pyc de un juego hecho con cx_Freeze
+rule remany_powershell_excluye_defender {
+    meta:
+        description = "Script que añade una exclusión a Microsoft Defender (Add-MpPreference -ExclusionPath) y baja algo de Internet: para que Defender no mire lo que descarga"
+    strings:
+        $excluye1 = /(add|set)-mppreference/ nocase ascii wide
+        $excluye2 = /-exclusion(path|process|extension)/ nocase ascii wide
+        $baja1 = /[^a-z0-9_-](iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer)[^a-z0-9_-]/ nocase ascii wide
+        $baja2 = /\.download(string|file|data)\s*\(/ nocase ascii wide
+        $baja3 = "net.webclient" nocase ascii wide
+    condition:
+        uint16(0) != 0x5A4D and filesize < 10MB and all of ($excluye*) and any of ($baja*)
+}
+
+rule remany_pyc_panel_por_ip {
+    meta:
+        description = "Python compilado (.pyc) con la dirección de una página PHP en una IP escrita en el código (http://IP:puerto/x.php): donde mandan lo robado muchos ladrones"
+    strings:
+        $panel = /https?:\/\/[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(:[0-9]{2,5})?\/[A-Za-z0-9_\/.-]{0,80}\.php/ ascii
+        $local = /https?:\/\/(127\.|10\.|192\.168\.|0\.0\.0\.0)/ ascii  // un servidor de desarrollo en este mismo equipo o en la red de casa, no
+    condition:
+        uint16(2) == 0x0a0d and filesize < 10MB and $panel and not $local  // la cabecera de un .pyc: su número mágico y «\r\n»
+}
+
 // Mods de Java (2026-11-26, el banco de juegos: ningún mod de Minecraft malicioso salía sin la lista de MalwareBazaar). Sobre UNA clase (.class): estatico.yara las
 // pasa también por las clases de dentro de un jar (estatico.de_dentro). Combinaciones que un mod legítimo no lleva juntas en la misma clase; medidas contra los jar
 // legítimos de este equipo (evaluacion/README.md). Las cadenas son las de la tabla de constantes de la clase: nombres de clases y métodos de Java, y literales

@@ -413,7 +413,7 @@ def yara_fichero(ruta):
 # Minecraft malicioso del banco de juegos salía sin la lista de MalwareBazaar. Las clases, los scripts que Windows ejecuta y los zip o jar de dentro (un modpack
 # lleva sus mods en overrides/mods/), hasta HONDO_DENTRO niveles; no lo cifrado, lo que no cabe en memoria ni lo que se comprime como una bomba zip
 HONDO_DENTRO = 3
-SCRIPTS_DENTRO = {"js", "jse", "vbs", "vbe", "wsf", "wsh", "hta", "ps1", "psm1", "bat", "cmd", "lnk", "py", "pyw", "sct"}
+SCRIPTS_DENTRO = {"js", "jse", "vbs", "vbe", "wsf", "wsh", "hta", "ps1", "psm1", "bat", "cmd", "lnk", "py", "pyw", "pyc", "sct"}
 
 
 def de_dentro(fuente, hondo=0):

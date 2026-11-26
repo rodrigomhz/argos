@@ -308,6 +308,35 @@ try:
         del eventos[:]
         [informe] = analisis.informes(zip_pe, "x", sin_red=True, secciones=("estatico",), partes=("capa",))
         assert eventos == ["copia", ("capa", True), "borrada"] and informe["estatico"]["capa"]["estado"] == "ok", (eventos, informe)
+
+    # 9. (2026-11-26) Un zip sin contraseña se mira como paquete: él y lo de dentro; y un .zip dentro de un paquete, también, hasta HONDO_ZIP niveles. Un jar, un
+    # documento o un zip con algo cifrado van como un fichero más. cuantos_ficheros cuenta lo mismo que sale
+    def zip_plano(miembros):
+        memoria = io.BytesIO()
+        with pyzipper.AESZipFile(memoria, "w", compression=pyzipper.ZIP_DEFLATED) as z:
+            for miembro, contenido in miembros.items():
+                z.writestr(miembro, contenido)
+        return memoria.getvalue()
+
+    dentro = zip_plano({"juego/lanzar.ps1": b"Write-Output hola", "juego/datos.txt": b"hola"})
+    juego = tmp / "juego.zip"
+    juego.write_bytes(zip_plano({"setup.zip": dentro, "LEEME.txt": b"lee", "mod.jar": zip_plano({"a.class": b"\xca\xfe\xba\xbe"})}))
+    nombres = [i["nombre"] for i in analisis.informes(str(juego), sin_red=True, secciones=("identificacion",))]
+    assert nombres == ["juego.zip", "setup.zip", "setup.zip/juego/lanzar.ps1", "setup.zip/juego/datos.txt", "LEEME.txt", "mod.jar"], nombres
+    assert analisis.cuantos_ficheros(str(juego)) == len(nombres), analisis.cuantos_ficheros(str(juego))
+    envuelto = zip_aes("envuelto.zip", {"muestra.zip": juego.read_bytes()})  # como las de MalwareBazaar: el .zip va dentro de uno cifrado
+    nombres = [i["nombre"] for i in analisis.informes(envuelto, "infected", sin_red=True, secciones=("identificacion",))]
+    assert nombres[:3] == ["muestra.zip", "muestra.zip/setup.zip", "muestra.zip/setup.zip/juego/lanzar.ps1"] and len(nombres) == 6, nombres
+    assert analisis.cuantos_ficheros(envuelto, "infected") == 6, analisis.cuantos_ficheros(envuelto, "infected")
+    cifrado = Path(zip_aes("con-clave.zip", {"a.txt": b"x"}))  # sin dar la clave, un zip cifrado sigue siendo un fichero
+    assert [i["nombre"] for i in analisis.informes(str(cifrado), sin_red=True, secciones=("identificacion",))] == ["con-clave.zip"]
+    assert analisis.cuantos_ficheros(str(cifrado)) == 1 and not analisis.zip_suelto(str(cifrado)) and analisis.zip_suelto(str(juego))
+    hondo = b"fin"
+    for _ in range(analisis.HONDO_ZIP + 2):  # zips dentro de zips: se abren HONDO_ZIP niveles por debajo del zip suelto, y de ahí abajo van como un fichero
+        hondo = zip_plano({"n.zip": hondo})
+    (tmp / "hondo.zip").write_bytes(hondo)
+    nombres = [i["nombre"] for i in analisis.informes(str(tmp / "hondo.zip"), sin_red=True, secciones=("identificacion",))]
+    assert nombres == ["hondo.zip", "n.zip", "n.zip/n.zip", "n.zip/n.zip/n.zip"] and analisis.cuantos_ficheros(str(tmp / "hondo.zip")) == 4, nombres
 finally:
     shutil.rmtree(tmp)  # con la carpeta del juego de 5b dentro
 

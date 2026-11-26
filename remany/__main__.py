@@ -583,7 +583,8 @@ def main():
     try:
         # Uno a uno: cada fichero de un zip se imprime en cuanto está, sin esperar a los demás (capa tarda minutos por ejecutable). En un paquete grande (un juego, una
         # carpeta: miles de ficheros) solo sale entero lo que tiene indicios, y al final un resumen
-        paquete, omitidos, cuenta, impresos, sin_abrir = args.clave is not None or carpeta, [], {}, 0, 0
+        suelto = args.clave is None and analisis.zip_suelto(args.fichero)  # un zip sin contraseña: él y lo de dentro (analisis.informes)
+        paquete, omitidos, cuenta, impresos, sin_abrir = args.clave is not None or carpeta or suelto, [], {}, 0, 0
         for i, informe in enumerate(analisis.informes(args.fichero, args.clave, args.sin_red, secciones=secciones, omitidos=omitidos)):
             nivel = informe["veredicto"]["veredicto"]
             cuenta[nivel] = cuenta.get(nivel, 0) + 1
@@ -596,7 +597,7 @@ def main():
             if paquete:  # un fichero suelto no lleva cabecera; uno de un zip o de una carpeta, sí
                 if impresos:
                     print()
-                print(f"Dentro de {Path(args.fichero).name}: {visible(informe['nombre'])}")
+                print(f"Dentro de {Path(args.fichero).name}: {visible(informe['nombre'])}" if not (suelto and i == 0) else f"El zip entero: {visible(informe['nombre'])}")
             impresos += 1
             mostrar_veredicto(informe["veredicto"])
             mostrar_seccion(informe)
