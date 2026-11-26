@@ -285,4 +285,53 @@ Las tres «sospechoso» son de SUPLANTACION: dos `dxcompiler.dll` (la versión d
 malware real con temática de juegos (`evaluar_juegos.py`: 88 muestras de MalwareBazaar con las etiquetas crack, cheat, game, keygen, roblox, minecraft, steam...;
 779 MB en zips cifrados) analiza cada muestra y la recompone de las dos maneras de la ventana. Abrir contenedores e instaladores escribe malware en claro, así que va en
 el Espacio aislado (`remany-datos\pruebas\juegos-banco\lanzar.ps1`); el 2026-11-25 no se pudo correr: el Espacio aislado de este equipo no arrancaba (`wsb start`
-fallaba con 0x80070103 incluso sin configuración).
+fallaba con 0x80070103 incluso sin configuración). Se corrió el 2026-11-26, tras reiniciar: abajo.
+
+## Banco de juegos con malware real (26-11-2026)
+
+88 muestras de MalwareBazaar con etiquetas de juegos (56 exe, 15 jar, 10 zip, 2 dll, y un rar, un 7z, un sys, un pyc y un ps1), en el Espacio aislado sin red,
+con `evaluar_juegos.py`: cada una se analiza (el estático sin capa) y se propone su recomposición con «Abrir el paquete», como la ventana, de las dos maneras: con
+«Solo lo verificado» (lo de serie) y sin él (lo que se haría con un juego, para no perder sus datos). Todas son malware, así que lo que se quede sin verificar es lo
+que el usuario se llevaría sin garantía.
+
+**Detección.** 88 de 88 (87 maliciosas y 1 sospechosa), pero la lista de MalwareBazaar las reconoce por la huella y las muestras salen de allí: esa cifra es
+circular. **Sin la lista, 53 de 88**: 49 de los 56 exe, las 2 dll y el sys, por EMBER2024 (51), YARA (3) o la extensión (2); **ningún mod de Minecraft** (0 de 15
+jar) y 1 de los 10 zip. Defender no dice nada dentro del Espacio aislado: el «crack frente a troyano» (`DEFENDER-HERRAMIENTA`) se queda sin medir aquí.
+
+**Recomposición, primera vuelta (sin los cambios de hoy).** Con «Solo lo verificado», 81 NO RECUPERABLE y 7 VERIFICADO, y en ninguna se queda nada sin firma:
+lo que sale de las 7 son librerías legítimas firmadas que el malware lleva consigo (de Microsoft, Valve, Adobe, IObit, la Python Software Foundation, Unity). Sin
+esa casilla, 55 NO RECUPERABLE, 3 VERIFICADO y **30 SIN VERIFICAR, y en 27 de esas 30 remAny solo quitaba el envoltorio y se quedaba todo lo de dentro, el malware
+también**: ninguna pieza lo delataba por sí sola (en un mod de Minecraft el jar entero está en la lista; cada una de sus clases, no). «0 con evidencias» no
+quería decir «sin malware». Tardó 122 min (mediana, 19 s por muestra; un jar de 9.003 clases, 35 min).
+
+**Dos cambios por eso:**
+
+1. **Un paquete con malware no devuelve su código sin firma** (README, «Recomponer», punto 7): si algo del paquete es malware según una evidencia fuerte, de
+   lo que no está verificado solo se quedan los datos que no se ejecutan solos.
+2. **Reglas YARA propias para clases de Java**, y YARA mirando por dentro de un zip o un jar (las clases, los scripts de Windows y los jar de dentro, hasta tres
+   niveles: un modpack lleva sus mods en `overrides/mods/`). Para escribirlas se leyó, en el Espacio aislado y sin ejecutar nada, la tabla de constantes de las
+   clases de los 25 jar y zip del banco (`remany-datos\pruebas\jar_cadenas.py`): las 10 muestras de SilentNet llevan el mismo cargador (una clase del mod que
+   busca su propio jar, lo vuelve a lanzar como otro proceso y le pasa datos en base64), y al lado un recurso cifrado de nombre al azar (`assets/ylrwqhxv.cache`).
+   Cinco reglas, cada una con una combinación que un programa legítimo no lleva junta en una misma clase: ese cargador, el robo de contraseñas del navegador, la
+   sesión de Minecraft con un sitio a donde mandarla (un webhook, un bot de Telegram, una base de datos de terceros), un mod descargador y un espía con webhook.
+
+**Falsas alarmas de las reglas de Java**: **0** en los 2.826 jar legítimos de este equipo, mirando por dentro 1.621.159 ficheros (22 min; menos de 1 ms cada
+uno). Límite: ninguno de esos jar es un mod de Minecraft (son de los IDE de JetBrains, Autopsy, el SDK de Android y Gradle); falta medirlas con mods legítimos.
+
+**Segunda vuelta, con los dos cambios** (el mismo banco, 132 min, sin errores):
+
+| | Primera vuelta | Segunda vuelta |
+|---|---|---|
+| Detectadas sin la lista de MalwareBazaar | 53 de 88 | **64 de 88** |
+| ... de ellas, mods de Minecraft (jar) | 0 de 15 | **10 de 15** (9 SilentNet por su cargador; 1 descargador) |
+| Con «Solo lo verificado»: NO RECUPERABLE / VERIFICADO | 81 / 7 | 81 / 7 (igual: lo que sale, firmado por su fabricante) |
+| Sin él: NO RECUPERABLE / SIN VERIFICAR / VERIFICADO | 55 / 30 / 3 | 59 / 26 / 3 |
+| Sin él, **código sin verificar que se queda** | todo lo de dentro en 27 paquetes | **0 en las 88** |
+| Sin él, ficheros sin verificar que se quedan | 17.008 (con el malware) | 3.026 (solo datos: texturas, textos, configuración) |
+| Paquetes con «con_malware» | (no existía) | 87 de 88 (el otro sale solo por EMBER2024: NO RECUPERABLE igual) |
+
+Lo que queda sin verificar en las 26 SIN VERIFICAR son ficheros que no se ejecutan solos y sin evidencias; en un juego falso de Ren'Py (ACRStealer), 1.673 de sus
+2.937 ficheros. Siguen sin detectarse sin la lista 5 jar y 8 zip: un RAT con webhook y cámara, un modpack ladrón de navegador, un ladrón de sesión que la manda a
+una base de datos de terceros y otros con su carga cifrada o en un recurso (sin cadenas que mirar); de esos, la recomposición se lleva igual el código, porque el
+paquete entero está en la lista. Sin la lista y sin ninguna regla que salte, un paquete así saldría «sin indicios» y su recomposición lo dejaría como está: ese es
+el límite que queda, y para eso está el dinámico.
