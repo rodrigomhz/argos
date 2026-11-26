@@ -128,10 +128,17 @@ def sin_abrir(nombre, cabeza):
     return None
 
 
+# Datos que Magika pone en el grupo «code» pero que nada ejecuta: un .txt que es un CSV (la base de mandos de SDL que llevan los juegos de Ren'Py, 2026-11-26) no
+# esconde nada
+SOLO_DATOS = {"csv", "tsv", "json", "yaml", "toml"}
+
+
 def _engana_en_paquete(extension, tipo, cabeza):
     """Si la extensión de un fichero de un paquete grande sirve para esconder algo (ver EXTENSIONES_PE)."""
     if cabeza[:2] == b"MZ":
         return extension not in EXTENSIONES_PE
+    if str(tipo.label) in SOLO_DATOS:
+        return False
     if tipo.group in ("executable", "code", "document", "application", "archive") or str(tipo.label) in A_FONDO_TIPOS:
         return extension in EXTENSIONES_DE_CONFIANZA
     return False

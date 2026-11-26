@@ -196,8 +196,10 @@ def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
     # crea identificacion.identificar
     grande = cuantos > identificacion.A_FONDO_TODO
     magika = Magika() if (clave is not None or carpeta or suelto) and ("identificacion" in secciones or grande) else None
+    # El aviso de extensión estricto es para un fichero suelto o el zip cifrado de una muestra; en un paquete del usuario (una carpeta, un zip sin contraseña: un
+    # modpack), el de un paquete grande: 2026-11-26, un `iris.properties` (configuración INI) y el `gamecontrollerdb.txt` de Ren'Py (CSV) salían «sospechoso»
     for indice, (nombre, datos) in enumerate(ficheros):
-        yield _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, capa_aparte, magika, paquete=grande)
+        yield _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, capa_aparte, magika, paquete=grande, aviso_de_paquete=carpeta or suelto)
 
 
 def cuantos_ficheros(ruta, clave=None):
@@ -281,9 +283,10 @@ def informe_de(nombre, datos, sin_red=False, partes=PARTES_ESTATICAS, magika=Non
     return _informe(nombre, datos, None, 0, sin_red, SECCIONES, None, partes, None, magika or Magika(), paquete)
 
 
-def _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, capa_aparte, magika, paquete):
+def _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, capa_aparte, magika, paquete, aviso_de_paquete=False):
     """El informe de un fichero. datos None: el fichero suelto de ruta, que se lee del disco; si no, bytes o un identificacion.Grande (magika: el de todo el
-    paquete). paquete: en un paquete de más de identificacion.A_FONDO_TODO ficheros, lo que no se ejecuta solo (identificacion.a_fondo) se mira por su huella y YARA."""
+    paquete). paquete: en un paquete de más de identificacion.A_FONDO_TODO ficheros, lo que no se ejecuta solo (identificacion.a_fondo) se mira por su huella y YARA.
+    aviso_de_paquete: el aviso de extensión de un paquete grande aunque sea pequeño (el de una carpeta o un zip sin contraseña)."""
     informe = {"nombre": nombre}
     if avisar:  # la ventana necesita el nombre de cada fichero de un zip antes de recibir sus partes
         avisar(indice, "nombre", nombre)
@@ -296,9 +299,9 @@ def _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, ca
         if datos is None:
             ficha = identificacion.identificar(ruta)  # lee el fichero por trozos: vale también si no cabe en memoria
         elif grande is not None:
-            ficha = identificacion.identificar_grande(grande, nombre, magika, paquete)
+            ficha = identificacion.identificar_grande(grande, nombre, magika, paquete or aviso_de_paquete)
         else:
-            ficha = identificacion.identificar_datos(datos, nombre, magika, paquete)
+            ficha = identificacion.identificar_datos(datos, nombre, magika, paquete or aviso_de_paquete)
         listo("identificacion", ficha)
         # ponytail: una consulta en línea por miembro, y el VirusTotal gratuito admite 4 por minuto: con un zip grande los últimos saldrán «límite».
         # Mejorar: esperar entre consultas o dejar de preguntar a VirusTotal al primer «límite». Un fichero de datos de un paquete no se consulta ({}: miles de

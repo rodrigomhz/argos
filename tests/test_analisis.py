@@ -331,6 +331,17 @@ try:
     cifrado = Path(zip_aes("con-clave.zip", {"a.txt": b"x"}))  # sin dar la clave, un zip cifrado sigue siendo un fichero
     assert [i["nombre"] for i in analisis.informes(str(cifrado), sin_red=True, secciones=("identificacion",))] == ["con-clave.zip"]
     assert analisis.cuantos_ficheros(str(cifrado)) == 1 and not analisis.zip_suelto(str(cifrado)) and analisis.zip_suelto(str(juego))
+    # El aviso de extensión de un zip sin contraseña (un modpack, un juego de Ren'Py) es el de un paquete: su configuración (INI con .properties) y un .txt que es
+    # un CSV no engañan; un ejecutable con .txt, sí. El mismo zip cifrado (una muestra) sigue con el estricto
+    PROPIEDADES = b"#Iris\ncolorSpace=SRGB\nenableShaders=true\nmaxShadowRenderDistance=32\nshaderPack=Complementary.zip\n"
+    MANDOS = b"# SDL\n" + b"".join(b"03000000%02x0e0000010010000000000000,Mando %d,a:b0,b:b1,back:b8,dpdown:h0.4,platform:Windows,\n" % (i, i) for i in range(40))
+    miembros = {"config/iris.properties": PROPIEDADES, "renpy/gamecontrollerdb.txt": MANDOS, "textura.txt": Path(r"C:\Windows\System32\notepad.exe").read_bytes()}
+    (tmp / "modpack.zip").write_bytes(zip_plano(miembros))
+    engana = {i["nombre"]: i["identificacion"]["extension_engana"] for i in analisis.informes(str(tmp / "modpack.zip"), sin_red=True, secciones=("identificacion",))}
+    assert engana == {"modpack.zip": False, "config/iris.properties": False, "renpy/gamecontrollerdb.txt": False, "textura.txt": True}, engana
+    muestra = zip_aes("muestra-modpack.zip", miembros)
+    engana = {i["nombre"]: i["identificacion"]["extension_engana"] for i in analisis.informes(muestra, "infected", sin_red=True, secciones=("identificacion",))}
+    assert engana == {"config/iris.properties": True, "renpy/gamecontrollerdb.txt": True, "textura.txt": True}, engana
     hondo = b"fin"
     for _ in range(analisis.HONDO_ZIP + 2):  # zips dentro de zips: se abren HONDO_ZIP niveles por debajo del zip suelto, y de ahí abajo van como un fichero
         hondo = zip_plano({"n.zip": hondo})
