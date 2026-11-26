@@ -40,6 +40,11 @@ with mock.patch.object(mcp.analisis, "informes", falso_informes):
     assert "notepad.exe" in texto(identifica)
     assert llamadas[-1]["sin_red"] is True
     assert llamadas[-1]["secciones"] == ("identificacion",)
+    # 2026-11-26: la clave vacía (la que pide el esquema para un zip sin cifrar) llega como None, para que un zip sin contraseña se mire como paquete
+    mcp.responder(mensaje(41, "tools/call", {"name": "identifica", "arguments": {"ruta": "juego.zip", "clave": ""}}))
+    assert llamadas[-1]["clave"] is None, llamadas[-1]
+    mcp.responder(mensaje(42, "tools/call", {"name": "identifica", "arguments": {"ruta": "muestra.zip", "clave": "infected"}}))
+    assert llamadas[-1]["clave"] == "infected", llamadas[-1]
 
     estatico = mcp.responder(mensaje(5, "tools/call", {"name": "estatico", "arguments": {"ruta": "notepad.exe", "partes": ["pe"], "sin_red": False}}))
     assert "notepad.exe" in texto(estatico)

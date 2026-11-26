@@ -561,7 +561,7 @@ class Puente:
             self._cancelado.clear()
             self._cancelador = None
             ruta = self._elegido
-        # clave vacía = el zip se analiza como un fichero más. Daemon: si se cierra la ventana a medias (capa tarda minutos), el proceso termina sin esperarlo
+        # clave vacía = sin clave (un zip sin contraseña se mira como paquete: él y lo de dentro). Daemon: si se cierra la ventana a medias (capa tarda minutos), el proceso termina sin esperarlo
         # (lo que sí hay que esperar, la VM o el Espacio aislado en marcha, lo paran modulo_vm.cortar() y modulo_dinamico.cortar() al cerrarse la ventana: ver main())
         self._hilo = threading.Thread(target=self._trabajar, args=(ruta, clave or None, sin_red, dinamico, tiempo), daemon=True)
         self._hilo.start()

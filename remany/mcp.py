@@ -111,14 +111,14 @@ INSTRUCCIONES = """remAny analiza ficheros sospechosos sin ejecutarlos y saca un
 7. Defender HackTool o PUA (un crack, un keygen) no es un troyano por sí mismo, pero eso no quiere decir que el resto del paquete esté bien."""
 DESCARGA = """Analizar con remAny una descarga: {ruta} (un juego, un mod o un programa bajado de una web). Sigue los pasos en orden.
 
-1. Llama a «identifica» y después a «estatico» con la ruta (y la clave, si es un zip cifrado). De una carpeta o un paquete grande llegan solo los ficheros con indicios y la cuenta del resto.
+1. Llama a «identifica» y después a «estatico» con la ruta (y la clave solo si es un zip cifrado: uno sin contraseña se abre solo y se mira como paquete, él y lo de dentro). De un paquete grande (más de 50 ficheros) llegan solo los ficheros con indicios y la cuenta del resto.
 2. Dile al usuario el veredicto de remAny copiado tal cual y, en una frase, por qué: qué regla salta y con qué prueba (MalwareBazaar: malware conocido; Defender con el nombre de lo que detecta; YARA con la regla; EMBER2024 con su puntuación). Si nada salta, «sin indicios», que no es «seguro».
 3. Llama a «recomposicion» con «abrir» activado. Lee «estado», «con_malware», «aviso» y «siguiente_paso».
 4. Explica qué se queda (lo verificado, con el nombre de su fabricante; los datos que no se ejecutan) y qué se va, y por qué. Si es NO RECUPERABLE, di que no hay nada que salvar.
 5. Termina con «siguiente_paso»: la orden que el usuario puede copiar para escribir la copia, o lo que tiene que hacer (borrarlo y bajarlo de la web oficial o de la tienda). Si hay «aviso», dilo.
 No digas nunca «limpio» ni «seguro», no escribas ninguna copia y no ejecutes nada."""
 PROMPTS = ({"name": "descarga", "description": "Analizar una descarga (un juego, un mod, un programa) y decir qué se puede salvar y cómo, con las reglas de remAny",
-            "arguments": [{"name": "ruta", "description": "La descarga: un fichero, una carpeta o un zip cifrado", "required": True}]},
+            "arguments": [{"name": "ruta", "description": "La descarga: un fichero, una carpeta o un zip (cifrado o no)", "required": True}]},
            {"name": "reconstruir", "description": "Rama B: el procedimiento para proponer la reconstrucción de una muestra (sin ejecutarla ni escribir nada)",
             "arguments": [{"name": "ruta", "description": "La muestra (fichero o zip cifrado)", "required": True}]},
            {"name": "resumir", "description": "Hito 9: un resumen del informe en lenguaje llano, comprobado contra el veredicto de remAny (la IA no decide nada)",
@@ -173,6 +173,7 @@ def _analizar(argumentos, secciones, partes=None):
     clave = argumentos.get("clave")
     if clave is not None and not isinstance(clave, str):
         raise ValueError("«clave» debe ser texto")
+    clave = clave or None  # vacía (lo que pide el esquema si no está cifrado) = sin clave: un zip sin contraseña se mira como paquete, igual que en la terminal
     sin_red = bool(argumentos.get("sin_red", True))
     if partes is None:
         partes = list(analisis.PARTES_ESTATICAS)
