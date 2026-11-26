@@ -85,6 +85,14 @@ assert estatico.yara(comprimido([("a/B.class", CABEZA + b" getCodeSource java/la
 assert estatico.yara(comprimido([("a/B.class", CARGADOR)], cifrados=("a/B.class",))) is None
 assert estatico.yara(comprimido([("x.jar", comprimido([("y.jar", comprimido([("z.jar", mod)]))]))])) is None
 assert estatico.yara(comprimido([("y.jar", comprimido([("z.jar", mod)]))])) is not None  # dos niveles por encima del mod, sí
+# Las de la segunda tanda (lo que se escapaba del banco: un modpack con PowerShell dentro, un RAT con su webhook escrito y el descifrado de Firefox), y una clase como
+# la de la librería legítima JDA (cita el vídeo del «rickroll», que es también el prefijo de los tokens cifrados de Discord, pero sin los dos puntos): nada
+TOKEN = b"A" * 68  # inofensivo: un webhook con un token de mentira y un número que no es de nadie
+for regla, cadenas in (("remany_java_powershell_oculto", b" -WindowStyle Hidden -ExecutionPolicy Bypass $wc = New-Object System.Net.WebClient "),
+                       ("remany_java_webhook_escrito", b" https://discord.com/api/webhooks/100000000000000000/" + TOKEN + b" "),
+                       ("remany_java_roba_navegador", b" PK11SDR_Decrypt ")):
+    assert [m.identifier for m in estatico.cargar_reglas_propias().scan(CABEZA + cadenas).matching_rules] == [regla], regla
+assert not estatico.cargar_reglas_propias().scan(CABEZA + b" https://www.youtube.com/watch?v=dQw4w9WgXcQ retrieveWebhookById discord.com/api/webhooks ").matching_rules
 estatico.cargar_reglas = cargar_reglas
 
 # Las reglas de verdad (las que baja «remany actualiza») compilan y notepad.exe no da coincidencias

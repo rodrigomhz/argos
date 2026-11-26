@@ -62,12 +62,15 @@ def main():
     p.add_argument("salida")
     p.add_argument("--juegos", default=r"C:\Users\rodri\remany-datos\pruebas\juegos")
     p.add_argument("--sin-puerta", action="store_true", help="solo en una máquina desechable: escribe la copia temporal aunque Windows pudiera enviarla")
+    p.add_argument("--tipos", help="solo las muestras de estos tipos, separados por comas (jar,zip)")
+    p.add_argument("--sin-recomponer", action="store_true", help="solo el análisis (para medir la detección; la recomposición de un jar grande tarda decenas de minutos)")
     a = p.parse_args()
     if a.sin_puerta:
         estatico._puerta = lambda: None
     carpeta = Path(a.juegos)
-    muestras = json.loads((carpeta / "muestras.json").read_text(encoding="utf-8"))
+    muestras = [m for m in json.loads((carpeta / "muestras.json").read_text(encoding="utf-8")) if not a.tipos or m["tipo"] in a.tipos.split(",")]
     filas = []
+    recompone = (lambda zip_muestra, solo_verificados: {}) if a.sin_recomponer else recomponer  # noqa: E731
     for m in muestras:
         inicio = time.monotonic()
         zip_muestra = carpeta / f"{m['sha256']}.zip"
@@ -76,8 +79,8 @@ def main():
             print(f"  {time.strftime('%H:%M:%S')} {m['sha256'][:12]} {nombre}...", flush=True)
             return hacer()
         fila = {"sha256": m["sha256"], "tipo": m["tipo"], "familia": m.get("familia"), "etiquetas": m.get("por"), "analisis": fase("análisis", lambda: analizar(zip_muestra)),
-                "solo_verificados": fase("recomponer con «Solo lo verificado»", lambda: recomponer(zip_muestra, True)),
-                "juego": fase("recomponer sin él", lambda: recomponer(zip_muestra, False))}
+                "solo_verificados": fase("recomponer con «Solo lo verificado»", lambda: recompone(zip_muestra, True)),
+                "juego": fase("recomponer sin él", lambda: recompone(zip_muestra, False))}
         fila["segundos"] = round(time.monotonic() - inicio, 1)
         filas.append(fila)
         print(f"{len(filas)}/{len(muestras)} {m['tipo']:<4} {fila['analisis']['veredicto']:<13} solo_verificados={fila['solo_verificados'].get('estado')} "

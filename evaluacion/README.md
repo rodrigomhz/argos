@@ -331,7 +331,16 @@ uno). Límite: ninguno de esos jar es un mod de Minecraft (son de los IDE de Jet
 | Paquetes con «con_malware» | (no existía) | 87 de 88 (el otro sale solo por EMBER2024: NO RECUPERABLE igual) |
 
 Lo que queda sin verificar en las 26 SIN VERIFICAR son ficheros que no se ejecutan solos y sin evidencias; en un juego falso de Ren'Py (ACRStealer), 1.673 de sus
-2.937 ficheros. Siguen sin detectarse sin la lista 5 jar y 8 zip: un RAT con webhook y cámara, un modpack ladrón de navegador, un ladrón de sesión que la manda a
-una base de datos de terceros y otros con su carga cifrada o en un recurso (sin cadenas que mirar); de esos, la recomposición se lleva igual el código, porque el
-paquete entero está en la lista. Sin la lista y sin ninguna regla que salte, un paquete así saldría «sin indicios» y su recomposición lo dejaría como está: ese es
-el límite que queda, y para eso está el dinámico.
+2.937 ficheros.
+
+**Tercera tanda de reglas** (lo que se escapaba, leído igual en el Espacio aislado): un modpack ladrón (StaCraft, dos muestras) lleva en una clase órdenes de
+PowerShell para lanzarse oculto y bajar algo; un RAT lleva un webhook de Discord escrito en el código con su token, y llama a `PK11SDR_Decrypt`, la función de
+Firefox que descifra las contraseñas guardadas. Tres reglas más (`remany_java_powershell_oculto`, `remany_java_webhook_escrito` y el descifrado de Firefox en la
+del navegador), y la del espía ya no busca el «rickroll» sin los dos puntos (la librería legítima JDA lo cita). Medido otra vez: los 25 jar y zip del banco,
+analizados en el Espacio aislado (209 s), **15 detectados sin la lista** (eran 11), y las 8 reglas de Java, **0 falsas alarmas** en los mismos 2.826 jar
+legítimos. **En total, sin la lista: 67 de 88** (mods de Minecraft, **11 de 15**).
+
+Siguen sin detectarse sin la lista 4 jar y 6 zip: un ladrón de sesión que la manda a una base de datos de terceros (el token y el envío van en clases distintas) y
+otros con su carga cifrada o en un recurso (sin cadenas que mirar). De esos, la recomposición se lleva igual el código, porque el paquete entero está en la lista.
+Sin la lista y sin ninguna regla que salte, un paquete así saldría «sin indicios» y su recomposición lo dejaría como está: ese es el límite que queda, y para eso
+está el dinámico.

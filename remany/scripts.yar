@@ -94,8 +94,31 @@ rule remany_java_roba_navegador {
         $cif1 = "javax/crypto/Cipher"
         $cif2 = "CryptUnprotectData"
         $cif3 = "AES/GCM/NoPadding"
+        // La función de Firefox (NSS) que descifra sus contraseñas guardadas: un programa de Java no la llama para nada más (el RAT de un mod del banco de juegos)
+        $nss = "PK11SDR_Decrypt"
     condition:
-        uint32be(0) == 0xCAFEBABE and 2 of ($nav*) and any of ($cif*)
+        uint32be(0) == 0xCAFEBABE and (2 of ($nav*) and any of ($cif*) or $nss)
+}
+
+rule remany_java_powershell_oculto {
+    meta:
+        description = "Clase Java que lleva dentro órdenes de PowerShell para lanzarlo oculto y bajar algo de Internet (un modpack ladrón del banco de juegos)"
+    strings:
+        $oculto = /-WindowStyle\s+Hidden|-WindowStyle/ nocase
+        $politica = /-ExecutionPolicy|-NoProfile/ nocase
+        $baja1 = "System.Net.WebClient" nocase
+        $baja2 = /DownloadFile|DownloadString|Invoke-WebRequest|Invoke-RestMethod/ nocase
+    condition:
+        uint32be(0) == 0xCAFEBABE and $oculto and $politica and any of ($baja*)
+}
+
+rule remany_java_webhook_escrito {
+    meta:
+        description = "Clase Java con un webhook de Discord escrito en el código, con su token: a donde mandan lo robado los ladrones en mods (uno legítimo lo leería de su configuración)"
+    strings:
+        $webhook = /discord(app)?\.com\/api\/webhooks\/[0-9]{17,20}\/[A-Za-z0-9_\-]{60,}/
+    condition:
+        uint32be(0) == 0xCAFEBABE and $webhook
 }
 
 rule remany_java_sesion_fuera {
@@ -139,7 +162,7 @@ rule remany_java_espia_webhook {
         $esp1 = "createScreenCapture"
         $esp2 = "com/github/sarxos/webcam"
         $esp3 = /Local Storage(\\|\/)+leveldb/
-        $esp4 = "dQw4w9WgXcQ"
+        $esp4 = "dQw4w9WgXcQ:"  // el prefijo de los tokens de Discord cifrados; sin los dos puntos es el vídeo del «rickroll», que cita la librería JDA
     condition:
         uint32be(0) == 0xCAFEBABE and $webhook and any of ($esp*)
 }
