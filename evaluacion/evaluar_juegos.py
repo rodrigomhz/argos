@@ -4,7 +4,7 @@ cifrados con «infected», con su muestras.json).
 
 Para cada una, lo que haría quien se la baja:
 1. Analizarla (el estático sin capa, que tarda minutos por ejecutable, y sin red): ¿remAny la da por maliciosa o sospechosa?
-2. Recomponerla con «Abrir el paquete», aceptando la propuesta como la ventana (marcada de serie), de las dos maneras: con «Solo lo verificado» (lo de serie: solo
+2. Proponer su recomposición con «Abrir el paquete» y aceptarla como la ventana (viene marcada), de las dos maneras: con «Solo lo verificado» (lo de serie: solo
    sale lo firmado por su fabricante) y sin él (lo que se haría con un juego, para conservar sus datos). Se mira el estado y si queda algo con evidencias o sin
    firma: todas son malware, así que lo que queda sin verificar es lo que el usuario se llevaría sin garantía.
 Abrir un contenedor o un instalador escribe malware en claro: se corre en el Espacio aislado (--sin-puerta).
@@ -14,7 +14,6 @@ Abrir un contenedor o un instalador escribe malware en claro: se corre en el Esp
 import argparse
 import json
 import sys
-import tempfile
 import time
 from collections import Counter
 from pathlib import Path
@@ -40,17 +39,16 @@ def analizar(zip_muestra):
 
 
 def recomponer(zip_muestra, solo_verificados):
-    """Propone y escribe, aceptando la propuesta; si «Abrir el paquete» no aplica, sin abrir (como la ventana)."""
-    with tempfile.TemporaryDirectory() as t:
-        for abrir in (True, False):
-            try:
-                p = recomposicion.propuesta(zip_muestra, CLAVE, True, abrir=abrir, solo_verificados=solo_verificados)
-                r = recomposicion.recomponer(zip_muestra, CLAVE, p["propuesta"], True, abrir=abrir, solo_verificados=solo_verificados, carpeta=Path(t))
-                break
-            except recomposicion.AbrirNoAplica:
-                continue
-            except recomposicion.ErrorRecomposicion as error:
-                return {"estado": "ERROR", "detalle": str(error)[:200]}
+    """La propuesta, aceptada tal cual (lo que haría la ventana: viene marcada): propuesta() ya da lo que se quedaría y en qué estado, sin escribir la copia ni
+    volver a medir (2026-11-26: un juego falso de 2.936 ficheros tardaba horas en cuatro pasadas). Si «Abrir el paquete» no aplica, sin abrir (como la ventana)."""
+    for abrir in (True, False):
+        try:
+            r = recomposicion.propuesta(zip_muestra, CLAVE, True, abrir=abrir, solo_verificados=solo_verificados)
+            break
+        except recomposicion.AbrirNoAplica:
+            continue
+        except recomposicion.ErrorRecomposicion as error:
+            return {"estado": "ERROR", "detalle": str(error)[:200]}
     quedan = [c for c in r["componentes"] if c["decision"] != "quitado"]
     return {"estado": r["estado"], "abierto": abrir, "componentes": len(r["componentes"]), "quedan": len(quedan),
             "quedan_con_evidencias": sum(bool(c["evidencias"]) for c in quedan), "quedan_sin_verificar": sum(not c["verificado"] for c in quedan),
@@ -71,8 +69,13 @@ def main():
     for m in muestras:
         inicio = time.monotonic()
         zip_muestra = carpeta / f"{m['sha256']}.zip"
-        fila = {"sha256": m["sha256"], "tipo": m["tipo"], "familia": m.get("familia"), "etiquetas": m.get("por"), "analisis": analizar(zip_muestra),
-                "solo_verificados": recomponer(zip_muestra, True), "juego": recomponer(zip_muestra, False)}
+
+        def fase(nombre, hacer):
+            print(f"  {time.strftime('%H:%M:%S')} {m['sha256'][:12]} {nombre}...", flush=True)
+            return hacer()
+        fila = {"sha256": m["sha256"], "tipo": m["tipo"], "familia": m.get("familia"), "etiquetas": m.get("por"), "analisis": fase("análisis", lambda: analizar(zip_muestra)),
+                "solo_verificados": fase("recomponer con «Solo lo verificado»", lambda: recomponer(zip_muestra, True)),
+                "juego": fase("recomponer sin él", lambda: recomponer(zip_muestra, False))}
         fila["segundos"] = round(time.monotonic() - inicio, 1)
         filas.append(fila)
         print(f"{len(filas)}/{len(muestras)} {m['tipo']:<4} {fila['analisis']['veredicto']:<13} solo_verificados={fila['solo_verificados'].get('estado')} "

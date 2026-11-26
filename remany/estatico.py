@@ -12,12 +12,18 @@ import zipfile
 from datetime import datetime, timezone
 from importlib.resources import files
 from pathlib import Path, PureWindowsPath
+from types import SimpleNamespace
 
 import pefile
 import pyzipper
 import yara_x
 
 from remany import DATOS, herramientas
+
+# pefile hace una recogida de basura completa (gc.collect) cada vez que cierra un PE o no puede leer uno (PE._close_data), para soltar un fichero proyectado en
+# memoria. remAny siempre le da bytes, y con miles de ficheros que no son ejecutables (un juego, un contenedor) eran horas: 2026-11-26, el banco de juegos pasó más
+# de una hora en su primera muestra, y las pilas caían siempre ahí. Se le quita (vale para todo el proceso: también EMBER2024 usa pefile)
+pefile.gc = SimpleNamespace(collect=lambda *args, **kwargs: 0)
 
 ARQUITECTURAS = {0x14C: "x86 (32 bits)", 0x8664: "x64 (64 bits)", 0xAA64: "ARM64"}
 # Por encima de esto, una sección parece comprimida o cifrada: indicio de empaquetado
