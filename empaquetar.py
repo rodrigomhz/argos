@@ -5,13 +5,16 @@ y sus librerías instaladas dentro y dos lanzadores, y su zip. Se ejecuta con el
 
     python empaquetar.py            hace la carpeta y el zip
     python empaquetar.py --probar   prueba la carpeta ya hecha en un Espacio aislado nuevo (un Windows limpio)
+    python empaquetar.py --solo-codigo   sin red: en la carpeta ya hecha, solo el código nuevo de remAny (si las librerías no han cambiado) y el zip
 
 Lo deja en %USERPROFILE%\\remany-datos\\empaquetado\\, fuera de Nextcloud: pesa cientos de MB. Las librerías salen de PyPI con las versiones exactas del venv
 (pip freeze como restricciones): se empaqueta lo que se ha probado. Por qué no PyInstaller: un .exe nuevo y sin firma es justo lo que Defender y SmartScreen
 miran con lupa (en el hito 4, Defender borró el .exe de capa hecho con PyInstaller), y python.exe y pythonw.exe van firmados por la Python Software Foundation.
 """
+import importlib.metadata
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -94,6 +97,34 @@ def construir():
         print("remAny y sus librerías...", flush=True)
         subprocess.run([sys.executable, "-m", "pip", "install", "--target", str(sitio), "--constraint", str(temporal / "restricciones.txt"), "--no-compile",
                         "--no-warn-script-location", "--disable-pip-version-check", str(Path(__file__).parent)], check=True)
+    _acabar(carpeta)
+
+
+def _nombre(distribucion):
+    return re.sub(r"[-_.]+", "-", distribucion.metadata["Name"]).lower()
+
+
+def solo_codigo():
+    """Sin red (2026-11-26): en la carpeta ya hecha cambia solo el código de remAny, si sus librerías siguen en la versión del venv (lo probado), y rehace el zip."""
+    carpeta = SALIDA / "remAny"
+    sitio = carpeta / "python" / "Lib" / "site-packages"
+    if not (sitio / "remany").is_dir():
+        sys.exit(f"No hay paquete hecho en {carpeta}: python empaquetar.py")
+    venv = {_nombre(d): d.version for d in importlib.metadata.distributions()} | {"remany": __version__}
+    distintas = [f"{n} {d.version} (en el venv: {venv.get(n, 'no está')})" for d in importlib.metadata.distributions(path=[str(sitio)])
+                 if venv.get(n := _nombre(d)) != d.version and n not in ("pip", "setuptools", "wheel")]  # los que pip freeze no da: van sin restricción
+    if distintas:
+        sys.exit("Las librerías o la versión han cambiado desde el último paquete: rehazlo entero (python empaquetar.py). " + "; ".join(distintas))
+    shutil.rmtree(sitio / "remany")
+    # ponytail: copia la carpeta remany entera, no la lista de package-data de pyproject.toml (hoy son los mismos ficheros); un fichero suelto que no deba ir, iría
+    shutil.copytree(Path(__file__).parent / "remany", sitio / "remany", ignore=shutil.ignore_patterns("__pycache__"))
+    _acabar(carpeta)
+
+
+def _acabar(carpeta):
+    """Lo que va tras instalar: fuera lo que lleva rutas de este equipo, compilado, el ._pth, el runtime de Visual C++, los lanzadores, el LEEME y el zip."""
+    python = carpeta / "python"
+    sitio = python / "Lib" / "site-packages"
     for ordenes in ("bin", "Scripts"):  # los .exe de órdenes que crea pip llevan la ruta del Python de ESTE equipo: allí no valen
         shutil.rmtree(sitio / ordenes, ignore_errors=True)
     # Nada con rutas de este equipo: direct_url.json apunta a la carpeta del código, y los .pyc guardan la ruta donde se compilaron (se compilan aquí,
@@ -105,9 +136,10 @@ def construir():
     subprocess.run([sys.executable, "-W", "ignore::SyntaxWarning", "-m", "compileall", "-q", "-j", "0", "-s", str(carpeta), "-p", "remAny", str(sitio)], check=True)
     pth = next(python.glob("python3*._pth"))
     texto = pth.read_text()
-    if "#import site" not in texto:
+    if "#import site" in texto:
+        pth.write_text(texto.replace("#import site", "Lib\\site-packages\nimport site"))  # que vea site-packages y lea sus .pth
+    elif "Lib\\site-packages\nimport site" not in texto:  # con --solo-codigo ya viene cambiado
         sys.exit(f"{pth.name} no es como se esperaba: {texto!r}")
-    pth.write_text(texto.replace("#import site", "Lib\\site-packages\nimport site"))  # que vea site-packages y lea sus .pth
     for dll in RUNTIME_VC:
         shutil.copy2(Path(os.environ["SystemRoot"]) / "System32" / dll, python / dll)
     for nombre, orden in LANZADORES.items():
@@ -188,6 +220,6 @@ def probar():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--probar"]):
+    if sys.argv[1:] not in ([], ["--probar"], ["--solo-codigo"]):
         sys.exit(__doc__)
-    probar() if sys.argv[1:] else construir()
+    {"--probar": probar, "--solo-codigo": solo_codigo}.get(sys.argv[1] if sys.argv[1:] else None, construir)()
