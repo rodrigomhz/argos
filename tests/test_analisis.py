@@ -214,11 +214,18 @@ try:
     for i in range(identificacion.A_FONDO_TODO):
         (juego / "datos" / f"textura{i:02}.txt").write_bytes(b"pixeles %d" % i)
     (juego / "juego.exe").write_bytes(Path(notepad).read_bytes())
+    (juego / "zz-lanzar.ps1").write_bytes(b"Write-Output hola")  # un script: a fondo, pero DIE solo mira los ejecutables (DIE_NO_PE)
+    con_die = []
     with contextlib.ExitStack() as pila:
         sustituir(pila, estatico, defender=lambda ruta, puerta=True: {"estado": "sin amenazas", "detalle": ""})
         sustituir(pila, ember, puntuar=lambda datos: {"estado": "ok", "puntuacion": 0.01})
-        sustituir(pila, herramientas, die=lambda ruta: {"estado": "ok", "detectado": {}}, capa=lambda ruta: {"estado": "ok", "capacidades": []})
+        sustituir(pila, herramientas, die=lambda ruta: con_die.append(Path(ruta).name) or {"estado": "ok", "detectado": {}}, capa=lambda ruta: {"estado": "ok", "capacidades": []})
         informes = analisis.analizar(str(juego), sin_red=True)
+    (juego / "zz-lanzar.ps1").unlink()
+    script = next(i for i in informes if i["nombre"] == "zz-lanzar.ps1")
+    informes.remove(script)
+    script = script["estatico"]
+    assert script["defender"]["estado"] == "sin amenazas" and script["die"] == analisis.DIE_NO_PE and len(con_die) == 1, (script, con_die)  # solo el .exe
     assert [i["nombre"] for i in informes] == ["juego.exe"] + [f"datos/textura{i:02}.txt" for i in range(identificacion.A_FONDO_TODO)], [i["nombre"] for i in informes]
     exe, textura = informes[0]["estatico"], informes[1]["estatico"]
     assert exe["pe"] is not None and exe["defender"]["estado"] == "sin amenazas", exe

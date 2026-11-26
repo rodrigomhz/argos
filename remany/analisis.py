@@ -39,6 +39,9 @@ def puntuar_ember(datos, es_pe):
 # Un fichero de datos de un paquete (identificacion.a_fondo): lo que se calcula de él y lo que dicen las partes que no (2026-11-24)
 PARTES_DATOS = ("pe", "yara")
 CAPA_FIRMADO = {"estado": "no aplica", "detalle": "ejecutable con firma válida en un paquete grande: capa (minutos por ejecutable) solo mira los que no la llevan"}
+# DIE (~1 s por fichero) solo saca compilador, lenguaje y empaquetador de un ejecutable; de un script, un .pyc o un jar, nada. En un paquete grande solo mira los
+# ejecutables (2026-11-26: el paquete de remAny, 16.248 ficheros, eran horas de DIE en .py y .pyc que no decía nada)
+DIE_NO_PE = {"estado": "no aplica", "detalle": "no es un ejecutable de un paquete grande: Detect It Easy solo mira los ejecutables (de lo demás no saca nada)"}
 DATOS_DE_PAQUETE = {"estado": "no aplica", "detalle": "fichero de datos de un paquete: no se ejecuta solo; se mira su huella contra las listas locales y YARA"}
 
 
@@ -120,7 +123,7 @@ def _estatico(datos, nombre, ruta, listo, partes, aparte=None, datos_de_paquete=
         calcular("yara", lambda: estatico.yara(datos))
         calcular("ember", lambda: puntuar_ember(datos, es_pe))
         # DIE antes que capa: tarda segundos y capa, minutos
-        calcular("die", lambda: sin_copia.no_aplicado if sin_copia else herramientas.die(ruta))
+        calcular("die", lambda: sin_copia.no_aplicado if sin_copia else DIE_NO_PE if de_paquete_grande and not es_pe else herramientas.die(ruta))
 
         def hacer_capa():
             if sin_copia:
