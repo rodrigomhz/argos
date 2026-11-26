@@ -137,12 +137,18 @@ def _engana_en_paquete(extension, tipo, cabeza):
     return False
 
 
+# Un zip hecho en un Mac lleva, por cada fichero, su «._nombre» (AppleDouble: los metadatos de macOS, en __MACOSX/). Magika lo ve como «Apple property list» y su
+# extensión (.png, .txt) no le cuadra, pero Windows no lo abre como lo que dice su nombre: 2026-11-26, 100 falsas alarmas en un juego de Ren'Py al abrir su zip
+APPLEDOUBLE = b"\x00\x05\x16\x07"
+
+
 def _ficha(huella256, huella1, tamano, tipo, nombre, cabeza=b"", paquete_grande=False):
     """Lo igual para un fichero del disco y para unos bytes: tipo, aviso de extensión y listas. cabeza: sus primeros bytes; paquete_grande: el aviso de extensión de un
     paquete grande (_engana_en_paquete)."""
     extension = Path(nombre).suffix.lower().lstrip(".")
     esperadas = _extensiones_esperadas(tipo)
-    engana = bool(esperadas) and extension not in esperadas
+    appledouble = Path(nombre).name.startswith("._") and cabeza.startswith(APPLEDOUBLE)
+    engana = bool(esperadas) and extension not in esperadas and not appledouble
     return {
         "sha256": huella256,
         "sha1": huella1,

@@ -78,6 +78,17 @@ with tempfile.TemporaryDirectory() as carpeta:
         ficha = identificar(Path(carpeta) / nombre)
         assert ficha["extension_engana"] is True and ficha["extensiones_esperadas"] == ["bat", "cmd"], (nombre, ficha)
 
+# 2026-11-26: el «._nombre» de un zip hecho en un Mac (AppleDouble, en __MACOSX/) no engaña aunque Magika no vea un .png; con otro nombre o si es un ejecutable, sí
+from types import SimpleNamespace  # noqa: E402
+
+from remany.identificacion import APPLEDOUBLE, _ficha  # noqa: E402
+
+PLIST = SimpleNamespace(extensions=["plist"], description="Apple property list", group="application", label="appleplist")
+for nombre, cabeza, engana in (("__MACOSX/gui/._boton.png", APPLEDOUBLE + b"\0\2\0\0", False), ("gui/boton.png", APPLEDOUBLE + b"\0\2\0\0", True),
+                               ("__MACOSX/gui/._boton.png", b"MZ\x90\0\3\0\0\0", True)):
+    for grande in (False, True):
+        assert _ficha("0" * 64, "0" * 40, 100, PLIST, nombre, cabeza, grande)["extension_engana"] is engana, (nombre, cabeza, grande)
+
 # Lo que un repack de un juego no deja mirar (2026-11-25): un FreeArc (por su firma «ArC\x01», con cualquier nombre) y el desempaquetador (unarc.dll, ISDone.dll);
 # lo demás, nada. El veredicto lo pone en lo no comprobado
 from remany import veredicto  # noqa: E402
