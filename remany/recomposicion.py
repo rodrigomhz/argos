@@ -30,6 +30,8 @@ SIN_VERIFICAR_FUERA = "no está verificado por la firma de su fabricante: fuera 
 # dentro, el malware también, porque ninguna pieza lo delataba por sí sola: el paquete entero estaba en MalwareBazaar). Si algo del paquete es malware, de lo que
 # no está verificado por su firma solo se quedan los datos que no se ejecutan solos (texturas, sonido, textos: identificacion.a_fondo) y sin evidencias
 CON_MALWARE_FUERA = "el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera"
+# Y lo que no es de ningún formato que se reconozca (Magika: «unknown»): en un mod de SilentNet, su carga cifrada (assets/wsoezfax.tmp) se quedaba como «datos»
+CON_MALWARE_DESCONOCIDO = "el paquete lleva malware y esto no es de ningún formato de datos conocido (como una carga cifrada): fuera"
 # Sin red, lo verificado no se contrasta por su huella: medido el 2026-11-17 con evaluar_recomposicion.py, un Amadey firmado con un certificado válido
 # («Global Microtrading PTE. LTD», de GoGetSSL) salió VERIFICADO en la VM sin red; conectado, MalwareBazaar y VirusTotal (41 de 71) lo habrían parado
 AVISO_SIN_RED = ("sin red no se ha consultado la huella de lo verificado: un programa malicioso firmado con un certificado válido (comprado o robado) "
@@ -219,12 +221,14 @@ def _malware(evidencias):
 
 
 def _codigo(nombre, datos, magika):
-    """Si un componente se ejecuta o lleva código (identificacion.a_fondo: un ejecutable, un script con su extensión, un .class, un documento, un comprimido); de uno
-    que no cabe en memoria se miran sus primeros bytes."""
+    """(si se ejecuta o lleva código, si no es de ningún formato conocido) de un componente. Código: identificacion.a_fondo (un ejecutable, un script con su extensión,
+    un .class, un documento, un comprimido); desconocido: Magika no sabe qué es («unknown»: lo cifrado o comprimido sin cabecera). De uno que no cabe en memoria se
+    miran sus primeros bytes."""
     if isinstance(datos, identificacion.Grande):
         with datos.abrir() as f:
             datos = f.read(64 * 1024)
-    return identificacion.a_fondo(nombre, datos, magika.identify_bytes(datos).output)
+    tipo = magika.identify_bytes(datos).output
+    return identificacion.a_fondo(nombre, datos, tipo), str(tipo.label) == "unknown"
 
 
 def _decidir(nombre, antes, quitado):
@@ -527,7 +531,7 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
             # En un paquete grande (un juego), lo que no se ejecuta solo (texturas, sonido...) se mide por su huella y YARA (analisis.informe_de); uno pequeño, entero
             informe = analisis.informe_de(queda_como, final, sin_red, partes=PARTES, magika=magika, paquete=len(piezas) > identificacion.A_FONDO_TODO)
             ficha = _ficha(nombre, antes, decision, final, motivo, queda_como, informe)
-            ficha["codigo"] = _codigo(queda_como, final, magika)
+            ficha["codigo"], ficha["desconocido"] = _codigo(queda_como, final, magika)
             if ejecutar and ficha["nombre"] in rutas_soltados:  # rama B: dónde lo escribió la muestra
                 ficha["motivo"] += f"; soltado en C:\\{rutas_soltados[ficha['nombre']]}"
             # Rama B: de lo soltado, lo que es del propio Windows no es un programa que llevara la muestra, aunque sea íntegro: lo verificado SOLO por un catálogo de
@@ -550,15 +554,17 @@ def _medir(ruta, clave, quitar, sin_red, avisar=None, abrir=False, solo_verifica
     # espera (recomponer escribe solo lo que se queda): aquí, porque lo que lo delata puede ser el último fichero de una carpeta
     con_malware = None if suelto else next(((f["nombre"], e) for f in fichas if (e := _malware(f["evidencias"]))), None)
     if con_malware:
-        fuera = [f for f in fichas if f["decision"] != "quitado" and not f["verificado"] and (f.get("codigo") or f["evidencias"])]
+        fuera = [f for f in fichas if f["decision"] != "quitado" and not f["verificado"] and (f.get("codigo") or f.get("desconocido") or f["evidencias"])]
         for f in fuera:
-            f.update(decision="quitado", motivo=CON_MALWARE_FUERA, nombre_despues=None, sha256_despues=None, bytes_despues=None)
+            f.update(decision="quitado", motivo=CON_MALWARE_DESCONOCIDO if f.get("desconocido") and not f.get("codigo") else CON_MALWARE_FUERA, nombre_despues=None,
+                     sha256_despues=None, bytes_despues=None)
         quedan = [f for f in fichas if f["decision"] != "quitado"]
         verificados, datos = sum(f["verificado"] for f in quedan), sum(not f["verificado"] for f in quedan)
         partes = ([f"{verificados} {'fichero verificado' if verificados == 1 else 'ficheros verificados'} por la firma de su fabricante"] if verificados else []) + (
-            [f"{datos} {'fichero' if datos == 1 else 'ficheros'} de datos que no se ejecutan solos (texturas, sonido, textos...)"] if datos else [])
-        con_malware = (f"El paquete lleva malware ({con_malware[0]}: {con_malware[1]}). Se va todo lo que no está firmado por su fabricante y se ejecuta o lleva código: "
-                       f"{len(fuera)} {'fichero' if len(fuera) == 1 else 'ficheros'}. " + (f"Se queda {' y '.join(partes)}." if partes else "No se queda nada.")
+            [f"{datos} {'fichero' if datos == 1 else 'ficheros'} de datos de formatos conocidos que no se ejecutan solos (imágenes, sonido, textos...)"] if datos else [])
+        con_malware = (f"El paquete lleva malware ({con_malware[0]}: {con_malware[1]}). Se va todo lo que no está firmado por su fabricante y se ejecuta, lleva código "
+                       f"o no es de ningún formato conocido (como una carga cifrada): {len(fuera)} {'fichero' if len(fuera) == 1 else 'ficheros'}. "
+                       + (f"Se {'queda' if verificados + datos == 1 else 'quedan'} {' y '.join(partes)}." if partes else "No se queda nada.")
                        + (" Un juego sin sus ejecutables no arrancará." if partes and fuera else ""))
     estado, no_escrito = _estado(fichas, suelto)
     if ruta.is_dir():

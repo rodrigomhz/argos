@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import random
 import re
 import struct
 import sys
@@ -283,17 +284,21 @@ with tempfile.TemporaryDirectory() as t:
 # por su firma (el python.exe base de Windows) se quedan. Sin el malware, el mismo paquete lo conserva todo
 CLASE = bytes.fromhex("cafebabe00000034") + b"\x00\x10" + b"\x07\x00\x02\x01\x00\x04Main" * 40
 PNG = bytes.fromhex("89504e470d0a1a0a") + b"\x00" * 200
+# Y lo que no es de ningún formato conocido, como la carga cifrada de un mod de SilentNet (assets/wsoezfax.tmp): aquí, bytes al azar, que Magika no sabe qué son
+CIFRADO = random.Random(1).randbytes(5000)
 JUEGO = [("juego.exe", b"MZ" + b"\x00" * 300), ("mods/Main.class", CLASE), ("datos/textura.png", PNG), ("datos/leeme.txt", b"texto del juego"),
-         ("bin/python.exe", original)]
+         ("bin/python.exe", original), ("assets/wsoezfax.tmp", CIFRADO)]
 with tempfile.TemporaryDirectory() as t:
     tmp = Path(t)
     crear_zip(tmp / "juego.zip", JUEGO + [("zz/malo.dll", b"marca")])
     r = recomposicion.recomponer(tmp / "juego.zip", CLAVE, [], True)
-    decisiones = {c["nombre"]: (c["decision"], c["codigo"]) for c in r["componentes"]}
-    assert decisiones == {"juego.exe": ("quitado", True), "mods/Main.class": ("quitado", True), "datos/textura.png": ("conservado", False),
-                          "datos/leeme.txt": ("conservado", False), "bin/python.exe": ("conservado", True), "zz/malo.dll": ("quitado", True)}, decisiones
-    assert r["estado"] == "SIN VERIFICAR" and "(zz/malo.dll: YARA" in r["con_malware"] and "código: 3 ficheros." in r["con_malware"], r["con_malware"]
-    assert "Se queda 1 fichero verificado por la firma de su fabricante y 2 ficheros de datos" in r["con_malware"], r["con_malware"]
+    decisiones = {c["nombre"]: (c["decision"], c["codigo"], c["desconocido"]) for c in r["componentes"]}
+    assert decisiones == {"juego.exe": ("quitado", True, False), "mods/Main.class": ("quitado", True, False), "datos/textura.png": ("conservado", False, False),
+                          "datos/leeme.txt": ("conservado", False, False), "bin/python.exe": ("conservado", True, False),
+                          "assets/wsoezfax.tmp": ("quitado", False, True), "zz/malo.dll": ("quitado", True, False)}, decisiones
+    assert next(c for c in r["componentes"] if c["nombre"] == "assets/wsoezfax.tmp")["motivo"] == recomposicion.CON_MALWARE_DESCONOCIDO
+    assert r["estado"] == "SIN VERIFICAR" and "(zz/malo.dll: YARA" in r["con_malware"] and "(como una carga cifrada): 4 ficheros." in r["con_malware"], r["con_malware"]
+    assert "Se quedan 1 fichero verificado por la firma de su fabricante y 2 ficheros de datos" in r["con_malware"], r["con_malware"]
     with pyzipper.AESZipFile(r["salidas"][0]) as z:
         z.setpassword(CLAVE.encode())
         assert sorted(z.namelist()) == ["bin/python.exe", "datos/leeme.txt", "datos/textura.png"], z.namelist()
