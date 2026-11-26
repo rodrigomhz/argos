@@ -1,0 +1,51 @@
+
+> remany estatico C:\juegos\81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90.zip --clave infected --sin-red
+Dentro de 81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90.zip: 81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90.jar
+Veredicto:  MALICIOSO
+  MB (malicioso): MalwareBazaar lo tiene como malware
+    Prueba: MalwareBazaar: lista local del 2026-11-17
+  YARA (sospechoso): Coincide alguna regla de YARA
+    Prueba: YARA: 1 regla: remany_java_relanza_su_jar
+No se pudo comprobar:
+  consulta en línea de la huella: omitida (sin red)
+  Microsoft Defender: error (MpCmdRun devolvió el código 2: CmdTool: Failed with hr = 0x800106ba. Check C:\Users\WDAGUtilityAccount\AppData\Local\Temp\MpCmdRun.log for more information)
+  análisis dinámico (Espacio aislado): no se ejecutó
+No es un ejecutable de Windows (PE): no hay análisis estático de ejecutable.
+Defender:      error (MpCmdRun devolvió el código 2: CmdTool: Failed with hr = 0x800106ba. Check C:\Users\WDAGUtilityAccount\AppData\Local\Temp\MpCmdRun.log for more information)
+YARA:          1 regla: remany_java_relanza_su_jar (Clase Java que busca su propio jar y lo vuelve a lanzar como otro proceso, con datos en base64: el cargador de los mods de Minecraft maliciosos (SilentNet) (dentro: net/fabric/jqrigsqRbpBzbarnlRsa.class y 1 más))
+Capacidades:   no aplica: capa solo analiza ejecutables de Windows (PE)
+Detect It Easy: no detecta compilador, lenguaje ni empaquetador
+EMBER2024:     no aplica: solo ejecutables de Windows (PE)
+
+> remany recompone C:\juegos\81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90.zip --clave infected --abrir --sin-red --salida C:\salida
+Recomposición de 81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90.zip:
+  81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90.jar: quitado (el envoltorio no se conserva: queda fuera; contenedor zip abierto con 7-Zip: 19 ficheros); evidencias: MalwareBazaar (lista local del 2026-11-17): malware conocido | YARA: remany_java_relanza_su_jar (Clase Java que busca su propio jar y lo vuelve a lanzar como otro proceso, con datos en base64: el cargador de los mods de Minecraft maliciosos (SilentNet) (dentro: net/fabric/jqrigsqRbpBzbarnlRsa.class y 1 más)); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  assets/template/icon.png: conservado (no es un ejecutable de Windows (PE)); sin evidencias; sin comprobar: Defender (error), consultas por huella (--sin-red)
+  assets/wsoezfax.tmp: quitado (el paquete lleva malware y esto no es de ningún formato de datos conocido (como una carga cifrada): fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  fabric.mod.json: conservado (no es un ejecutable de Windows (PE)); sin evidencias; sin comprobar: Defender (error), consultas por huella (--sin-red)
+  LICENSE_villager-roller: conservado (no es un ejecutable de Windows (PE)); sin evidencias; sin comprobar: Defender (error), consultas por huella (--sin-red)
+  maxsuperman/addons/roller/gui/screens/EnchantmentSelectScreen$EnchantmentSelectCallback.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  maxsuperman/addons/roller/gui/screens/EnchantmentSelectScreen.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  maxsuperman/addons/roller/modules/VillagerRoller$RollingEnchantment.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  maxsuperman/addons/roller/modules/VillagerRoller$State.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  maxsuperman/addons/roller/modules/VillagerRoller.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  maxsuperman/addons/roller/VillagerRollerAddon.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  META-INF/MANIFEST.MF: conservado (no es un ejecutable de Windows (PE)); sin evidencias; sin comprobar: Defender (error), consultas por huella (--sin-red)
+  net/fabric/doNtstb.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  net/fabric/jqrigsqRbpBzbarnlRsa.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); evidencias: YARA: remany_java_relanza_su_jar (Clase Java que busca su propio jar y lo vuelve a lanzar como otro proceso, con datos en base64: el cargador de los mods de Minecraft maliciosos (SilentNet)); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  net/fabric/kseszbh$dAvn.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  net/fabric/kseszbh$varFehnono.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  net/fabric/kseszbh$vBkwjti.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  net/fabric/kseszbh.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  net/fabric/sfodiAcxrb.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); evidencias: YARA: remany_java_relanza_su_jar (Clase Java que busca su propio jar y lo vuelve a lanzar como otro proceso, con datos en base64: el cargador de los mods de Minecraft maliciosos (SilentNet)); sin comprobar: Defender (error), consultas por huella (--sin-red)
+  net/fabric/updateDwcc.class: quitado (el paquete lleva malware y esto no está firmado por su fabricante y se ejecuta o lleva código: fuera); sin comprobar: Defender (error), consultas por huella (--sin-red)
+Estado: SIN VERIFICAR (hubo cambios, pero algo de lo que queda no se puede verificar; remAny no lo da por limpio)
+OJO: El paquete lleva malware (81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90.jar: MalwareBazaar (lista local del 2026-11-17): malware conocido). Se va todo lo que no está firmado por su fabricante y se ejecuta, lleva código o no es de ningún formato conocido (como una carga cifrada): 15 ficheros. Se quedan 4 ficheros de datos de formatos conocidos que no se ejecutan solos (imágenes, sonido, textos...). Un juego sin sus ejecutables no arrancará.
+Escrito:
+  C:\salida\81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90-recompuesto.zip
+  C:\salida\81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90-recompuesto.json
+La recomposición no cambia el veredicto del análisis.
+
+== Lo que el MCP le da al modelo (recomposicion): estado SIN VERIFICAR
+con_malware: El paquete lleva malware (81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90.jar: MalwareBazaar (lista local del 2026-11-17): malware conocido). Se va todo lo que no está firmado por su fabricante y se ejecuta, lleva código o no es de ningún formato conocido (como una carga cifrada): 15 ficheros. Se quedan 4 ficheros de datos de formatos conocidos que no se ejecutan solos (imágenes, sonido, textos...). Un juego sin sus ejecutables no arrancará.
+siguiente_paso: La copia, con lo verificado y los datos que no se ejecutan, se escribe con: remany recompone "C:\juegos\81edff7ee3dcd2611b4723a13348b5d4bb73308b604b2d05235df173c0875b90.zip" --clave "infected" --abrir (va en un zip cifrado). No es un juego que funcione: sin sus ejecutables no arranca; si lo quiere jugar, que lo baje de su tienda o de la web oficial.

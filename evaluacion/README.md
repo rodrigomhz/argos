@@ -340,6 +340,13 @@ del navegador), y la del espía ya no busca el «rickroll» sin los dos puntos (
 analizados en el Espacio aislado (209 s), **15 detectados sin la lista** (eran 11), y las 8 reglas de Java, **0 falsas alarmas** en los mismos 2.826 jar
 legítimos. **En total, sin la lista: 67 de 88** (mods de Minecraft, **11 de 15**).
 
+**Tercera vuelta, el banco entero con el código final** (131 min, sin errores; `remany-datos\pruebas\juegos-resultados-2026-11-26\resultados-v3.json`). La demo del mod
+(`demo_mod.py`) enseñó que en un paquete con malware se quedaba su recurso cifrado (`assets/wsoezfax.tmp`): no se ejecuta solo, pero es la carga. Ahora también
+sale lo que no es de ningún formato de datos conocido: la demo, pasada otra vez, en `evaluacion/demo-mod.txt` (de 19 ficheros se van 15, y se quedan el icono, la
+licencia, `fabric.mod.json` y el manifiesto). Confirmado en las 88: **67 de 88 sin la lista** (jar, 11 de 15), los estados de la recomposición iguales
+que en la segunda vuelta, 0 con evidencias y **0 piezas de código sin verificar**. Los ficheros sin verificar que se quedan bajan de 3.026 a **2.383** (el juego
+falso de Ren'Py, de 1.673 a 1.592; dos mods grandes, de 353 a 92 y de 520 a 238).
+
 Siguen sin detectarse sin la lista 4 jar y 6 zip: un ladrón de sesión que la manda a una base de datos de terceros (el token y el envío van en clases distintas) y
 otros con su carga cifrada o en un recurso (sin cadenas que mirar). De esos, la recomposición se lleva igual el código, porque el paquete entero está en la lista.
 Sin la lista y sin ninguna regla que salte, un paquete así saldría «sin indicios» y su recomposición lo dejaría como está: ese es el límite que queda, y para eso
