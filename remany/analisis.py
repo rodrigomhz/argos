@@ -191,15 +191,16 @@ def informes(ruta, clave=None, sin_red=False, secciones=SECCIONES, avisar=None, 
     else:
         ficheros = miembros_uno_a_uno(ruta, clave)
     cuantos = cuantos_ficheros(ruta, clave)
-    ficheros = _con_zips(ficheros, 1 if suelto else 0)
+    ficheros = _con_zips(ficheros, 1 if suelto else 0, carpeta or suelto)
     # Un Magika para todo el paquete (cargar el modelo cuesta): para identificar sus ficheros y, en uno grande, para decidir qué se mira a fondo. Un fichero suelto lo
     # crea identificacion.identificar
     grande = cuantos > identificacion.A_FONDO_TODO
     magika = Magika() if (clave is not None or carpeta or suelto) and ("identificacion" in secciones or grande) else None
-    # El aviso de extensión estricto es para un fichero suelto o el zip cifrado de una muestra; en un paquete del usuario (una carpeta, un zip sin contraseña: un
-    # modpack), el de un paquete grande: 2026-11-26, un `iris.properties` (configuración INI) y el `gamecontrollerdb.txt` de Ren'Py (CSV) salían «sospechoso»
-    for indice, (nombre, datos) in enumerate(ficheros):
-        yield _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, capa_aparte, magika, paquete=grande, aviso_de_paquete=carpeta or suelto)
+    # El aviso de extensión estricto es para un fichero suelto o lo que va directamente en el zip cifrado de una muestra; en un paquete del usuario (una carpeta,
+    # lo de un zip sin contraseña: un modpack), el de un paquete grande: 2026-11-26, un `iris.properties` (configuración INI) y el `gamecontrollerdb.txt` de Ren'Py
+    # (CSV) salían «sospechoso»
+    for indice, (nombre, datos, de_paquete) in enumerate(ficheros):
+        yield _informe(nombre, datos, ruta, indice, sin_red, secciones, avisar, partes, capa_aparte, magika, paquete=grande, aviso_de_paquete=de_paquete)
 
 
 def cuantos_ficheros(ruta, clave=None):
@@ -261,12 +262,13 @@ def _anidados(nombre, datos, hondo):
         return 0
 
 
-def _con_zips(ficheros, hondo):
-    """Cada (nombre, datos) de ficheros y, detrás de un .zip sin nada cifrado que cabe en memoria, lo que lleva, como «nombre/dentro» (hasta HONDO_ZIP niveles)."""
+def _con_zips(ficheros, hondo, de_paquete):
+    """Cada (nombre, datos) de ficheros y, detrás de un .zip sin nada cifrado que cabe en memoria, lo que lleva, como «nombre/dentro» (hasta HONDO_ZIP niveles).
+    Salen con un tercer valor: de_paquete para los de ficheros, True para lo de dentro de un .zip (un paquete del usuario: ver informes())."""
     for nombre, datos in ficheros:
-        yield nombre, datos
+        yield nombre, datos, de_paquete
         if isinstance(datos, bytes) and _abre_por_nombre(nombre, hondo) and _sin_cifrar(io.BytesIO(datos)):
-            yield from _con_zips(_de_zip(nombre, datos), hondo + 1)
+            yield from _con_zips(_de_zip(nombre, datos), hondo + 1, True)
 
 
 def _de_zip(nombre, datos):

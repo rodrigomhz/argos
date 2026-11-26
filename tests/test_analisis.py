@@ -342,6 +342,11 @@ try:
     muestra = zip_aes("muestra-modpack.zip", miembros)
     engana = {i["nombre"]: i["identificacion"]["extension_engana"] for i in analisis.informes(muestra, "infected", sin_red=True, secciones=("identificacion",))}
     assert engana == {"config/iris.properties": True, "renpy/gamecontrollerdb.txt": True, "textura.txt": True}, engana
+    # y el modpack tal cual, dentro del zip cifrado (como lo da MalwareBazaar): lo suyo, con el de paquete
+    envuelto = zip_aes("modpack-envuelto.zip", {"modpack.zip": (tmp / "modpack.zip").read_bytes()})
+    engana = {i["nombre"]: i["identificacion"]["extension_engana"] for i in analisis.informes(envuelto, "infected", sin_red=True, secciones=("identificacion",))}
+    assert engana == {"modpack.zip": False, "modpack.zip/config/iris.properties": False, "modpack.zip/renpy/gamecontrollerdb.txt": False,
+                      "modpack.zip/textura.txt": True}, engana
     hondo = b"fin"
     for _ in range(analisis.HONDO_ZIP + 2):  # zips dentro de zips: se abren HONDO_ZIP niveles por debajo del zip suelto, y de ahí abajo van como un fichero
         hondo = zip_plano({"n.zip": hondo})
