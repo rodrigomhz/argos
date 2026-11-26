@@ -323,7 +323,7 @@ def servir():
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
     for linea in sys.stdin:
-        linea = linea.strip()
+        linea = linea.strip().lstrip("﻿")  # PowerShell 5.1 pone una marca de orden de bytes (BOM) delante de lo que pasa a un programa
         if not linea:
             continue
         try:

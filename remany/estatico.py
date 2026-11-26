@@ -1,5 +1,6 @@
 import contextlib
 import functools
+import io
 import json
 import logging
 import os
@@ -9,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from importlib.resources import files
 from pathlib import Path, PureWindowsPath
@@ -407,12 +409,58 @@ def yara_fichero(ruta):
     return yara(None, ruta)
 
 
+# Lo que se mira por dentro de un zip o un jar con las reglas propias (2026-11-26): YARA ve un jar comprimido, no las cadenas de sus clases, y ningún mod de
+# Minecraft malicioso del banco de juegos salía sin la lista de MalwareBazaar. Las clases, los scripts que Windows ejecuta y los zip o jar de dentro (un modpack
+# lleva sus mods en overrides/mods/), hasta HONDO_DENTRO niveles; no lo cifrado, lo que no cabe en memoria ni lo que se comprime como una bomba zip
+HONDO_DENTRO = 3
+SCRIPTS_DENTRO = {"js", "jse", "vbs", "vbe", "wsf", "wsh", "hta", "ps1", "psm1", "bat", "cmd", "lnk", "py", "pyw", "sct"}
+
+
+def de_dentro(fuente, hondo=0):
+    """[(ruta dentro, bytes)] de lo que miran las reglas propias dentro de un zip (fuente: bytes o la ruta del fichero), uno a uno; [] si no es un zip."""
+    from remany import identificacion  # aquí: identificacion no hace falta para nada más del estático
+    try:
+        z = zipfile.ZipFile(io.BytesIO(fuente) if isinstance(fuente, (bytes, bytearray, memoryview)) else fuente)
+    except (zipfile.BadZipFile, OSError, ValueError):
+        return
+    with z:
+        for info in z.infolist():
+            nombre = info.filename
+            extension = nombre.rpartition(".")[2].lower() if "." in nombre.rpartition("/")[2] else ""
+            anidado = extension in ("jar", "zip")
+            if (info.is_dir() or info.flag_bits & 1 or not (extension == "class" or extension in SCRIPTS_DENTRO or anidado and hondo + 1 < HONDO_DENTRO)
+                    or not identificacion.cabe_en_memoria(info.file_size) or info.file_size // max(info.compress_size, 1) > identificacion.RELACION_BOMBA):
+                continue
+            try:
+                contenido = z.read(info)
+            except (zipfile.BadZipFile, OSError, NotImplementedError, RuntimeError, EOFError, zlib.error):
+                continue
+            if anidado:
+                yield from ((f"{nombre}/{dentro}", bytes_) for dentro, bytes_ in de_dentro(contenido, hondo + 1))
+            else:
+                yield nombre, contenido
+
+
 def yara(datos, ruta=None):
     """[(nombre, descripción)] de las reglas YARA que coinciden con unos bytes: las de YARA Forge y las propias de remAny. None si faltan las de YARA Forge y las propias
-    no encuentran nada (lo que encuentren las propias se dice aunque falten las otras). ruta: un fichero del disco en vez de los bytes (yara_fichero)."""
+    no encuentran nada (lo que encuentren las propias se dice aunque falten las otras). ruta: un fichero del disco en vez de los bytes (yara_fichero).
+    De un zip o un jar, las propias miran también por dentro (de_dentro): la descripción dice dónde, y cuántos más."""
     escanear = (lambda reglas: yara_x.Scanner(reglas).scan_file(str(ruta))) if ruta is not None else (lambda reglas: reglas.scan(datos))  # noqa: E731
     coinciden = lambda reglas: [(r.identifier, dict(r.metadata).get("description", "")) for r in escanear(reglas).matching_rules]  # noqa: E731
     propias = coinciden(cargar_reglas_propias())
+    if datos is not None:
+        cabeza = datos[:4]
+    else:
+        with Path(ruta).open("rb") as f:
+            cabeza = f.read(4)
+    if cabeza == b"PK\x03\x04":
+        dentro = {}  # regla: (descripción, primera ruta, cuántas)
+        for nombre, contenido in de_dentro(datos if datos is not None else ruta):
+            for r in cargar_reglas_propias().scan(contenido).matching_rules:
+                descripcion, primera, cuantas = dentro.get(r.identifier, (dict(r.metadata).get("description", ""), nombre, 0))
+                dentro[r.identifier] = (descripcion, primera, cuantas + 1)
+        propias += [(regla, f"{descripcion} (dentro: {primera}" + (f" y {cuantas - 1} más)" if cuantas > 1 else ")"))
+                    for regla, (descripcion, primera, cuantas) in dentro.items() if regla not in {p[0] for p in propias}]
     reglas = cargar_reglas()
     if reglas is None:
         return propias or None

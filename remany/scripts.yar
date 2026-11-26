@@ -65,3 +65,81 @@ rule remany_carga_en_memoria {
     condition:
         uint16(0) != 0x5A4D and filesize < 10MB and $base64 and any of ($carga*)
 }
+
+// Mods de Java (2026-11-26, el banco de juegos: ningún mod de Minecraft malicioso salía sin la lista de MalwareBazaar). Sobre UNA clase (.class): estatico.yara las
+// pasa también por las clases de dentro de un jar (estatico.de_dentro). Combinaciones que un mod legítimo no lleva juntas en la misma clase; medidas contra los jar
+// legítimos de este equipo (evaluacion/README.md). Las cadenas son las de la tabla de constantes de la clase: nombres de clases y métodos de Java, y literales
+rule remany_java_relanza_su_jar {
+    meta:
+        description = "Clase Java que busca su propio jar y lo vuelve a lanzar como otro proceso, con datos en base64: el cargador de los mods de Minecraft maliciosos (SilentNet)"
+    strings:
+        $dominio = "getProtectionDomain"
+        $codigo = "getCodeSource"
+        $proceso = "java/lang/ProcessBuilder"
+        $redirige = "redirectErrorStream"
+        $base64 = "java/util/Base64$Encoder"
+    condition:
+        uint32be(0) == 0xCAFEBABE and all of them
+}
+
+rule remany_java_roba_navegador {
+    meta:
+        description = "Clase Java que lee las contraseñas o las cookies guardadas del navegador y las descifra (Login Data, Local State, encrypted_key)"
+    strings:
+        $nav1 = "Login Data"
+        $nav2 = "Local State"
+        $nav3 = "encrypted_key"
+        $nav4 = /Network(\\|\/)Cookies/
+        $nav5 = /User Data(\\|\/)Default/
+        $cif1 = "javax/crypto/Cipher"
+        $cif2 = "CryptUnprotectData"
+        $cif3 = "AES/GCM/NoPadding"
+    condition:
+        uint32be(0) == 0xCAFEBABE and 2 of ($nav*) and any of ($cif*)
+}
+
+rule remany_java_sesion_fuera {
+    meta:
+        description = "Clase Java que toma la sesión de Minecraft (el token de la cuenta) y tiene a mano dónde mandarla: un webhook de Discord, un bot de Telegram, un pegado o una base de datos de terceros"
+    strings:
+        $ses1 = "func_111286_b"
+        $ses2 = "func_148254_d"
+        $ses3 = "net/minecraft/class_320"
+        $ses4 = "net/minecraft/client/util/Session"
+        $ses5 = "net/minecraft/util/Session"
+        $ses6 = "getAccessToken"
+        $fuera1 = /discord(app)?\.com\/api\/webhooks/
+        $fuera2 = "api.telegram.org"
+        $fuera3 = ".supabase.co/"
+        $fuera4 = /pastebin\.com|paste\.ee|hastebin\.com|ngrok/
+    condition:
+        uint32be(0) == 0xCAFEBABE and any of ($ses*) and any of ($fuera*)
+}
+
+rule remany_java_descarga_y_ejecuta {
+    meta:
+        description = "Clase Java que baja algo de un alojamiento de ficheros (Dropbox, adjuntos de Discord, gofile, transfer.sh) o un Java aparte, y lanza procesos: un mod que hace de descargador"
+    strings:
+        $url = "java/net/URL"
+        $proceso1 = "java/lang/ProcessBuilder"
+        $proceso2 = "java/lang/Runtime"
+        $de1 = "dropbox.com/"
+        $de2 = "cdn.discordapp.com/attachments"
+        $de3 = /gofile\.io|transfer\.sh|anonfiles|catbox\.moe|mediafire\.com\/file/
+        $de4 = "corretto.aws/downloads"
+    condition:
+        uint32be(0) == 0xCAFEBABE and $url and any of ($proceso*) and any of ($de*)
+}
+
+rule remany_java_espia_webhook {
+    meta:
+        description = "Clase Java que captura la pantalla o la cámara, o toma los tokens de Discord, y tiene un webhook de Discord al que mandarlo: un troyano de acceso remoto en un mod"
+    strings:
+        $webhook = /discord(app)?\.com\/api\/webhooks/
+        $esp1 = "createScreenCapture"
+        $esp2 = "com/github/sarxos/webcam"
+        $esp3 = /Local Storage(\\|\/)+leveldb/
+        $esp4 = "dQw4w9WgXcQ"
+    condition:
+        uint32be(0) == 0xCAFEBABE and $webhook and any of ($esp*)
+}

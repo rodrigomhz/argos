@@ -50,8 +50,10 @@ def recomponer(zip_muestra, solo_verificados):
         except recomposicion.ErrorRecomposicion as error:
             return {"estado": "ERROR", "detalle": str(error)[:200]}
     quedan = [c for c in r["componentes"] if c["decision"] != "quitado"]
-    return {"estado": r["estado"], "abierto": abrir, "componentes": len(r["componentes"]), "quedan": len(quedan),
+    # 2026-11-26: lo que se queda sin verificar, separado en código (lo que se ejecuta: tendría que ser 0 en un paquete con malware) y datos
+    return {"estado": r["estado"], "abierto": abrir, "componentes": len(r["componentes"]), "quedan": len(quedan), "con_malware": bool(r.get("con_malware")),
             "quedan_con_evidencias": sum(bool(c["evidencias"]) for c in quedan), "quedan_sin_verificar": sum(not c["verificado"] for c in quedan),
+            "quedan_codigo_sin_verificar": sum(not c["verificado"] and bool(c.get("codigo")) for c in quedan),
             "verificados": [(c["nombre"], c.get("programa"), ((c["firma"] or {}).get("firmante") or "").split(",")[0]) for c in quedan if c["verificado"]]}
 
 
@@ -79,13 +81,16 @@ def main():
         fila["segundos"] = round(time.monotonic() - inicio, 1)
         filas.append(fila)
         print(f"{len(filas)}/{len(muestras)} {m['tipo']:<4} {fila['analisis']['veredicto']:<13} solo_verificados={fila['solo_verificados'].get('estado')} "
-              f"juego={fila['juego'].get('estado')} (quedan sin verificar {fila['juego'].get('quedan_sin_verificar')}) {fila['segundos']} s", flush=True)
+              f"juego={fila['juego'].get('estado')} (quedan sin verificar {fila['juego'].get('quedan_sin_verificar')}, código {fila['juego'].get('quedan_codigo_sin_verificar')}"
+              f"{', con malware' if fila['juego'].get('con_malware') else ''}) {fila['segundos']} s", flush=True)
     Path(a.salida).mkdir(parents=True, exist_ok=True)
     json.dump(filas, open(Path(a.salida) / "resultados.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print("análisis:", dict(Counter(f["analisis"]["veredicto"] for f in filas)))
     print("con «Solo lo verificado»:", dict(Counter(f["solo_verificados"].get("estado") for f in filas)))
     print("sin él (un juego):", dict(Counter(f["juego"].get("estado") for f in filas)))
     print("quedan con evidencias (tendría que ser 0):", sum(f["juego"].get("quedan_con_evidencias", 0) + f["solo_verificados"].get("quedan_con_evidencias", 0) for f in filas))
+    print("queda código sin verificar (tendría que ser 0):", sum(f["juego"].get("quedan_codigo_sin_verificar", 0) for f in filas),
+          "en", sum(1 for f in filas if f["juego"].get("quedan_codigo_sin_verificar")), "muestras; con «con_malware»:", sum(f["juego"].get("con_malware", False) for f in filas))
 
 
 if __name__ == "__main__":

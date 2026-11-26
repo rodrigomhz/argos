@@ -44,6 +44,47 @@ for inocente in (b"Invoke-WebRequest https://example.com/x.zip -OutFile x.zip", 
                  b'Set s = CreateObject("WScript.Shell")', b"echo certutil", b'["iex","invoke-webrequest","start-process","createobject","xmlhttp","wscript.shell"]',
                  b'FunctionsToExport = @("Invoke-Expression", "Invoke-WebRequest", "Invoke-RestMethod")', b"MZ" + muestras[0][1].encode()):
     assert estatico.yara(inocente) is None, inocente
+
+# 2026-11-26: mods de Java. Una clase inofensiva fabricada (solo la cabecera de un .class y las cadenas de un cargador de SilentNet: busca su jar y se relanza con
+# base64), dentro de un jar, dentro de un modpack (zip con overrides/mods/): YARA no la ve en el zip comprimido, las reglas propias sí, por dentro, y dicen dónde
+import io  # noqa: E402
+import zipfile  # noqa: E402
+
+CABEZA = bytes.fromhex("cafebabe00000041")
+CARGADOR = CABEZA + b" getProtectionDomain getCodeSource java/lang/ProcessBuilder redirectErrorStream java/util/Base64$Encoder "
+
+
+def comprimido(miembros, cifrados=()):
+    """Un zip en memoria; los miembros de `cifrados` llevan la marca de cifrado (bit 0 de los flags, en la cabecera local y en el directorio central)."""
+    salida = io.BytesIO()
+    with zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as z:
+        for nombre, datos in miembros:
+            z.writestr(nombre, datos)
+    datos = bytearray(salida.getvalue())
+    for nombre in cifrados:
+        for firma, flags, largo_nombre, nombre_en in ((b"PK\x03\x04", 6, 26, 30), (b"PK\x01\x02", 8, 28, 46)):
+            pos = datos.find(firma)
+            while pos != -1:
+                largo = int.from_bytes(datos[pos + largo_nombre:pos + largo_nombre + 2], "little")
+                if bytes(datos[pos + nombre_en:pos + nombre_en + largo]) == nombre.encode():
+                    datos[pos + flags] |= 1
+                pos = datos.find(firma, pos + 4)
+    return bytes(datos)
+
+
+descripcion = dict(estatico.cargar_reglas_propias().scan(CARGADOR).matching_rules[0].metadata)["description"]
+assert [m.identifier for m in estatico.cargar_reglas_propias().scan(CARGADOR).matching_rules] == ["remany_java_relanza_su_jar"]
+mod = comprimido([("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n"), ("net/fabric/Carga.class", CARGADOR), ("net/fabric/Otra.class", CARGADOR),
+                  ("assets/icono.png", b"\x89PNG" + CARGADOR)])
+modpack = comprimido([("manifest.json", b"{}"), ("overrides/mods/mod.jar", mod)])
+# La textura no se mira (no es una clase); de las dos clases, la primera y cuántas más
+assert estatico.yara(mod) == [("remany_java_relanza_su_jar", descripcion + " (dentro: net/fabric/Carga.class y 1 más)")], estatico.yara(mod)
+assert estatico.yara(modpack) == [("remany_java_relanza_su_jar", descripcion + " (dentro: overrides/mods/mod.jar/net/fabric/Carga.class y 1 más)")], estatico.yara(modpack)
+# Sin la combinación entera, con el miembro cifrado o más hondo que HONDO_DENTRO (un jar en un jar en un jar en el zip), nada
+assert estatico.yara(comprimido([("a/B.class", CABEZA + b" getCodeSource java/lang/ProcessBuilder ")])) is None
+assert estatico.yara(comprimido([("a/B.class", CARGADOR)], cifrados=("a/B.class",))) is None
+assert estatico.yara(comprimido([("x.jar", comprimido([("y.jar", comprimido([("z.jar", mod)]))]))])) is None
+assert estatico.yara(comprimido([("y.jar", comprimido([("z.jar", mod)]))])) is not None  # dos niveles por encima del mod, sí
 estatico.cargar_reglas = cargar_reglas
 
 # Las reglas de verdad (las que baja «remany actualiza») compilan y notepad.exe no da coincidencias

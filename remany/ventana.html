@@ -1458,7 +1458,12 @@
     }
     // Lo que se va solo por «Solo lo verificado»: sin malware a la vista, pero sin la firma de su fabricante
     const envoltorio = resultado.componentes.filter((c) => c.decision === "quitado" && !conEvidencias.includes(c) && /^el envoltorio no se conserva/.test(c.motivo || ""));
-    const sinFirma = resultado.componentes.filter((c) => c.decision === "quitado" && !conEvidencias.includes(c) && !envoltorio.includes(c));
+    // Lo que se va porque el paquete lleva malware (2026-11-26, recomposicion.CON_MALWARE_FUERA): código sin firma, aunque no tenga evidencias propias
+    const porMalware = resultado.componentes.filter((c) => c.decision === "quitado" && !conEvidencias.includes(c) && /^el paquete lleva malware/.test(c.motivo || ""));
+    if (porMalware.length) recomponeLista.append(el("h4", null, `Se quita porque el paquete lleva malware (${porMalware.length})`));
+    for (const c of porMalware.slice(0, LISTA_CORTA)) recomponeLista.append(el("p", "apagado", el("strong", null, c.programa || c.nombre), " — se ejecuta o lleva código, y no lleva la firma de su fabricante"));
+    if (porMalware.length > LISTA_CORTA) recomponeLista.append(el("p", "apagado", `…y ${porMalware.length - LISTA_CORTA} más.`));
+    const sinFirma = resultado.componentes.filter((c) => c.decision === "quitado" && !conEvidencias.includes(c) && !envoltorio.includes(c) && !porMalware.includes(c));
     if (sinFirma.length) {
       // Un juego (2026-11-25): sus datos (texturas, sonido...) nunca llevan firma, y con «Solo lo verificado» se irían todos: el juego no funcionaría. Se dice
       // antes de la lista, que en un juego es larga
