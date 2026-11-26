@@ -105,7 +105,8 @@ def _extensiones_esperadas(tipo):
 # En un paquete grande (un juego) la extensión «engaña» solo si sirve para esconder algo: un ejecutable de Windows con una extensión que no es de ejecutable (una carga
 # guardada como .dat o .jpg, que otro componente carga luego), o un script o documento con la extensión de un formato que da confianza (factura.pdf que es un script).
 # Los juegos llevan extensiones propias (.frag, .vert, .pak, .vpk, .asi) que Magika no conoce, o confunde (un shader GLSL le parece JavaScript), y no engañan a
-# nadie: 2026-11-24, 1.890 falsas alarmas de 5.664 ficheros en Wallpaper Engine. Un fichero suelto o un zip pequeño (una muestra) sigue con la regla estricta
+# nadie: 2026-11-24, 1.890 falsas alarmas de 5.664 ficheros en Wallpaper Engine. Un fichero suelto o lo que va directamente en el zip
+# cifrado de una muestra sigue con la regla estricta; una carpeta o lo de un zip sin contraseña, aunque sean pequeños, con esta (analisis.informes)
 EXTENSIONES_PE = {"exe", "dll", "sys", "scr", "cpl", "ocx", "drv", "efi", "mui", "ax", "pyd", "node", "asi", "bpl", "dpl", "com", "acm", "winmd", "xll", "wll", "tsp",
                   "ime", "rll", "mun", "tlb", "olb", "api", "flt", "8bf", "vst", "vst3", "aex"}  # ponytail: las medidas; la que salga de otro juego, aquí
 EXTENSIONES_DE_CONFIANZA = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "txt", "csv", "jpg", "jpeg", "png", "gif", "bmp", "tif",

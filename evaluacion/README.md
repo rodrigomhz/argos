@@ -351,3 +351,54 @@ Siguen sin detectarse sin la lista 4 jar y 6 zip: un ladrón de sesión que la m
 otros con su carga cifrada o en un recurso (sin cadenas que mirar). De esos, la recomposición se lleva igual el código, porque el paquete entero está en la lista.
 Sin la lista y sin ninguna regla que salte, un paquete así saldría «sin indicios» y su recomposición lo dejaría como está: ese es el límite que queda, y para eso
 está el dinámico.
+
+### Lo que se escapaba: las 21 de 88 (26-11-2026, por la tarde)
+
+Para ver qué capa podría coger las 21 que no salen sin la lista, se abrió cada una entera en el Espacio aislado (`remany-datos\pruebas\escapadas.py`: zip, rar, 7z
+e instaladores, hasta tres niveles) y se pasó el estático de remAny por todo lo de dentro. A este equipo solo vuelven rasgos (tipo, EMBER2024, firma, YARA, DIE e
+indicios de los scripts), nunca el contenido (`juegos-resultados-2026-11-26\escapadas.json`). Lo que salió:
+
+- **Un zip dentro de otro iba como un fichero más.** Abiertos, dos tenían lo suyo a la vista: un keygen con dos ejecutables que EMBER2024 puntúa 1,00 y 0,99 (uno,
+  con una regla de YARA Forge) y una «descarga de Steam» con un ejecutable sin firma que suplanta a otro y puntúa 0,85 (en los modpacks, el JavaScript «con otra extensión» era
+  un fichero de error del propio `escapadas.py`, no de la muestra, y el PowerShell, el `MANIFEST.MF` de un jar, que el análisis no abre como paquete). Y no es solo cosa del banco: **un zip sin contraseña, el de un juego bajado de una web, se analizaba como un fichero
+  suelto**, sin mirar sus ejecutables. Desde hoy el análisis lo abre como paquete: el zip entero (su huella, YARA) y cada fichero de dentro, en memoria; y un `.zip`
+  de dentro, también, hasta tres niveles (`analisis._con_zips`; un jar, un documento o un zip con algo cifrado siguen yendo como un fichero).
+- **Un `.ps1` que excluye una carpeta de Defender y baja algo** (`Add-MpPreference -ExclusionPath` e `irm`): ninguna regla lo cogía porque no lleva `iex`. Regla
+  nueva, `remany_powershell_excluye_defender`.
+- **Un juego hecho con cx_Freeze** lleva en `lib/library.zip` un `__main__windowsupdateservice.pyc` con la dirección de una página PHP en una IP y un puerto. Regla
+  nueva, `remany_pyc_panel_por_ip` (sin las IP locales), y YARA mira ahora también los `.pyc` de dentro de un zip.
+- **Cuatro ejecutables se quedan en EMBER2024 0,62**, justo debajo del umbral (0,63). El umbral no se toca: está medido con el test de EMBER2024, y bajarlo para que
+  salgan estos sería ajustarlo al banco.
+- **El resto no tiene nada estático que lo delate**: un .NET y ejecutables de LLVM o MinGW con EMBER2024 bajo, un rar con otro rar cifrado dentro con su propia
+  contraseña, el `.pyc` suelto (lleva `subprocess`, `base64` y `ctypes`, como cualquier programa) y los mods de Java con la carga cifrada. Para eso, el dinámico.
+
+**Falsas alarmas de las dos reglas nuevas: 0 en 141.365 scripts legítimos de este equipo** (64.526 `.py`, 38.827 `.pyc`, 34.903 `.js`, 1.029 `.ps1` y el resto, en
+Windows, Program Files, AppData y los venvs; 32 min). Las muestras fabricadas, 11 de 11, y una página PHP en `127.0.0.1` no salta. Al medir por primera vez los
+`.py` y `.pyc`, la regla antigua de descargar y ejecutar en PowerShell salta en 7 más: `hcli` y `huggingface_hub` llevan escrita su orden de instalación oficial
+(`irm … | iex`), lo mismo que el `install_tools.bat` de nvm con Chocolatey. Se dejan: es lo que la regla describe, y sale «sospechoso», nunca «malicioso».
+
+### Cuarta vuelta: el banco con lo de la tarde (26-11-2026, por la noche)
+
+Las 88 con el zip sin contraseña abierto y las dos reglas nuevas (`resultados-v4.json` y `consola-juegos-v4.txt`, 164 min frente a 131: abrir los zips cuesta).
+**Sin la lista, 73 de 88** (antes, 67). La recomposición, igual que en la tercera vuelta (con «Solo lo verificado», 81 NO RECUPERABLE y 7 VERIFICADO; sin ella,
+26 SIN VERIFICAR, 59 NO RECUPERABLE y 3 VERIFICADO; código sin verificar, 0). De las 6 nuevas, 4 salen por la propia carga: el keygen (EMBER2024 y YARA en
+`Keygen.exe` y `Patch.exe`), la «descarga de Steam» (un `SDL3.dll` sin firma que suplanta y EMBER2024), el juego de cx_Freeze (la regla del `.pyc`) y el `.ps1`
+(la de Defender). Las otras 2, por ficheros legítimos, y al mirarlas aparecieron falsas alarmas que traía abrir los zips:
+
+- **Los «._nombre» de un zip hecho en un Mac** (`__MACOSX/`, los metadatos de macOS): 100 «sospechoso» por la extensión en el juego de Ren'Py. Ya no cuentan
+  (`identificacion.APPLEDOUBLE`: el nombre empieza por «._» y los bytes, por la firma de AppleDouble).
+- **La configuración y los datos de un paquete del usuario**: un modpack pequeño (menos de 50 ficheros) seguía con el aviso de extensión estricto, el de una
+  muestra suelta, y su `iris.properties` (INI) salía «sospechoso»; en los grandes, un `.txt` que es un CSV (la base de mandos de SDL de Ren'Py) también. Ahora lo de
+  una carpeta o de un zip sin contraseña (también dentro del zip cifrado con que lo da MalwareBazaar) lleva el aviso de paquete, y CSV, TSV, JSON, YAML y TOML no
+  engañan en un paquete (`identificacion.SOLO_DATOS`). Un ejecutable con `.txt` sigue saltando, y un fichero suelto, con el estricto.
+
+Con eso, los 10 zip otra vez (`resultados-v4c-zips.json`, solo el análisis): **72 de 88 sin la lista**. El modpack ya no sale (lo único que saltaba era su
+configuración), y el juego de Ren'Py sale solo por su `libpython3.9.dll`, sin firma y diciendo ser de la Python Software Foundation, como lo trae
+Ren'Py: es la misma regla que en Wallpaper Engine, y se deja. **Contando solo lo que delata a la propia muestra, 71 de 88.** Siguen sin salir 16: 7 exe (EMBER2024
+por debajo del umbral, cuatro a 0,62), 4 mods de Java con la carga cifrada, 2 zip, el rar con otro rar cifrado dentro, el 7z y el `.pyc` suelto.
+
+**Un zip legítimo grande: el propio paquete de remAny** (171,9 MB, 16.248 ficheros con el `python312.zip` de dentro). `remany identifica`, en 388 s: **4
+«sospechoso», 0,02 %**, todos texto que Magika confunde: la gramática de `lib2to3` (le parece Python) y tres datos de prueba de SciPy (le parecen un archivo de
+NumPy y una base de proteínas). Se dejan: un `.txt` sí puede esconder un script que otro componente ejecuta. El estático completo de ese zip no se terminó: capa,
+que tarda minutos por ejecutable sin firma, iba por el fichero 51 en una hora (los `.pyd` de las librerías no llevan firma). De lo que llegó a mirar, la regla de
+PowerShell saltó en `hcli` (la orden de instalación, ya contada arriba).
