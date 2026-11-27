@@ -103,6 +103,10 @@ assert propias(PYC + b"\xfa\x24http://203.0.113.9:4531/aer.php") == ["remany_pyc
 assert propias(PYC + b"\xfa\x24http://127.0.0.1:8000/index.php") == [] and propias(b"http://203.0.113.9:4531/aer.php") == []  # local, o no es un .pyc: no
 libreria = comprimido([("lib/servicio.pyc", PYC + b"http://203.0.113.9:4531/aer.php")])  # y dentro de un zip (estatico.de_dentro mira los .pyc)
 assert any(r == "remany_pyc_panel_por_ip" and "dentro: lib/servicio.pyc" in d for r, d in estatico.yara(libreria) or []), estatico.yara(libreria)
+# 2026-11-27: el scripts.yar de remAny no se marca a sí mismo (lleva las cadenas que busca), ni en memoria ni del disco; con un byte más, sí
+propio = estatico.texto_reglas_propias()
+assert not estatico.yara(propio) and estatico.yara(propio + b"\n")
+assert not estatico.yara_fichero(Path(__file__).parents[1] / "remany" / "scripts.yar")
 estatico.cargar_reglas = cargar_reglas
 
 # Las reglas de verdad (las que baja «remany actualiza») compilan y notepad.exe no da coincidencias

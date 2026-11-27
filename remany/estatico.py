@@ -401,7 +401,23 @@ def cargar_reglas():
 def cargar_reglas_propias():
     """Las reglas propias de remAny (scripts.yar: scripts que descargan y ejecutan, o que esconden PowerShell), compiladas. Van con el paquete: están aunque no se hayan
     descargado las de YARA Forge."""
-    return yara_x.compile(files("remany").joinpath("scripts.yar").read_text(encoding="utf-8"))
+    return yara_x.compile(texto_reglas_propias().decode("utf-8"))
+
+
+@functools.cache
+def texto_reglas_propias():
+    return files("remany").joinpath("scripts.yar").read_bytes()
+
+
+def _son_las_reglas_propias(datos, ruta):
+    """Las reglas propias llevan escritas las cadenas que buscan y coinciden con su propio texto (el scripts.yar del paquete de remAny salía «sospechoso»,
+    2026-11-27). Solo se salta el scripts.yar idéntico byte a byte: una cadena que lo dijera se la podría poner cualquier script para colarse."""
+    propio = texto_reglas_propias()
+    if datos is None:
+        if Path(ruta).stat().st_size != len(propio):
+            return False
+        datos = Path(ruta).read_bytes()
+    return datos == propio
 
 
 def yara_fichero(ruta):
@@ -447,7 +463,7 @@ def yara(datos, ruta=None):
     De un zip o un jar, las propias miran también por dentro (de_dentro): la descripción dice dónde, y cuántos más."""
     escanear = (lambda reglas: yara_x.Scanner(reglas).scan_file(str(ruta))) if ruta is not None else (lambda reglas: reglas.scan(datos))  # noqa: E731
     coinciden = lambda reglas: [(r.identifier, dict(r.metadata).get("description", "")) for r in escanear(reglas).matching_rules]  # noqa: E731
-    propias = coinciden(cargar_reglas_propias())
+    propias = [] if _son_las_reglas_propias(datos, ruta) else coinciden(cargar_reglas_propias())
     if datos is not None:
         cabeza = datos[:4]
     else:
