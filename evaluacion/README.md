@@ -279,6 +279,7 @@ Engine (Steam, 5.664 ficheros, 1,5 GB), en este equipo y con un script de la ses
 |---|---|
 | `remany identifica` (huellas, tipo y listas de cada fichero) | 194 s, **0 falsas alarmas** (antes del ajuste de la regla de extensión: 1.890) |
 | Estático completo, sin red | 5664 ficheros en 52 min: 264 a fondo (40 min; el más lento, libcef.dll, 296 s) y 5400 de datos por su huella y YARA (12 min, 129 ms cada uno); 3 «sospechoso» (UnityEngine.UI.dll, dxcompiler.dll) |
+| Lo mismo el 2026-11-27, con el código de ese día | 5664 ficheros en 35 min: 264 a fondo (29 min; libcef.dll, 230 s) y 5400 de datos (4 min, 46 ms cada uno); **los mismos 3 «sospechoso»**: los cambios del 26 y el 27 en cómo se mira un paquete (la regla de extensión de paquete, DIE solo en ejecutables) no añaden ninguna falsa alarma |
 
 Las tres «sospechoso» son de SUPLANTACION: dos `dxcompiler.dll` (la versión dice Microsoft y lo firma Skutta Software, que lo redistribuye) y
 `UnityEngine.UI.dll` (dice «Microsoft», el valor por defecto de .NET, y no lleva firma); se deja así. El banco con
