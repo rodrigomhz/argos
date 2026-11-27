@@ -399,6 +399,13 @@ por debajo del umbral, cuatro a 0,62), 4 mods de Java con la carga cifrada, 2 zi
 
 **Un zip legítimo grande: el propio paquete de remAny** (171,9 MB, 16.248 ficheros con el `python312.zip` de dentro). `remany identifica`, en 388 s: **4
 «sospechoso», 0,02 %**, todos texto que Magika confunde: la gramática de `lib2to3` (le parece Python) y tres datos de prueba de SciPy (le parecen un archivo de
-NumPy y una base de proteínas). Se dejan: un `.txt` sí puede esconder un script que otro componente ejecuta. El estático completo de ese zip no se terminó: capa,
-que tarda minutos por ejecutable sin firma, iba por el fichero 51 en una hora (los `.pyd` de las librerías no llevan firma). De lo que llegó a mirar, la regla de
-PowerShell saltó en `hcli` (la orden de instalación, ya contada arriba).
+NumPy y una base de proteínas). Se dejan: un `.txt` sí puede esconder un script que otro componente ejecuta. El estático completo de ese zip, con
+`medir_carpeta.py` (un script de la sesión que apunta el tiempo y el veredicto de cada fichero, 27-11-2026): **12 «sospechoso» de 16.248, 0,07 %**, en unas 5,3 h
+de trabajo (el PC se suspendió 10,5 h a mitad y ese rato no cuenta). Son los 4 de Magika; el propio zip, `update.py` e `install.py` de `ida_hcli` con sus dos `.pyc`
+y su `METADATA` (`remany_descarga_y_ejecuta_powershell`: el actualizador de la herramienta de Hex-Rays baja su instalador de PowerShell y lo ejecuta, que es justo lo que
+busca la regla); el `Python.Runtime.dll` de pythonnet (SUPLANTACION: dice ser «Python.Runtime» y no lleva firma, la misma regla que el `libpython3.9.dll` de Ren'Py); y
+el `scripts.yar` de remAny, que coincidía con sus propias reglas porque lleva escritas las cadenas que buscan. Ese último ya no sale (commit `1dc3b00`: se salta el
+fichero idéntico byte a byte, no uno que diga serlo), así que con el código de hoy son **11**. El tiempo es de capa: 308 ejecutables sin firma (267 `.pyd`, 33
+`.dll`, 8 `.exe`) se llevan 289 de los 318 min, y 8 llegan a su tope de 600 s sin resultado (las openblas de NumPy y SciPy, `pydantic_core`, `lightgbm`,
+`yara_x`...). Los 13.639 `.py` y `.pyc` van a 0,1 s cada uno desde que DIE, que no saca nada de ellos, solo mira los ejecutables de un paquete grande (commits
+`03231d3` y `06110d4`; antes, 1,05 s cada uno).
