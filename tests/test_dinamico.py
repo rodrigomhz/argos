@@ -1187,6 +1187,16 @@ assert time.monotonic() - inicio < 10, time.monotonic() - inicio
 esperados = [ruta for cs, ruta in horas_pid if cs >= BASE and min((cs - BASE) // 10, N_ARRANQUES - 1) % 2 == 0]  # el arranque vivo a esa hora es el (cs - BASE) // 10: de la muestra si es par
 assert r["de_la_muestra"]["ficheros"] == len(esperados) and 9000 < len(esperados) < 11000 and [f["ruta"] for f in r["ficheros"]] == esperados[:TOPE_E], (r["de_la_muestra"]["ficheros"], len(esperados))
 
+# 2026-11-27: Procmon apunta a veces el CreateProcess de la muestra unos ms ANTES que su arranque en ETW (3 de los 7 ejecutables del banco de juegos que se escapaban):
+# la raíz es ese arranque, el más cercano, y lo que hizo la muestra cuenta. Antes caía en la instancia anterior del pid y salía «sin indicios» con 0 ficheros
+carpeta_a = noriben_json(tmp / "inf-antes-que-etw", [con_hora(evento_proceso("cmd.exe", "3768", ORDEN_RAIZ, "2416"), "15:40:41,2270000")],
+                         [con_hora(evento("CreateFile", "x.exe", "2416", path="C:\\soltado.exe", hash_type="", hash=""), "15:40:43,0000000")])
+etw_json(carpeta_a, procesos=[arranque("2416", "3768", "x.exe", "15:40:41,2311513")])
+assert dinamico.informe(carpeta_a)["de_la_muestra"]["ficheros"] == 1, dinamico.informe(carpeta_a)["de_la_muestra"]
+margen, dinamico.MARGEN_ARRANQUE = dinamico.MARGEN_ARRANQUE, 0  # sin margen, como antes: la prueba de que el caso es el que fallaba
+assert dinamico.informe(carpeta_a)["de_la_muestra"]["ficheros"] == 0
+dinamico.MARGEN_ARRANQUE = margen
+
 # 5h. Un proceso que se cierra con un fallo lanza el informe de errores de Windows («WerFault.exe -u -p <su pid>»): ese WerFault no es la muestra y el fallo se cuenta
 # (medido el 2026-11-13: 3 AsyncRAT y una QuasarRAT de 20; con la red falsa, watson.events.data.microsoft.com salía como host de la muestra). Otro WerFault.exe (con un
 # pid que no es el de su padre, o de otra carpeta) sí es de la muestra: es el destino típico de un vaciado de proceso

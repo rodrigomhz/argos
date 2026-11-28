@@ -40,6 +40,7 @@ TIEMPOS = DATOS / "tiempos.json"
 TOPE_TIEMPOS = 10
 SCRIPT_INVITADO = Path(__file__).with_name("invitado") / "analiza.py"
 TIEMPO = 60  # segundos que Noriben deja a Process Monitor grabando si no se pide otra cosa
+MARGEN_ARRANQUE = 1.0  # s entre el CreateProcess de Procmon y el arranque de ETW del mismo proceso que aún se tienen por el mismo (medido: de -4 a +82 ms; ver informe)
 TIEMPO_MINIMO, TIEMPO_MAXIMO = 10, 900  # Noriben con 0 espera a un Ctrl-C que nadie dará; y 15 minutos ya es mucho para una prueba de concepto
 MARGEN = 600  # s por encima del tiempo pedido: arrancar el Espacio aislado, descomprimir, que arranque Noriben, parar Procmon y convertir el PML a CSV
 # Medido con el equipo cargado: 340 s en total con tiempo 40, de ellos 210 s (3,5 min) solo hasta que arrancó Noriben (la noche anterior, ~1 min). Con 300 el límite cayó 3 s antes del fin
@@ -743,12 +744,21 @@ def informe(resultados):
         i = bisect.bisect_right(arranques.get(pid, ()), hora)
         return arranques[pid][i - 1] if i else -math.inf
 
+    def arranque_de(pid, hora):  # la instancia del proceso que Noriben vio crear a esa hora: su arranque de ETW más cercano, si hay uno a menos de MARGEN_ARRANQUE
+        if hora is None:
+            return instancia(pid, hora)
+        lista = arranques.get(pid, ())
+        i = bisect.bisect_left(lista, hora)
+        cerca = [a for a in lista[max(i - 1, 0):i + 1] if abs(a - hora) <= MARGEN_ARRANQUE]  # solo los dos vecinos: recorrer la lista sería cuadrático con un informe hostil
+        return min(cerca, key=lambda a: abs(a - hora)) if cerca else instancia(pid, hora)
+
     # El árbol de la muestra: sus raíces son los procesos cuya orden lleva su carpeta (la crea lanza-muestra.cmd), y de ahí todo lo que crearon, según Noriben y según
     # ETW (a Procmon se le escapan procesos). Sus nodos son instancias, (pid, arranque), no pids: un pid que Windows dé después a otro proceso no es de la muestra.
     # arbol: pid → {arranque: desde cuándo (segundos) cuenta lo que hizo; -inf si desde que arrancó, y un proceso al que se inyectó, desde que se le inyectó}
-    # ponytail: se supone que Procmon apunta el CreateProcess a la vez o después del arranque de ETW (medido: de 2 a 82 ms después, en 5 de 5 procesos); si fuera antes,
-    # una raíz caería en la instancia anterior de su pid (mejorar: el arranque más cercano). Los procesos que cree uno inyectado no entran (se podrían seguir desde su
-    # hora de inyección). El informe completo de Noriben sigue teniéndolo todo
+    # Procmon apunta el CreateProcess unos ms antes o después del arranque que ve ETW (2026-11-27: de 4 ms antes a 82 ms después). Con «el último arranque a esa hora o
+    # antes», una raíz apuntada antes caía en la instancia anterior de su pid y nada de lo que hizo la muestra contaba: 3 de 7 ejecutables del banco de juegos salían
+    # «sin indicios» con 0 ficheros de la muestra. El hijo de un CreateProcess es el arranque de ETW más cercano dentro de MARGEN_ARRANQUE (arranque_de).
+    # ponytail: los procesos que cree uno inyectado no entran (se podrían seguir desde su hora de inyección). El informe completo de Noriben sigue teniéndolo todo
     marcas = tuple((carpeta + "\\muestra\\").lower() for carpeta in (INVITADO_TRABAJO, INVITADO_TRABAJO_ANTES)) + (() if noriben else (RAIZ_CAPESOLO,))
     arbol, hijos, raices, pendientes = {}, {}, set(), []  # hijos: instancia del padre → las de sus hijos
     informes_de_fallo, fallos = set(), set()  # los WerFault que Windows lanzó por el fallo de su padre (INFORME_DE_FALLO) y los procesos del árbol que se cerraron así
@@ -763,7 +773,7 @@ def informe(resultados):
         padre, hijo, orden = texto(evento, "pid"), texto(evento, "child_pid"), texto(evento, "cmdline")
         if None not in (padre, hijo, orden):
             hora = _segundos(texto(evento, "timestamp"))  # la del CreateProcess de Noriben
-            nodo = (hijo, instancia(hijo, hora))
+            nodo = (hijo, arranque_de(hijo, hora))
             hijos.setdefault((padre, instancia(padre, hora)), []).append(nodo)
             fallo = INFORME_DE_FALLO.match(orden)
             if fallo and fallo[1] == padre:
