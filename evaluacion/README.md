@@ -410,3 +410,25 @@ fichero idéntico byte a byte, no uno que diga serlo), así que con el código d
 `.dll`, 8 `.exe`) se llevan 289 de los 318 min, y 8 llegan a su tope de 600 s sin resultado (las openblas de NumPy y SciPy, `pydantic_core`, `lightgbm`,
 `yara_x`...). Los 13.639 `.py` y `.pyc` van a 0,1 s cada uno desde que DIE, que no saca nada de ellos, solo mira los ejecutables de un paquete grande (commits
 `03231d3` y `06110d4`; antes, 1,05 s cada uno).
+
+### Quinta vuelta: el dinámico de los 7 exe que se escapaban (27-11-2026, con permiso de Calvo para esta tanda)
+
+Los 7 ejecutables que el estático dejaba «sin indicios», cada uno con `remany dinamico <zip> --clave infected --sin-red`: un Espacio aislado nuevo por muestra, sin
+red, 60 s (lo que trae remAny por defecto, lo mismo que vería un usuario). El zip cifrado entra tal cual y se abre dentro; el anfitrión no lo descomprime.
+
+- **Primera pasada: 2 de 7 «sospechoso»**, y otros 3 con «0 procesos de la muestra» aunque el informe completo de Noriben sí los veía arrancar y soltar ficheros.
+  **Era un fallo de remAny**: Procmon apunta el CreateProcess de la muestra unos milisegundos antes o después que su arranque en ETW (medido: de 4 ms antes a 82 ms
+  después), y cuando lo apuntaba antes la raíz caía en la instancia anterior de su pid y nada de lo que hacía contaba. Arreglado en `90a5f91`: la raíz es el
+  arranque de ETW más cercano (a menos de 1 s, con `bisect` para que un informe hostil no lo vuelva cuadrático; test con el caso). Los informes se recalculan desde
+  lo que trajo el Espacio aislado, sin volver a ejecutar nada.
+- **Con el arreglo: 4 de 7 «sospechoso»** (SUELTA-EJECUTABLE). Tres de 615.936 bytes, de la misma familia, sueltan un zip en `%LocalAppData%\Temp\SteamApp`, lo
+  abren con PowerShell y dejan DLL; el de 88 MB es una aplicación Electron que se instala en `%LocalAppData%\Temp` como `Launcher.exe` (200 procesos y 549 ficheros
+  suyos) y lista los procesos una y otra vez con `tasklist`.
+- **2 son DLL con extensión .exe** (la cabecera lo dice: característica `0x2000`, mirada dentro del Espacio aislado con `pe_tipo.py`): una dice ser
+  `Qt5Widgets.dll` y otra, .NET, `UnityPlayer.dll`. Windows no las lanza como programa (las carga otro, el juego legítimo junto al que van), así que el dinámico
+  no ve ningún proceso y lo dice: «no se vio ningún proceso de la muestra».
+- **1 (9,7 KB, de consola) arranca y en 60 s sin red no hace nada visible.**
+
+Así, de los 88 del banco, **76 con el estático y el dinámico de esos 7** (el resto de los que se escapan, 4 jar, 2 zip, el rar, el 7z y el `.pyc`, no se ha
+ejecutado). La evaluación dinámica anterior (`evaluar_entero.py calcular`, 20 muestras en la VM con Noriben y CAPEsolo, y 25 legítimos) da las mismas cifras con y sin el
+arreglo, y ninguna falsa alarma nueva.

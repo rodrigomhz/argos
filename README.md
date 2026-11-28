@@ -67,7 +67,7 @@ flowchart LR
 | Benignos: 100 de System32 y 61 de 28 editores distintos | 0 falsas alarmas |
 | Umbrales de VirusTotal (261 muestras) | el malware da de 17 a 71 motores y ningún benigno pasa de 1: sospechoso desde 2, malicioso desde 5 |
 | Análisis dinámico en la VM con una muestra de prueba | 195 s (eran 261: las herramientas entran en un zip comprimido) |
-| Juegos, cracks y mods con malware real (88 de MalwareBazaar, 2026-11-26) | sin contar MalwareBazaar, 72 de 88 (mods de Minecraft, 11 de 15); recompuestos, en ninguno se queda código sin verificar |
+| Juegos, cracks y mods con malware real (88 de MalwareBazaar, 2026-11-26) | sin contar MalwareBazaar, 72 de 88 (mods de Minecraft, 11 de 15), y 76 con el dinámico de los 7 exe que el estático dejaba pasar (2 de ellos son DLL, que no se ejecutan solas); recompuestos, en ninguno se queda código sin verificar |
 | Reglas de Java contra jar legítimos (2.826 de este equipo) | 0 falsas alarmas en 1.621.159 ficheros de dentro |
 
 El método y los límites de cada cifra, en [`evaluacion/README.md`](evaluacion/README.md).
