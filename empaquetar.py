@@ -112,9 +112,14 @@ def solo_codigo():
         sys.exit(f"No hay paquete hecho en {carpeta}: python empaquetar.py")
     venv = {_nombre(d): d.version for d in importlib.metadata.distributions()} | {"remany": __version__}
     distintas = [f"{n} {d.version} (en el venv: {venv.get(n, 'no está')})" for d in importlib.metadata.distributions(path=[str(sitio)])
-                 if venv.get(n := _nombre(d)) != d.version and n not in ("pip", "setuptools", "wheel")]  # los que pip freeze no da: van sin restricción
+                 if venv.get(n := _nombre(d)) != d.version and n not in ("pip", "setuptools", "wheel", "remany")]  # pip...: pip freeze no los da; remany: es lo que se cambia
     if distintas:
-        sys.exit("Las librerías o la versión han cambiado desde el último paquete: rehazlo entero (python empaquetar.py). " + "; ".join(distintas))
+        sys.exit("Las librerías han cambiado desde el último paquete: rehazlo entero (python empaquetar.py). " + "; ".join(distintas))
+    for info in sitio.glob("remany-*.dist-info"):  # la versión de remAny va con su código (2026-11-29, la 1.0.0): su .dist-info pasa a la nueva
+        metadatos = info / "METADATA"
+        metadatos.write_text(re.sub(r"(?m)^Version: .*$", f"Version: {__version__}", metadatos.read_text(encoding="utf-8")), encoding="utf-8")
+        if info.name != f"remany-{__version__}.dist-info":
+            info.rename(sitio / f"remany-{__version__}.dist-info")
     shutil.rmtree(sitio / "remany")
     # ponytail: copia la carpeta remany entera, no la lista de package-data de pyproject.toml (hoy son los mismos ficheros); un fichero suelto que no deba ir, iría
     shutil.copytree(Path(__file__).parent / "remany", sitio / "remany", ignore=shutil.ignore_patterns("__pycache__"))
