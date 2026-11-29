@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="img/veredicto.png" alt="remAny: veredicto SOSPECHOSO con su regla y su prueba" width="860">
+  <img src="img/veredicto.png" alt="remAny con AZORult real: veredicto MALICIOSO con cuatro reglas, cada una con su prueba" width="860">
 </p>
 
 > Un analizador local de ficheros sospechosos, una alternativa sin conexión a any.run, VirusTotal y CAPE: **por defecto, ninguna muestra sale de tu equipo**. Antes se llamaba Argos.
@@ -39,8 +39,8 @@ Capturas del 29-11-2026, con la versión 1.0.0:
 
 | Veredicto | Mapa de conexiones (VM) |
 |---|---|
-| ![Veredicto SOSPECHOSO con su regla y su prueba](img/veredicto.png) | ![Mapa de conexiones de una muestra de prueba: cmd.exe lanza nslookup y curl, que hablan con remany-prueba.example y 198.51.100.7](img/mapa-conexiones.png) |
-| Un lanzador sin firma: SOSPECHOSO por EMBER2024 (0,72 frente a 0,63), qué hacer y el dinámico debajo | Cada caja con su papel; los servidores, del color de su riesgo |
+| ![AZORult real: veredicto MALICIOSO con cuatro reglas](img/veredicto.png) | ![Mapa de conexiones de AZORult](img/mapa-conexiones.png) |
+| AZORult real ejecutado en la VM: MALICIOSO por MalwareBazaar, Defender, VirusTotal y EMBER2024 | El mapa de AZORult: la muestra en rojo, lo que lanzó y el servidor con el que intentó hablar |
 
 | Recomponer | ¿Es un enlace? |
 |---|---|
@@ -258,7 +258,7 @@ La ventana tiene un solo estilo: claro, con tarjetas redondeadas, canales grises
 
 **Desde el 2026-11-23**, para quien no es analista:
 
-- **El informe va al grano.** Al acabar, la ventana baja sola hasta el veredicto (con «Qué hacer» y la prueba de cada regla). La identificación, las listas, la firma, Defender, YARA, EMBER2024, capa, las secciones y las importaciones van plegadas en «Detalle técnico», y lo de arriba (la zona de soltar y las notas) se compacta. Las pestañas se quedan pegadas arriba al bajar.
+- **El informe va al grano.** Al acabar, la ventana baja sola hasta el veredicto (con «Qué hacer» y la prueba de cada regla). La identificación, las listas, la firma, Defender, YARA, EMBER2024, capa, las secciones y las importaciones van plegadas en «Detalle técnico», y lo de arriba (la zona de soltar y las notas) se compacta. Las pestañas se desplazan con la página y los títulos van dentro de cada tarjeta (desde el 2026-11-29, por un comentario del profesor: antes se quedaban pegadas arriba y tapaban lo de debajo, y los títulos iban metidos en el borde).
 - **«Guardar el informe…»** (junto a «Análisis terminado») deja una copia en un `.html` autónomo, con todo desplegado, para enseñarlo o adjuntarlo; desde el navegador se imprime a PDF. La página manda lo que se ve y sus estilos, y Python arma el documento con una CSP que no deja ejecutar ni cargar nada (lo que trae el informe lo eligió la muestra) y lo guarda donde elijas.
 - **«Historial…»** (arriba, junto a «Qué falta…») guarda los 20 últimos análisis que acabaron con informe en `remany-datos\historial` (solo en este equipo: llevan nombres de muestras) y «Abrir» vuelve a enseñar el informe tal como salió, sin repetir el análisis: Python reenvía a la página los mismos mensajes.
 - **Sin máquina aislada**, el informe ya no espera a capa: sale en cuanto acaba lo demás, y el veredicto se rehace cuando capa termina (antes se quedaba el provisional, con capa «en curso»).

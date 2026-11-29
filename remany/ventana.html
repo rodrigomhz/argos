@@ -178,7 +178,8 @@
   #pestanas, #modos { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 2px; padding: 0 4px; }
   /* Pegadas arriba de .cuerpo al bajar, con su fondo: lo de debajo pasa por detrás en vez de cortarse a medias contra la barra. El relleno de arriba de .cuerpo pasa a
      ser suyo (margen negativo y relleno, así sin bajar no se mueve nada) y sticky cuenta desde ese relleno: top negativo para pegarse al borde de verdad */
-  #modos { border-bottom: 1px solid var(--borde-pestana); flex: none; position: sticky; top: calc(-1 * var(--arriba)); margin-top: calc(-1 * var(--arriba)); background: var(--beige); } /* #modos son las pestañas Analizar y Recomponer (#pestanas es la de los ficheros de un zip): se apoyan en esta línea y la abierta la tapa (margin-bottom: -1px) */
+  /* 2026-11-29 (comentario del profesor): ya no se quedan pegadas arriba al bajar; pegadas, lo de debajo pasaba por detrás y parecía cortado */
+  #modos { border-bottom: 1px solid var(--borde-pestana); flex: none; background: var(--beige); } /* #modos son las pestañas Analizar y Recomponer (#pestanas es la de los ficheros de un zip): se apoyan en esta línea y la abierta la tapa (margin-bottom: -1px) */
   button.pestana {
     min-width: 0;
     max-width: 16em;
@@ -445,7 +446,10 @@
     background: linear-gradient(#fdfdfd, #ededed);
     box-shadow: 0 5px 0 #cfcfcf, 0 9px 20px rgba(0, 0, 0, .12), inset 0 1px #fff;
   }
-  html:root legend { padding: 0 8px; color: #4d4d4d; font-weight: 700; }
+  /* 2026-11-29 (comentario del profesor): el título va dentro de la tarjeta, como una cabecera con su línea, y no metido en el borde. Con float, la leyenda
+     sale del borde del fieldset; lo que la sigue va debajo (clear) */
+  html:root legend { float: left; width: 100%; box-sizing: border-box; padding: 0 0 8px; margin: 0 0 12px; border-bottom: 1px solid #d6d6d6; color: #303030; font-weight: 700; font-size: 1.05em; }
+  html:root legend ~ * { clear: both; }
   html:root .caja-soltar {
     min-height: 82px;
     padding: 16px;
@@ -496,7 +500,6 @@
   html:root .barra, html:root .pista-ember { border-color: #bdbdbd; border-radius: 999px; background: #fff; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08); }
   html:root .relleno { border-radius: 999px; background: repeating-linear-gradient(90deg, transparent 0 8px, rgba(255, 255, 255, .7) 8px 10px), linear-gradient(#b9f2ff, #39c6e7 55%, #1a9fc4); }
   html:root #pestanas, html:root #modos { gap: 4px; padding: 0 6px; }
-  html:root #modos { padding-top: var(--arriba); }
   html:root button.pestana { margin: 3px 0 0; padding: 6px 14px; border: 1px solid #c9c9c9; border-bottom: 0; border-radius: 14px 14px 0 0; background: linear-gradient(#f7f7f7, #dedede); color: #555; box-shadow: inset 0 1px #fff; }
   html:root button.pestana:hover:not(:disabled):not([aria-selected="true"]) { box-shadow: inset 0 3px 0 #39c6e7; }
   html:root button.pestana[aria-selected="true"] { margin: 0 0 -1px; padding: 8px 14px; background: #fff; color: #3b3b3b; box-shadow: inset 0 4px 0 #f28a1e; }

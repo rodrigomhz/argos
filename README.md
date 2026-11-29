@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/img/veredicto.png" alt="remAny: veredicto SOSPECHOSO con su regla y su prueba, qué hacer y el análisis dinámico en la VM" width="820">
+  <img src="docs/img/veredicto.png" alt="remAny con AZORult real: veredicto MALICIOSO con cuatro reglas, cada una con su prueba" width="820">
 </p>
 
 ## Qué hace
@@ -35,11 +35,11 @@ Le das un fichero (un `.exe`, un documento, un zip, la carpeta de un juego) y re
 
 | Mapa de conexiones | Recomponer | ¿Es un enlace? |
 |---|---|---|
-| ![Mapa de conexiones: la muestra, lo que lanzó y los servidores que contactó](docs/img/mapa-conexiones.png) | ![Recompuesto sin malware: se queda Git for Windows firmado, se va el lanzador](docs/img/recompuesto.png) | ![Un dominio de ClearFake: MALICIOSO, con lo que dice cada servicio](docs/img/enlace.png) |
+| ![Mapa de conexiones de AZORult: la muestra, el proceso que lanzó y el servidor con el que intentó hablar](docs/img/mapa-conexiones.png) | ![Recompuesto sin malware: se queda Git for Windows firmado, se va el lanzador](docs/img/recompuesto.png) | ![Un dominio de ClearFake: MALICIOSO, con lo que dice cada servicio](docs/img/enlace.png) |
 
 ## Instalar (sin instalar nada)
 
-1. Descarga `remAny-1.0.0.zip` de la [última release](../../releases/latest) y descomprímelo.
+1. Descarga `remAny-1.0.1.zip` de la [última release](../../releases/latest) y descomprímelo.
 2. Doble clic en **`remany-ventana.cmd`**. Si Windows avisa de que no puede comprobar quién lo publica, pulsa «Ejecutar» (es un lanzador de texto; dentro va el Python oficial, firmado).
 3. La primera vez, pulsa **«Actualizar»**: baja las reglas, las listas, las herramientas y el modelo a `%USERPROFILE%\remany-datos\` (necesita red una vez).
 
