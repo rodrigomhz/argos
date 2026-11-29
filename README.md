@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/img/03-malicioso-azorult.png" alt="remAny con AZORult: veredicto MALICIOSO con cuatro reglas, cada una con su prueba" width="820">
+  <img src="docs/img/veredicto.png" alt="remAny: veredicto SOSPECHOSO con su regla y su prueba, qué hacer y el análisis dinámico en la VM" width="820">
 </p>
 
 ## Qué hace
@@ -32,6 +32,10 @@ Le das un fichero (un `.exe`, un documento, un zip, la carpeta de un juego) y re
 3. **Lo ejecuta en una máquina aislada** (Espacio aislado de Windows o una VM de VMware que monta solo) y apunta qué procesos lanza, qué ficheros suelta y con quién intenta hablar.
 4. **Da un veredicto que se puede auditar**: malicioso, sospechoso o sin indicios, con la prueba de cada regla y lo que no se pudo comprobar. Lo deciden reglas fijas, nunca una IA.
 5. **Saca una copia sin lo malicioso** («Recomponer»): quita macros y JavaScript de documentos, recorta lo pegado a un ejecutable firmado y, de un paquete con malware, se queda solo con lo verificado por su fabricante.
+
+| Mapa de conexiones | Recomponer | ¿Es un enlace? |
+|---|---|---|
+| ![Mapa de conexiones: la muestra, lo que lanzó y los servidores que contactó](docs/img/mapa-conexiones.png) | ![Recompuesto sin malware: se queda Git for Windows firmado, se va el lanzador](docs/img/recompuesto.png) | ![Un dominio de ClearFake: MALICIOSO, con lo que dice cada servicio](docs/img/enlace.png) |
 
 ## Instalar (sin instalar nada)
 

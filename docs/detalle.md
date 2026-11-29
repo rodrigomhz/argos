@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="img/03-malicioso-azorult.png" alt="remAny con AZORult: veredicto MALICIOSO con cuatro reglas, cada una con su prueba" width="860">
+  <img src="img/veredicto.png" alt="remAny: veredicto SOSPECHOSO con su regla y su prueba" width="860">
 </p>
 
 > Un analizador local de ficheros sospechosos, una alternativa sin conexión a any.run, VirusTotal y CAPE: **por defecto, ninguna muestra sale de tu equipo**. Antes se llamaba Argos.
@@ -35,10 +35,17 @@
 
 ## Capturas
 
-| Estático de `notepad.exe` | Dinámico en la VM |
+Capturas del 29-11-2026, con la versión 1.0.0:
+
+| Veredicto | Mapa de conexiones (VM) |
 |---|---|
-| ![Estático de notepad.exe: sin indicios, con EMBER2024 en 0,03 frente al umbral de 0,63](img/02-estatico-notepad.png) | ![Mapa de conexiones de una muestra de prueba: cmd.exe lanza nslookup y curl, que hablan con remany-prueba.example y 198.51.100.7](img/04-dinamico-mapa.png) |
-| Sin indicios, EMBER2024 en 0,03 (umbral 0,63) y las huellas | El mapa de conexiones de una muestra de prueba, con FakeNet-NG contestando |
+| ![Veredicto SOSPECHOSO con su regla y su prueba](img/veredicto.png) | ![Mapa de conexiones de una muestra de prueba: cmd.exe lanza nslookup y curl, que hablan con remany-prueba.example y 198.51.100.7](img/mapa-conexiones.png) |
+| Un lanzador sin firma: SOSPECHOSO por EMBER2024 (0,72 frente a 0,63), qué hacer y el dinámico debajo | Cada caja con su papel; los servidores, del color de su riesgo |
+
+| Recomponer | ¿Es un enlace? |
+|---|---|
+| ![Recompuesto sin malware: se queda Git for Windows firmado, se va el lanzador](img/recompuesto.png) | ![Un dominio de ClearFake: MALICIOSO](img/enlace.png) |
+| Del binder de la demo sale Git for Windows, idéntico a lo que firmó su fabricante | Un dominio real de ClearFake, sin abrirlo: ThreatFox y 10 de 92 motores de VirusTotal |
 
 ## Cómo funciona
 
